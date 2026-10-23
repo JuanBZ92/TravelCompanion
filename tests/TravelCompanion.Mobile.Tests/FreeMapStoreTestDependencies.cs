@@ -5,6 +5,16 @@ namespace TravelCompanion.Mobile.Services;
 // Controlled I/O for tests that execute the production FreeMapStore.
 public sealed class TravelCompanionApiClient
 {
+    public Func<Task<BuilderTripSetupDto?>> FetchBuilderSetup { get; set; } = () => Task.FromResult<BuilderTripSetupDto?>(null);
+    public List<SaveBuilderTripSetupRequest> BuilderSaveRequests { get; } = [];
+    public Task<BuilderTripSetupDto?> GetBuilderTripSetupAsync(string token, CancellationToken ct) => FetchBuilderSetup();
+    public Task<BuilderTripSetupDto?> SaveBuilderTripSetupAsync(string token, SaveBuilderTripSetupRequest request, CancellationToken ct)
+    { BuilderSaveRequests.Add(request); return Task.FromResult<BuilderTripSetupDto?>(null); }
+    public Task<TripScheduleDto?> GetScheduleAsync(string token, CancellationToken ct) => Task.FromResult<TripScheduleDto?>(null);
+    public Task<IReadOnlyList<PlaceSuggestionDto>> AutocompleteHotelsAsync(string token, PlaceAutocompleteRequest request, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PlaceSuggestionDto>>([]);
+    public Task<RecommendationDto?> GetPlaceDetailsAsync(string token, PlaceDetailsRequest request, CancellationToken ct) =>
+        Task.FromResult<RecommendationDto?>(null);
     public Func<TravelChatRequest, CancellationToken, Task<TravelChatResponse?>> SendTravelChat { get; set; } =
         (_, _) => Task.FromResult<TravelChatResponse?>(null);
     public Task<TravelChatResponse?> SendTravelChatAsync(string token, TravelChatRequest request, CancellationToken ct) =>
@@ -111,6 +121,12 @@ public sealed class OfflineCacheService
         Entries[key] = new OfflineCacheResult<T>(value, DateTimeOffset.UtcNow, metadata);
     }
     public Task DeleteAsync(string key) { Entries.Remove(key); return Task.CompletedTask; }
+    public Task DeleteByPrefixAndSuffixAsync(string prefix, string suffix)
+    {
+        foreach (var key in Entries.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)
+                     && key.EndsWith(suffix, StringComparison.Ordinal)).ToArray()) Entries.Remove(key);
+        return Task.CompletedTask;
+    }
     public Task DeleteByPrefixAsync(params string[] prefixes)
     {
         foreach (var key in Entries.Keys.Where(key => prefixes.Any(prefix => key.StartsWith(prefix, StringComparison.Ordinal))).ToArray()) Entries.Remove(key);
@@ -122,6 +138,7 @@ public sealed record OfflineCacheResult<T>(T Value, DateTimeOffset SavedAt, Offl
 public sealed record OfflineCacheMetadata(string? DataVersion = null);
 public sealed class MobileSyncStateStore
 {
+    public Task AcknowledgeItineraryVersionAsync(int revision, CancellationToken ct = default) => Task.CompletedTask;
     public MobileSyncStateDto? CachedState { get; set; }
     public Task<MobileSyncStateDto?> GetCachedStateAsync(CancellationToken ct = default) => Task.FromResult(CachedState);
     public Task<OfflineCacheMetadata> CreateCacheMetadataAsync(string scope, string version,

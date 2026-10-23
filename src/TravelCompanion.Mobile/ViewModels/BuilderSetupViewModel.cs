@@ -28,12 +28,6 @@ public sealed partial class BuilderSetupViewModel(
     public ObservableCollection<string> SuggestedCities { get; } = [];
     public bool HasSuggestedCities => SuggestedCities.Count > 0;
     public bool IsEditing => _tripId.HasValue;
-    [ObservableProperty] private bool showOptionalDetails;
-    public bool ShowTripDetails => IsEditing || ShowOptionalDetails;
-    partial void OnShowOptionalDetailsChanged(bool value) => OnPropertyChanged(nameof(ShowTripDetails));
-    [RelayCommand] private void ToggleDetails() => ShowOptionalDetails = !ShowOptionalDetails;
-    public string OptionalDetailsText => LocalizationResourceManager.Instance["OptionalDetails"];
-
     private static string Text(string key) => LocalizationResourceManager.Instance[key];
     public string HeaderEyebrow => Text(IsEditing ? "SetupEditEyebrow" : "SetupCreateEyebrow");
     public string HeaderTitle => Text(IsEditing ? "SetupEditTitle" : "SetupCreateTitle");
@@ -178,10 +172,8 @@ public sealed partial class BuilderSetupViewModel(
             return;
         }
 
-        var previous = Segments[^1];
         Segments.Add(new BuilderSegmentViewModel
         {
-            City = previous.City,
             StartsOn = DepartureDate.Date,
             EndsOn = DepartureDate.Date
         });
@@ -458,7 +450,6 @@ public sealed partial class BuilderSetupViewModel(
 
         _tripId = tripId;
         OnPropertyChanged(nameof(IsEditing));
-        OnPropertyChanged(nameof(ShowTripDetails));
         OnPropertyChanged(nameof(HeaderEyebrow));
         OnPropertyChanged(nameof(HeaderTitle));
         OnPropertyChanged(nameof(HeaderDescription));
@@ -467,7 +458,6 @@ public sealed partial class BuilderSetupViewModel(
 
     private void AddDefaultSegment() => Segments.Add(new BuilderSegmentViewModel
     {
-        City = "Tokyo",
         StartsOn = ArrivalDate,
         EndsOn = DepartureDate
     });
@@ -564,7 +554,7 @@ public sealed partial class BuilderSegmentViewModel : ObservableObject
         HotelLongitude = null;
         HotelSuggestions.Clear();
     }
-    [ObservableProperty] private string _city = "Tokyo";
+    [ObservableProperty] private string _city = string.Empty;
     [ObservableProperty] private DateTime _startsOn = DateTime.Today;
     [ObservableProperty] private DateTime _endsOn = DateTime.Today;
     [ObservableProperty] private string _hotelName = string.Empty;

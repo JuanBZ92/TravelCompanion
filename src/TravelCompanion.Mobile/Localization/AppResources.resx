@@ -373,7 +373,6 @@ Your way.</value></data>
   <data name="PaywallYourTrip" xml:space="preserve"><value>YOUR TRIP SO FAR</value></data>
   <data name="PaywallSetup" xml:space="preserve"><value>Create my trip</value></data>
   <data name="CreateTrip" xml:space="preserve"><value>Create my trip</value></data>
-  <data name="OptionalDetails" xml:space="preserve"><value>Hotels and more cities (optional)</value></data>
   <data name="PersistentFreeSummary" xml:space="preserve"><value>Free · Plan 3 days · {0} requests and {1} improvements available. Your draft does not expire.</value></data>
   <data name="UpgradeTrip" xml:space="preserve"><value>Unlock my full trip</value></data>
   <data name="ReviewTrip" xml:space="preserve"><value>Review my trip</value></data>
@@ -414,7 +413,7 @@ Your way.</value></data>
   <data name="SetupEditTitle" xml:space="preserve"><value>Edit itinerary</value></data>
   <data name="SetupCreateTitle" xml:space="preserve"><value>First, the basics</value></data>
   <data name="SetupEditDescription" xml:space="preserve"><value>Adjust dates, cities and hotels. Your plans stay on their current days.</value></data>
-  <data name="SetupCreateDescription" xml:space="preserve"><value>Choose your city and travel dates. You can add hotels and more cities later.</value></data>
+  <data name="SetupCreateDescription" xml:space="preserve"><value>Choose your cities and travel dates. Add a hotel or base if you have one.</value></data>
   <data name="SetupSave" xml:space="preserve"><value>Save changes</value></data>
   <data name="SetupCreate" xml:space="preserve"><value>Create itinerary</value></data>
   <data name="TimedTrialNotStarted" xml:space="preserve"><value>Your timed trial starts when you create the itinerary.</value></data>

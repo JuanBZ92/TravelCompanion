@@ -4,6 +4,9 @@ namespace TravelCompanion.Mobile.Services;
 internal sealed class SuggestionInputScroller(ScrollView scroll)
 {
     private Entry? _entry;
+    private View? _content;
+    private Thickness _originalPadding;
+    private double _bottomSpace;
     private int _generation;
 
     public void Focus(object? sender, FocusEventArgs args)
@@ -13,16 +16,23 @@ internal sealed class SuggestionInputScroller(ScrollView scroll)
         _entry = entry;
         entry.Unfocused += OnUnfocused;
         scroll.SizeChanged += OnLayoutChanged;
-        if (scroll.Content is { } content) content.SizeChanged += OnLayoutChanged;
+        _content = scroll.Content;
+        if (_content is { } content) content.SizeChanged += OnLayoutChanged;
+        if (_content is Layout layout) _originalPadding = layout.Padding;
         RequestAdjustment();
     }
+
+    public void Refresh() => RequestAdjustment();
 
     public void Stop()
     {
         ++_generation;
         if (_entry is { } entry) entry.Unfocused -= OnUnfocused;
         scroll.SizeChanged -= OnLayoutChanged;
-        if (scroll.Content is { } content) content.SizeChanged -= OnLayoutChanged;
+        if (_content is { } content) content.SizeChanged -= OnLayoutChanged;
+        if (_content is Layout layout && _bottomSpace > 0) layout.Padding = _originalPadding;
+        _bottomSpace = 0;
+        _content = null;
         _entry = null;
     }
 
@@ -31,6 +41,7 @@ internal sealed class SuggestionInputScroller(ScrollView scroll)
 
     private void RequestAdjustment()
     {
+        if (_entry is null) return;
         var generation = ++_generation;
         // Wait for the keyboard and suggestion rows to finish changing the viewport.
         scroll.Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(300), async () =>
@@ -46,7 +57,20 @@ internal sealed class SuggestionInputScroller(ScrollView scroll)
             }
             if (parent != scroll.Content) return;
             var target = SuggestionScrollOffset.Calculate(scroll.ScrollY, scroll.Height, top, entry.Height);
-            if (target > scroll.ScrollY + 1)
+            if (_content is Layout layout)
+            {
+                var bottomSpace = SuggestionScrollOffset.RequiredBottomSpace(
+                    scroll.Height, target, layout.DesiredSize.Height - _bottomSpace);
+                if (Math.Abs(bottomSpace - _bottomSpace) > 1)
+                {
+                    // A field near the end needs real content below it; ScrollToAsync otherwise clamps.
+                    _bottomSpace = bottomSpace;
+                    layout.Padding = new Thickness(_originalPadding.Left, _originalPadding.Top,
+                        _originalPadding.Right, _originalPadding.Bottom + bottomSpace);
+                    return; // Recalculate after the padding is measured.
+                }
+            }
+            if (Math.Abs(target - scroll.ScrollY) > 1)
             {
                 try { await scroll.ScrollToAsync(0, target, true); }
                 catch (ObjectDisposedException) { /* The page closed during the animation. */ }

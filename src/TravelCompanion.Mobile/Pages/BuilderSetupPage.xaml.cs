@@ -10,6 +10,7 @@ public partial class BuilderSetupPage : ContentPage
     private readonly BuilderSetupViewModel _viewModel;
     private readonly SuggestionInputScroller _suggestionScroller;
     private void OnSuggestionFocused(object? sender, FocusEventArgs e) => _suggestionScroller.Focus(sender, e);
+    private void OnSuggestionsSizeChanged(object? sender, EventArgs e) => _suggestionScroller?.Refresh();
 
     public BuilderSetupPage(BuilderSetupViewModel viewModel)
     {
@@ -38,7 +39,10 @@ public partial class BuilderSetupPage : ContentPage
             || current.ApplyingHotelSelection) return;
         await Task.Yield();
         if ((sender as BindableObject)?.BindingContext is BuilderSegmentViewModel segment)
+        {
             await _viewModel.SearchHotelSuggestionsAsync(segment);
+            _suggestionScroller.Refresh();
+        }
     }
 
     private void OnCityFocused(object? sender, FocusEventArgs e)

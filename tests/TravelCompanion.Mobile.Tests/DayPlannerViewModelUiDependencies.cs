@@ -21,6 +21,12 @@ public class Shell
     public Task GoToAsync(string route, ShellNavigationQueryParameters parameters)
     { Navigations.Add((route, parameters)); return Task.CompletedTask; }
     public Task GoToAsync(string route) => GoToAsync(route, new());
+    public Task GoToAsync(string route, Dictionary<string, object> parameters)
+    {
+        var query = new ShellNavigationQueryParameters();
+        foreach (var pair in parameters) query.Add(pair.Key, pair.Value);
+        return GoToAsync(route, query);
+    }
     public Func<string, string[], Task<string>> SelectAction { get; set; } = (_, _) => Task.FromResult("Cancel");
     public Task<string> DisplayActionSheetAsync(string title, string cancel, string? destruction, params string[] buttons) => SelectAction(title, buttons);
     public Task DisplayAlertAsync(string title, string message, string cancel) => Task.CompletedTask;
@@ -52,6 +58,10 @@ namespace TravelCompanion.Mobile.Pages
 
 namespace TravelCompanion.Mobile.Services
 {
+    public sealed class MobileTodayStore
+    {
+        public Task InvalidateAllAsync() => Task.CompletedTask;
+    }
     public sealed class MobileBootstrapStore
     {
         public int InvalidationCount { get; private set; }
@@ -67,6 +77,13 @@ namespace TravelCompanion.Mobile.Services
             return Task.FromResult(Value is null ? null : new OfflineCacheResult<MobileBootstrapDto>(Value, DateTimeOffset.UtcNow));
         }
         public void Invalidate() => InvalidationCount++;
+        public Task RebindTripAsync(TripScheduleDto schedule, CancellationToken ct = default) => Task.CompletedTask;
+        public async Task<ApiCallResult<MobileBootstrapDto>> RefreshResultAsync(string token, string? destinationSlug = null,
+            CancellationToken cancellationToken = default)
+        {
+            var value = await RefreshAsync(token, destinationSlug, cancellationToken);
+            return value is null ? ApiCallResult<MobileBootstrapDto>.TransientFailure() : ApiCallResult<MobileBootstrapDto>.Success(value);
+        }
         public Task<MobileBootstrapDto?> RefreshAsync(string token, string? destinationSlug = null,
             CancellationToken cancellationToken = default)
         {

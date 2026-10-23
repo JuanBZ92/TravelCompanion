@@ -22,15 +22,14 @@
                     <VerticalStackLayout><Label Text="{Binding [SetupArrival], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}"/><DatePicker Date="{Binding ArrivalDate}" /></VerticalStackLayout>
                     <VerticalStackLayout Grid.Column="1"><Label Text="{Binding [SetupDeparture], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}"/><DatePicker Date="{Binding DepartureDate}" MinimumDate="{Binding ArrivalDate}" /></VerticalStackLayout>
                 </Grid>
-                <Button Text="{Binding OptionalDetailsText}" Command="{Binding ToggleDetailsCommand}" Style="{StaticResource GhostButton}" />
                 <VerticalStackLayout BindableLayout.ItemsSource="{Binding Segments}" Spacing="14">
                     <BindableLayout.ItemTemplate>
                         <DataTemplate x:DataType="viewModels:BuilderSegmentViewModel">
                             <Border Style="{StaticResource EditorialCard}">
                                 <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="12">
                                     <Entry Placeholder="{Binding [SetupCity], Source={x:Static services:LocalizationResourceManager.Instance}}" Text="{Binding City}" FontSize="18" Focused="OnCityFocused" Unfocused="OnCityUnfocused" TextChanged="OnCityTextChanged" />
-                                    <Button Grid.Column="1" Text="×" Command="{Binding RemoveSegmentCommand, Source={RelativeSource AncestorType={x:Type viewModels:BuilderSetupViewModel}}, x:DataType=viewModels:BuilderSetupViewModel}" CommandParameter="{Binding .}" Style="{StaticResource EditorialSecondaryButton}" SemanticProperties.Description="{Binding [UxRemoveCity], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                                    <VerticalStackLayout Grid.Row="1" Grid.ColumnSpan="2" BindableLayout.ItemsSource="{Binding CitySuggestions}">
+                                    <Button Grid.Column="1" Text="×" Command="{Binding RemoveSegmentCommand, Source={RelativeSource AncestorType={x:Type viewModels:BuilderSetupViewModel}}, x:DataType=viewModels:BuilderSetupViewModel}" CommandParameter="{Binding .}" Style="{StaticResource EditorialSecondaryButton}" MinimumWidthRequest="48" MinimumHeightRequest="48" SemanticProperties.Description="{Binding [UxRemoveCity], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                    <VerticalStackLayout Grid.Row="1" Grid.ColumnSpan="2" BindableLayout.ItemsSource="{Binding CitySuggestions}" SizeChanged="OnSuggestionsSizeChanged">
                                         <BindableLayout.ItemTemplate>
                                             <DataTemplate x:DataType="x:String">
                                                 <Label Text="{Binding .}" Padding="4,10" TextColor="#1A1714" FontSize="15" MinimumHeightRequest="48">
@@ -39,17 +38,17 @@
                                             </DataTemplate>
                                         </BindableLayout.ItemTemplate>
                                     </VerticalStackLayout>
-                                    <Grid Grid.Row="2" Grid.ColumnSpan="2" IsVisible="{Binding BindingContext.ShowTripDetails, Source={x:Reference PageRoot}}" ColumnDefinitions="*,*" ColumnSpacing="10"><DatePicker Date="{Binding StartsOn}"/><DatePicker Grid.Column="1" Date="{Binding EndsOn}"/></Grid>
-                                    <Entry IsVisible="{Binding BindingContext.ShowTripDetails, Source={x:Reference PageRoot}}" Grid.Row="3"
+                                    <Grid Grid.Row="2" Grid.ColumnSpan="2" ColumnDefinitions="*,*" ColumnSpacing="10"><DatePicker Date="{Binding StartsOn}"/><DatePicker Grid.Column="1" Date="{Binding EndsOn}"/></Grid>
+                                    <Entry Grid.Row="3"
                                            Grid.ColumnSpan="2"
                                            Placeholder="{Binding [SetupHotel], Source={x:Static services:LocalizationResourceManager.Instance}}"
                                            Text="{Binding HotelName}"
                                            Focused="OnSuggestionFocused" TextChanged="OnHotelTextChanged" />
-                                    <VerticalStackLayout IsVisible="{Binding BindingContext.ShowTripDetails, Source={x:Reference PageRoot}}" Grid.Row="4" Grid.ColumnSpan="2">
-                                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding HotelSuggestions}">
+                                    <VerticalStackLayout Grid.Row="4" Grid.ColumnSpan="2">
+                                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding HotelSuggestions}" SizeChanged="OnSuggestionsSizeChanged">
                                             <BindableLayout.ItemTemplate>
                                                 <DataTemplate x:DataType="dto:PlaceSuggestionDto">
-                                                    <Grid Padding="4,10" RowDefinitions="Auto,Auto,Auto">
+                                                    <Grid Padding="4,10" RowDefinitions="Auto,Auto,Auto" MinimumHeightRequest="48">
                                                         <Grid.GestureRecognizers>
                                                             <TapGestureRecognizer Tapped="OnHotelSuggestionTapped"
                                                                                   CommandParameter="{Binding .}" />
@@ -62,13 +61,13 @@
                                             </BindableLayout.ItemTemplate>
                                         </VerticalStackLayout>
                                     </VerticalStackLayout>
-                                    <Entry IsVisible="{Binding BindingContext.ShowTripDetails, Source={x:Reference PageRoot}}" Grid.Row="5" Grid.ColumnSpan="2" Placeholder="{Binding [SetupAddress], Source={x:Static services:LocalizationResourceManager.Instance}}" Text="{Binding HotelAddress}" />
+                                    <Entry Grid.Row="5" Grid.ColumnSpan="2" Placeholder="{Binding [SetupAddress], Source={x:Static services:LocalizationResourceManager.Instance}}" Text="{Binding HotelAddress}" />
                                 </Grid>
                             </Border>
                         </DataTemplate>
                     </BindableLayout.ItemTemplate>
                 </VerticalStackLayout>
-                <Button IsVisible="{Binding BindingContext.ShowTripDetails, Source={x:Reference PageRoot}}" Text="{Binding [SetupAddCity], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding AddSegmentCommand}" Style="{StaticResource GhostButton}" />
+                <Button Text="{Binding [SetupAddCity], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding AddSegmentCommand}" Style="{StaticResource GhostButton}" />
                 <Border IsVisible="{Binding HasError}" Style="{StaticResource ErrorPanel}">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                         <Label x:Name="ValidationMessage" Text="{Binding ErrorMessage}" VerticalTextAlignment="Center" />

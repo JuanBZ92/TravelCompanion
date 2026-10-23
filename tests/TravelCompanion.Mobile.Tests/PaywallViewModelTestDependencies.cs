@@ -30,7 +30,11 @@ namespace TravelCompanion.Mobile.Services
         public Func<Task> Reset { get; set; } = () => Task.CompletedTask;
         public Task ResetContentAsync(Guid? userId, bool preservePendingItineraryAction = false) => Reset();
     }
-    public static class BuilderSetupNavigation { public static Task OpenAsync() => Task.CompletedTask; }
+    public static class BuilderSetupNavigation
+    {
+        public static Task OpenAsync() => Task.CompletedTask;
+        public static Task CloseAsync() => Task.CompletedTask;
+    }
     public sealed record StoreProductOffer(string ProductId, string? LocalizedPrice, string? CurrencyCode, bool IsAvailable, string? Error = null);
     public sealed record StorePurchaseResult(PurchaseIntentState State, string? Evidence, StoreEnvironment Environment, string? Error = null);
     // The native store is an I/O boundary. Tests execute the actual PaywallViewModel and recovery/store code.

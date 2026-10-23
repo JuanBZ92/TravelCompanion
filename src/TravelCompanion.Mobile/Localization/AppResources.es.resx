@@ -373,7 +373,6 @@ A tu manera.</value></data>
   <data name="PaywallYourTrip" xml:space="preserve"><value>EL VIAJE QUE YA EMPEZASTE</value></data>
   <data name="PaywallSetup" xml:space="preserve"><value>Crear mi viaje</value></data>
   <data name="CreateTrip" xml:space="preserve"><value>Crear mi viaje</value></data>
-  <data name="OptionalDetails" xml:space="preserve"><value>Hoteles y más ciudades (opcional)</value></data>
   <data name="PersistentFreeSummary" xml:space="preserve"><value>Free · 3 días para planificar · {0} consultas y {1} mejoras disponibles. Tu borrador no caduca.</value></data>
   <data name="UpgradeTrip" xml:space="preserve"><value>Ampliar mi viaje</value></data>
   <data name="ReviewTrip" xml:space="preserve"><value>Revisar mi viaje</value></data>
@@ -414,7 +413,7 @@ A tu manera.</value></data>
   <data name="SetupEditTitle" xml:space="preserve"><value>Editar itinerario</value></data>
   <data name="SetupCreateTitle" xml:space="preserve"><value>Primero, las bases</value></data>
   <data name="SetupEditDescription" xml:space="preserve"><value>Ajusta fechas, ciudades y hoteles. Tus planes se conservan en sus días actuales.</value></data>
-  <data name="SetupCreateDescription" xml:space="preserve"><value>Elige tu ciudad y las fechas. Puedes agregar hoteles y más ciudades después.</value></data>
+  <data name="SetupCreateDescription" xml:space="preserve"><value>Elige tus ciudades y las fechas. Agrega un hotel o base si ya lo tienes.</value></data>
   <data name="SetupSave" xml:space="preserve"><value>Guardar cambios</value></data>
   <data name="SetupCreate" xml:space="preserve"><value>Crear itinerario</value></data>
   <data name="TimedTrialNotStarted" xml:space="preserve"><value>La prueba por tiempo comenzará al crear el itinerario.</value></data>
