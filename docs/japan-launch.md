@@ -21,10 +21,10 @@ Usar `docker compose -f docker-compose.yml -f docker-compose.free.yml up --build
 ### Piloto remoto separado
 
 `render.free.yaml` crea recursos con nombres nuevos y no sustituye `render.yaml`.
-Desde la recuperación del 23 de octubre de 2026, `render.yaml` refleja la base
-temporal Free `travelcompanion-db-v3`, que vence el 22 de noviembre de 2026.
+Tras la recuperación del 8 de diciembre de 2026, `render.yaml` refleja la nueva
+instancia temporal Free `travelcompanion-db-v3`, que vence el 7 de enero de 2027.
 El estado remoto y la ausencia de datos restaurados se documentan en
-[Render deploy](render-deploy.md#database-recovery--23-october-2026).
+[Render deploy](render-deploy.md#database-recovery--8-december-2026).
 El piloto separado conserva `ASPNETCORE_ENVIRONMENT=Production`, desactiva
 proveedores facturables y no activa compras. El SMTP tradicional se sustituye por HTTPS.
 

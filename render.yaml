@@ -42,7 +42,7 @@ services:
 
 databases:
   - name: travelcompanion-db-v3
-    databaseName: travel_companion_v3
+    databaseName: travel_companion_v3_0c9h
     user: travel_companion
     plan: free
     region: frankfurt

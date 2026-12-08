@@ -4,6 +4,38 @@ Current launch instructions: [Japan launch](japan-launch.md). `render.yaml` now 
 
 This repo can deploy the ASP.NET Core API to Render as a Docker web service with a managed Render Postgres database.
 
+## Database recovery — 8 December 2026
+
+The user requested another Free replacement after expiry. Render listed no
+PostgreSQL instances in the original workspace: the October instance was no
+longer available. No database was deleted by this recovery, and no data backup
+was available in the checkout.
+
+- New resource: `dpg-dcbtsb0m7kps73dek2ig-a`, logical name
+  `travelcompanion-db-v3`, PostgreSQL 16, Frankfurt, Free. Expiry reported by Render:
+  **7 January 2027**. The logical name was reused to preserve Blueprint references.
+- Render assigned the actual database name `travel_companion_v3_0c9h` even though
+  the original name was requested. `render.yaml` was aligned with that actual name;
+  the Blueprint validated successfully and was not applied.
+- A fresh Release build of live commit `93ef1a473a9534751dc5516ab1a2587a780a5834`
+  applied all **47 migrations**. SQL verified 47 tables and the latest migration
+  `20261004202020_AddDayPlanReplayReceipts`. Only the initial seed was created;
+  previous users, trips and catalog recommendations were not restored.
+- Only `DATABASE_URL` was changed to the new internal connection. The other
+  13 service variables were verified unchanged, and the live commit was checked
+  again before changing the connection.
+- External access was limited to the release IPv4 `/32` and then closed in
+  migration cleanup. The returned allow list was verified empty.
+- Deployment `dep-dcbtthcipgvc7389nang` became live on the same commit. Public
+  health/readiness and data checks passed. The configured demo PIN authenticated;
+  recommendations, mobile bootstrap/discover and preferences returned 200. Schedule
+  returned the expected 404 without a trip. The smoke session was logged out.
+
+Current acceptance status is recorded in
+[the recovery checklist](plans/render-db-recovery-20261208.md). Local evidence is
+under `artifacts/render-db-recovery-20261208` (ignored by Git). The previous URL is
+stored encrypted with Windows DPAPI for configuration rollback, not as a data backup.
+
 ## Database recovery — 23 October 2026
 
 Render confirmed that `travelcompanion-db-v2` (`dpg-dala0p67bikc73espuc0-a`)
