@@ -203,6 +203,7 @@ builder.Services.AddScoped<ITravelAssistantFeedbackService, TravelAssistantFeedb
 builder.Services.AddScoped<ITodayRecommendationService, TodayRecommendationService>();
 builder.Services.AddScoped<YukuJapanRecommendationImportService>();
 builder.Services.AddScoped<TripWorkbookImportService>();
+builder.Services.AddScoped<YukuTripSyncService>();
 builder.Services.AddScoped<TripPlanEditorService>();
 builder.Services.AddScoped<ExternalPlaceInsightsService>();
 builder.Services.AddSingleton<TravelAssistantTelemetry>();

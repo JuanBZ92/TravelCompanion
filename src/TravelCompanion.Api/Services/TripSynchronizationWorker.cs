@@ -4,6 +4,12 @@ using TravelCompanion.Api.Models;
 
 namespace TravelCompanion.Api.Services;
 
+// Implement in phase 2 for SignalR. Consumers must tolerate retries and ignore older revisions.
+public interface ITripPublicationListener
+{
+    Task PublishedAsync(Guid tripId, Guid appUserId, int revision, CancellationToken ct);
+}
+
 public sealed class TripSynchronizationWorker(
     IServiceScopeFactory scopeFactory,
     ILogger<TripSynchronizationWorker> logger) : BackgroundService
@@ -32,6 +38,11 @@ public sealed class TripSynchronizationWorker(
         {
             try
             {
+                if (work.Kind == YukuTripSyncService.PublicationKind)
+                {
+                    foreach (var listener in scope.ServiceProvider.GetServices<ITripPublicationListener>())
+                        await listener.PublishedAsync(work.TripId, work.AppUserId, work.Revision, ct);
+                }
                 var scopeName = MobileDataVersionScopes.Today(work.AppUserId);
                 var version = await db.MobileDataVersions.SingleOrDefaultAsync(item => item.Scope == scopeName, ct);
                 if (version is null)

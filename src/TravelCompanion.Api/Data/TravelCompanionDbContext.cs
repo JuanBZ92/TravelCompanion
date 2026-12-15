@@ -53,6 +53,7 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
     public DbSet<ThematicRouteApplication> ThematicRouteApplications => Set<ThematicRouteApplication>();
     public DbSet<ThematicRouteApplicationStop> ThematicRouteApplicationStops => Set<ThematicRouteApplicationStop>();
     public DbSet<TripSynchronizationWork> TripSynchronizationWorks => Set<TripSynchronizationWork>();
+    public DbSet<YukuTripPublication> YukuTripPublications => Set<YukuTripPublication>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -743,6 +744,15 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
                 .HasForeignKey(item => item.ThematicRouteStopId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(item => item.ItineraryItem).WithMany()
                 .HasForeignKey(item => item.ItineraryItemId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<YukuTripPublication>(entity =>
+        {
+            entity.HasIndex(p => new { p.SourceKey, p.SourceUpdatedAtUtc }).IsUnique();
+            entity.Property(p => p.SourceKey).HasMaxLength(140);
+            entity.Property(p => p.ContentHash).HasMaxLength(64);
+            entity.Property(p => p.SnapshotJson).HasColumnType("jsonb");
+            entity.HasOne<Trip>().WithMany().HasForeignKey(p => p.TripId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<TripSynchronizationWork>(entity =>
