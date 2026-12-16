@@ -763,28 +763,26 @@ public sealed partial class TravelCompanionApiClient
     }
 
     public async Task<RecommendationDto?> GetMobileRecommendationDetailAsync(
-        string token,
-        Guid recommendationId,
-        CancellationToken cancellationToken = default)
+        string token, Guid recommendationId, CancellationToken cancellationToken = default) =>
+        (await GetPlaceDetailResultAsync(token, recommendationId, cancellationToken).ConfigureAwait(false)).Value;
+
+    public Task<ApiCallResult<RecommendationDto>> GetPlaceDetailResultAsync(
+        string token, Guid id, CancellationToken cancellationToken = default) =>
+        GetMobileResultAsync<RecommendationDto>($"api/mobile/recommendations/{id}", token,
+            "place-detail", value => value?.Id == id ? value : null, cancellationToken);
+
+    public async Task<ApiCallStatus> SetFavoriteAsync(string token, Guid id, bool adding, CancellationToken ct)
     {
-        using var request = CreateAuthorizedRequest(
-            HttpMethod.Get,
-            $"api/mobile/recommendations/{recommendationId}",
-            token);
-
-        using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
+        using var request = CreateAuthorizedRequest(adding ? HttpMethod.Put : HttpMethod.Delete,
+            $"api/mobile/recommendations/{id}/favorite", token);
+        try
         {
-            _logger.LogWarning(
-                "Mobile recommendation detail request failed with {StatusCode}. RecommendationId={RecommendationId}.",
-                (int)response.StatusCode,
-                recommendationId);
-            return null;
+            using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
+            return response.IsSuccessStatusCode ? ApiCallStatus.Success
+                : ApiCallResult<object>.FromStatusCode(response.StatusCode).Status;
         }
-
-        return await response.Content
-            .ReadFromJsonAsync<RecommendationDto>(JsonOptions, cancellationToken)
-            .ConfigureAwait(false);
+        catch (HttpRequestException) { return ApiCallStatus.TransientFailure; }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return ApiCallStatus.TransientFailure; }
     }
 
     public async Task<TripScheduleDto?> GetDemoScheduleAsync(CancellationToken cancellationToken = default)

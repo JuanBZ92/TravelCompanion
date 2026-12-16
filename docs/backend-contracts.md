@@ -42,18 +42,15 @@ These endpoints should be covered by smoke tests and contract regression tests b
 
 Smoke testing is implemented in `scripts/SmokeTest-Api.ps1`.
 
-## Public Recommendations Endpoint
+## Authenticated Recommendations Endpoint
 
 ```http
 GET /api/recommendations?destinationSlug=japon&page=1&pageSize=50
 ```
 
-Returns only recommendations that are safe for anonymous/public catalog use:
+The session determines which published Yuku places are eligible. Free and read-only Builder sessions see the Free selection. A blocked Free map marker carries real coordinates and an opaque key. Unpublished items are excluded for every access mode.
 
-- `accessLevel = Free`
-- no package association
-
-Paid, subscription, package-bound, and admin-only recommendations must be requested through authenticated mobile/API flows that validate user entitlements server-side.
+The [places service](yuku-catalog.md) reads Supabase directly. Both `GET /api/mobile/bootstrap` and `GET /api/mobile/sync-state` include `catalogAvailable`. On false, retain only the last authorized catalog for the current scope and process itinerary and session updates. Compare catalog fingerprints for inequality, regardless of magnitude. Catalog-only requests can return `503` with code `catalog_unavailable`.
 
 ## Mobile Recommendation Detail Endpoint
 
@@ -65,6 +62,8 @@ Authorization: Bearer <token>
 Returns the full recommendation payload only when the authenticated user is entitled to that recommendation. Locked or missing recommendations return `404` so the API does not reveal whether protected content exists.
 
 `GET /api/mobile/discover` and `GET /api/mobile/bootstrap` return recommendation summaries for list/map rendering. The full editorial description should be loaded from this detail endpoint when the user opens Details.
+
+The detail response includes the signed-in user's `isFavorite` flag. Idempotent `PUT` and `DELETE` requests to `/api/mobile/recommendations/{id}/favorite` return 204. Adding requires access to the place. Removing only affects the current user's reference and works during a catalog outage.
 
 ## Recommendation Tags Endpoint
 

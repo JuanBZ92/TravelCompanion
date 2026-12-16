@@ -15,7 +15,6 @@ public sealed class AdminInputValidationTests
         { typeof(DestinationsModel.DestinationInput), nameof(DestinationsModel.DestinationInput.HeroImageUrl) },
         { typeof(DestinationsModel.DestinationInput), nameof(DestinationsModel.DestinationInput.ShortDescription) },
         { typeof(PackagesModel.PackageInput), nameof(PackagesModel.PackageInput.Description) },
-        { typeof(RecommendationsModel.RecommendationInput), nameof(RecommendationsModel.RecommendationInput.Neighborhood) },
         { typeof(ReservationsModel.ReservationInput), nameof(ReservationsModel.ReservationInput.LocationName) },
         { typeof(ReservationsModel.ReservationInput), nameof(ReservationsModel.ReservationInput.Address) },
         { typeof(ReservationsModel.ReservationInput), nameof(ReservationsModel.ReservationInput.ConfirmationCode) },

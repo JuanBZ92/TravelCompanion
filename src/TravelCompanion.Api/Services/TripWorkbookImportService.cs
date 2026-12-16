@@ -13,7 +13,8 @@ namespace TravelCompanion.Api.Services;
 public sealed partial class TripWorkbookImportService(
     TravelCompanionDbContext dbContext,
     IPasswordHasher<Trip> tripPinHasher,
-    ILogger<TripWorkbookImportService> logger)
+    ILogger<TripWorkbookImportService> logger,
+    IPlaceSource? placeSource = null)
 {
     public const string SourceName = "Trip Excel Import";
 
@@ -645,6 +646,12 @@ public sealed partial class TripWorkbookImportService(
                         $"{SourceSlug(metadata)}-d{row.Day:D2}-{row.Period.Key}-{index + 1:D2}-{Slugify(title)}",
                         160),
                     RecommendationId = recommendation?.Id,
+                    CuratedNotes = recommendation?.Description,
+                    CuratedNotesEn = recommendation?.DescriptionEn,
+                    ProviderPlaceId = recommendation?.ProviderPlaceId,
+                    Latitude = recommendation?.Latitude,
+                    Longitude = recommendation?.Longitude,
+                    DurationMinutes = recommendation?.SuggestedDurationMinutes,
                     Type = ReservationType.Event,
                     PlanningKind = row.IsReservation
                         ? ScheduleItemKind.ConfirmedReservation
@@ -759,11 +766,8 @@ public sealed partial class TripWorkbookImportService(
     private async Task<IReadOnlyList<RecommendationCatalogItem>> LoadRecommendationCatalogAsync(
         CancellationToken cancellationToken)
     {
-        var recommendations = await dbContext.Recommendations
-            .AsNoTracking()
-            .OrderBy(recommendation => recommendation.Title)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
+        var recommendations = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken))
+            .Places.OrderBy(recommendation => recommendation.Title).ToList();
 
         var displayCounts = recommendations
             .Select(recommendation => CreateDisplayName(recommendation, includeExternalId: false))
@@ -781,6 +785,8 @@ public sealed partial class TripWorkbookImportService(
                 var periods = ResolvePeriodKeys(recommendation);
                 return new RecommendationCatalogItem(
                     recommendation.Id,
+                    recommendation.Description,
+                    recommendation.DescriptionEn,
                     recommendation.ExternalId,
                     displayName,
                     recommendation.Title,
@@ -794,6 +800,7 @@ public sealed partial class TripWorkbookImportService(
                     recommendation.SuggestedDurationMinutes,
                     recommendation.Rating,
                     recommendation.SourceUrl,
+                    recommendation.ProviderPlaceId,
                     periods);
             })
             .OrderBy(item => item.City)
@@ -1649,6 +1656,8 @@ public sealed partial class TripWorkbookImportService(
 
     private sealed record RecommendationCatalogItem(
         Guid Id,
+        string Description,
+        string? DescriptionEn,
         string? ExternalId,
         string DisplayName,
         string Title,
@@ -1662,6 +1671,7 @@ public sealed partial class TripWorkbookImportService(
         int SuggestedDurationMinutes,
         double? Rating,
         string? SourceUrl,
+        string? ProviderPlaceId,
         IReadOnlyList<string> PeriodKeys);
 
     private sealed record LocationMatch(

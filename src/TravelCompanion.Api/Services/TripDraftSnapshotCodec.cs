@@ -32,7 +32,7 @@ public static class TripDraftSnapshotCodec
                 item.EndsAt, item.TimeZoneId, item.Title, item.City, item.LocationName, item.Address,
                 item.ConfirmationCode, item.Notes, item.Latitude, item.Longitude, item.Airline, item.FlightNumber,
                 item.OriginName, item.DestinationName, item.OriginAirport, item.DestinationAirport,
-                item.SourceName, item.SourceUrl, item.ReminderEnabled)).ToList(),
+                item.SourceName, item.SourceUrl, item.ReminderEnabled, item.CuratedNotes, item.CuratedNotesEn)).ToList(),
             trip.Documents.Select(item => new DocumentSnapshot(item.Id, item.ExternalId, item.Category,
                 item.Title, item.Subtitle, item.FileUrl, item.SortOrder)).ToList(),
             trip.PlanDraft is null ? null : new PlanDraftSnapshot(trip.PlanDraft.BasePlanRevision,
@@ -95,7 +95,8 @@ public static class TripDraftSnapshotCodec
                 Longitude = item.Longitude, Airline = item.Airline, FlightNumber = item.FlightNumber,
                 OriginName = item.OriginName, DestinationName = item.DestinationName,
                 OriginAirport = item.OriginAirport, DestinationAirport = item.DestinationAirport,
-                SourceName = item.SourceName, SourceUrl = item.SourceUrl
+                SourceName = item.SourceName, SourceUrl = item.SourceUrl,
+                CuratedNotes = item.CuratedNotes, CuratedNotesEn = item.CuratedNotesEn
             });
         foreach (var item in snapshot.Documents)
             dbContext.TravelDocuments.Add(new TravelDocument
@@ -146,5 +147,5 @@ public static class TripDraftSnapshotCodec
         string Title, string City, string LocationName, string Address, string ConfirmationCode, string Notes,
         decimal? Latitude, decimal? Longitude, string? Airline, string? FlightNumber, string? OriginName,
         string? DestinationName, string? OriginAirport, string? DestinationAirport, string? SourceName,
-        string? SourceUrl, bool? ReminderEnabled = null);
+        string? SourceUrl, bool? ReminderEnabled, string? CuratedNotes, string? CuratedNotesEn);
 }

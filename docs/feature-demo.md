@@ -22,6 +22,6 @@ Los PDF en `/demo-documents/` son públicos, ficticios y sin validez para viajar
 Para probar adjuntos locales con 3333, descargarlos e importarlos desde Documentos.
 Los datos personales y códigos de reserva son de demostración.
 
-Creación: `CatalogAdmin --create-feature-demo` con `CATALOG_DATABASE_URL` definido
-para la base elegida. No ejecuta migraciones ni reinicia el catálogo. Rechaza PIN
+Crear la demo con `CatalogAdmin --create-feature-demo`, `CATALOG_DATABASE_URL` para viajes
+y `ConnectionStrings__YukuPlaces` para la lectura de lugares. No ejecuta migraciones ni reinicia el catálogo. Rechaza PIN
 ocupado o cuenta existente para preservar cambios hechos durante las pruebas.

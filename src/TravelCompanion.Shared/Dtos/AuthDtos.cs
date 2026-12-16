@@ -46,7 +46,8 @@ public sealed record MobileSyncStateDto(
     long FreeCatalogVersion,
     int CacheFormatVersion = 1,
     TrialAccessStatusDto? TrialAccess = null,
-    SessionAccessMode? AccessMode = null);
+    SessionAccessMode? AccessMode = null,
+    bool CatalogAvailable = true);
 
 public enum TrialAccessState
 {

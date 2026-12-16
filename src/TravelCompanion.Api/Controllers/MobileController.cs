@@ -17,7 +17,8 @@ public sealed class MobileController(
     TravelerAccessService accessService,
     FreeTrialAccessService freeTrialAccessService,
     ITodayRecommendationService todayRecommendationService,
-    ILogger<MobileController> logger) : ControllerBase
+    ILogger<MobileController> logger,
+    IPlaceSource? placeSource = null) : ControllerBase
 {
     [HttpGet("sync-state")]
     public async Task<ActionResult<MobileSyncStateDto>> GetSyncState(CancellationToken cancellationToken = default)
@@ -79,22 +80,35 @@ public sealed class MobileController(
             .ToDictionaryAsync(version => version.Scope, version => version.Version, cancellationToken);
         long Version(string scope) => versions.GetValueOrDefault(scope, 1);
 
+        var catalogAvailable = true;
+        var remoteVersion = 0L;
+        if (placeSource is not null && destination?.Slug == "japon")
+        {
+            try { remoteVersion = (await placeSource.ReadAsync(cancellationToken)).Version; }
+            catch (PlaceSourceUnavailableException)
+            {
+                // Return current access, trip and document versions even if places cannot refresh.
+                // A failed catalog request must never be treated as an empty catalog.
+                catalogAvailable = false;
+            }
+        }
         var state = new MobileSyncStateDto(
             access.Capabilities,
             access.Session.ExpiresAt,
             trip?.Id,
             destination?.Id,
             destination?.Slug,
-            destination is null ? 1 : Version(MobileDataVersionScopes.Catalog(destination.Id)),
+            destination is null ? 1 : Version(MobileDataVersionScopes.Catalog(destination.Id)) ^ remoteVersion,
             trip?.PlanRevision ?? 0,
             trip is null ? 1 : Version(MobileDataVersionScopes.Documents(trip.Id)),
             Version(MobileDataVersionScopes.Today(access.User.Id)),
-            access.ExperienceMode == ExperienceMode.FreePreview
+            remoteVersion ^ (access.ExperienceMode == ExperienceMode.FreePreview
                 ? Version(MobileDataVersionScopes.FreeCatalogGlobal)
-                : destination is null ? 1 : Version(MobileDataVersionScopes.FreeCatalog(destination.Id)),
+                : destination is null ? 1 : Version(MobileDataVersionScopes.FreeCatalog(destination.Id))),
             TrialAccess: trialAccess,
-            AccessMode: access.Session.AccessMode);
-        var etag = $"\"m1-{state.TripId:N}-{state.DestinationId:N}-{state.CatalogVersion}-{state.ItineraryVersion}-{state.DocumentsVersion}-{state.TodayPersonalizationVersion}-{state.FreeCatalogVersion}-{state.Capabilities.CanViewFullMap}-{state.Capabilities.CanSearchGooglePlaces}-{state.Capabilities.CanEditItinerary}-{state.Capabilities.HasCuratedDocs}-{state.Capabilities.RequiresTripSetup}-{state.Capabilities.CanCalculateRoutes}-{state.AccessExpiresAtUtc.UtcTicks}\"";
+            AccessMode: access.Session.AccessMode,
+            CatalogAvailable: catalogAvailable);
+        var etag = $"\"m2-{state.CatalogAvailable}-{state.TripId:N}-{state.DestinationId:N}-{state.CatalogVersion}-{state.ItineraryVersion}-{state.DocumentsVersion}-{state.TodayPersonalizationVersion}-{state.FreeCatalogVersion}-{state.Capabilities.CanViewFullMap}-{state.Capabilities.CanSearchGooglePlaces}-{state.Capabilities.CanEditItinerary}-{state.Capabilities.HasCuratedDocs}-{state.Capabilities.RequiresTripSetup}-{state.Capabilities.CanCalculateRoutes}-{state.AccessExpiresAtUtc.UtcTicks}\"";
         Response.Headers.ETag = etag;
         if (Request.Headers.IfNoneMatch.Any(value => string.Equals(value, etag, StringComparison.Ordinal)))
         {
@@ -253,7 +267,17 @@ public sealed class MobileController(
         var entitlements = ToEntitlementsDto(user);
         var recommendationsStopwatch = Stopwatch.StartNew();
         var isFreePreview = IsRestrictedCatalog(await sessionService.GetSessionAccessModeAsync(HttpContext, cancellationToken));
-        var unlockedRecommendations = await GetUnlockedRecommendationsAsync(destination.Id, entitlements, isFreePreview, cancellationToken);
+        var catalogAvailable = true;
+        IReadOnlyList<RecommendationDto> unlockedRecommendations;
+        try
+        {
+            unlockedRecommendations = await GetUnlockedRecommendationsAsync(destination.Id, entitlements, isFreePreview, cancellationToken);
+        }
+        catch (PlaceSourceUnavailableException)
+        {
+            catalogAvailable = false;
+            unlockedRecommendations = [];
+        }
         recommendationsStopwatch.Stop();
         operation.Rows = unlockedRecommendations.Count;
 
@@ -292,7 +316,8 @@ public sealed class MobileController(
             entitlements,
             unlockedRecommendations,
             packages.Select(package => ToPackageDto(package, user)).ToList(),
-            schedule));
+            schedule,
+            catalogAvailable));
     }
 
     [HttpGet("recommendations/{id:guid}")]
@@ -306,28 +331,54 @@ public sealed class MobileController(
             return Unauthorized();
         }
 
-        var recommendation = await dbContext.Recommendations
-            .AsNoTracking()
-            .Include(existingRecommendation => existingRecommendation.Packages)
-            .FirstOrDefaultAsync(existingRecommendation => existingRecommendation.Id == id, cancellationToken);
+        var recommendation = await FindVisiblePlaceAsync(user, id, cancellationToken);
+        if (recommendation is null) return NotFound();
+        var favorite = await dbContext.FavoritePlaces.AnyAsync(
+            f => f.UserId == user.Id && f.RecommendationId == id, cancellationToken);
+        return Ok(ToRecommendationDto(recommendation, useSummaryDescription: false) with { IsFavorite = favorite });
+    }
 
-        if (recommendation is null)
+    [HttpPut("recommendations/{id:guid}/favorite")]
+    [HttpDelete("recommendations/{id:guid}/favorite")]
+    public async Task<IActionResult> SetFavorite(Guid id, CancellationToken cancellationToken)
+    {
+        var user = await sessionService.GetUserAsync(HttpContext, cancellationToken);
+        if (user is null) return Unauthorized();
+        if (HttpMethods.IsDelete(Request.Method))
         {
-            return NotFound();
+            // Removing a personal reference must work after a withdrawal or a downgrade.
+            if (dbContext.Database.IsRelational())
+                await dbContext.FavoritePlaces.Where(f => f.UserId == user.Id && f.RecommendationId == id)
+                    .ExecuteDeleteAsync(cancellationToken);
+            else if (await dbContext.FavoritePlaces.FindAsync([user.Id, id], cancellationToken) is { } saved)
+            {
+                dbContext.FavoritePlaces.Remove(saved);
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+            return NoContent();
         }
+        if (await FindVisiblePlaceAsync(user, id, cancellationToken) is null) return NotFound();
 
-        var entitlements = ToEntitlementsDto(user);
-        if (!IsRecommendationUnlocked(recommendation, entitlements))
+        if (dbContext.Database.IsNpgsql())
+            await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "FavoritePlaces" ("UserId", "RecommendationId") VALUES ({user.Id}, {id})
+                ON CONFLICT ("UserId", "RecommendationId") DO NOTHING
+                """, cancellationToken);
+        else if (await dbContext.FavoritePlaces.FindAsync([user.Id, id], cancellationToken) is null)
         {
-            return NotFound();
+            dbContext.FavoritePlaces.Add(new() { UserId = user.Id, RecommendationId = id });
+            await dbContext.SaveChangesAsync(cancellationToken);
         }
-        if (IsRestrictedCatalog(await sessionService.GetSessionAccessModeAsync(HttpContext, cancellationToken))
-            && !await freeTrialAccessService.IsFreeRecommendationAsync(recommendation, cancellationToken))
-        {
-            return NotFound();
-        }
+        return NoContent();
+    }
 
-        return Ok(ToRecommendationDto(recommendation, useSummaryDescription: false));
+    private async Task<Recommendation?> FindVisiblePlaceAsync(AppUser user, Guid id, CancellationToken ct)
+    {
+        var place = (await PlaceCatalog.ReadAsync(dbContext, placeSource, ct)).Places.FirstOrDefault(item => item.Id == id);
+        if (place is null || !IsRecommendationUnlocked(place, ToEntitlementsDto(user))) return null;
+        if (IsRestrictedCatalog(await sessionService.GetSessionAccessModeAsync(HttpContext, ct))
+            && !await freeTrialAccessService.IsFreeRecommendationAsync(place, ct)) return null;
+        return place;
     }
 
     [HttpGet("docs")]
@@ -351,7 +402,7 @@ public sealed class MobileController(
             .AsNoTracking()
             .AsSplitQuery()
             .Include(existingTrip => existingTrip.Destination)
-            .Include(existingTrip => existingTrip.Reservations).ThenInclude(reservation => reservation.Recommendation)
+            .Include(existingTrip => existingTrip.Reservations)
             .Include(existingTrip => existingTrip.Reservations).ThenInclude(reservation => reservation.TripDayBlock)
             .Include(existingTrip => existingTrip.Documents)
             .Where(existingTrip => existingTrip.PublicationStatus == TripPublicationStatus.Published
@@ -405,7 +456,7 @@ public sealed class MobileController(
         var tripsQuery = dbContext.Trips
             .AsNoTracking()
             .Include(existingTrip => existingTrip.Destination)
-            .Include(existingTrip => existingTrip.Reservations).ThenInclude(reservation => reservation.Recommendation)
+            .Include(existingTrip => existingTrip.Reservations)
             .Include(existingTrip => existingTrip.Reservations).ThenInclude(reservation => reservation.TripDayBlock)
             .Where(existingTrip => existingTrip.PublicationStatus == TripPublicationStatus.Published
                 && existingTrip.AppUserId == userId);
@@ -695,27 +746,14 @@ public sealed class MobileController(
         bool freePreviewOnly,
         CancellationToken cancellationToken)
     {
-        var catalog = dbContext.Recommendations.AsNoTracking().UnlockedFor(destinationId, entitlements);
+        var catalog = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places.AsQueryable()
+            .UnlockedFor(destinationId, entitlements);
         if (freePreviewOnly) catalog = catalog.ForFreePreview();
-        var recommendations = await catalog
-            .OrderBy(recommendation => recommendation.Title)
-            .ThenBy(recommendation => recommendation.Id)
-            .Select(recommendation => new
+        return catalog.OrderBy(r => r.Title).ThenBy(r => r.Id).AsEnumerable()
+            .Select(r => ToRecommendationDto(r, useSummaryDescription: false) with
             {
-                Recommendation = recommendation,
-                PackageIds = recommendation.Packages.Select(package => package.Id).ToList()
-            })
-            .ToListAsync(cancellationToken);
-
-        var packageIdsByRecommendation = recommendations.ToDictionary(
-            result => result.Recommendation.Id,
-            result => (IReadOnlyList<Guid>)result.PackageIds);
-        return recommendations.Select(result => result.Recommendation)
-            .Select(recommendation => ToRecommendationDto(recommendation, useSummaryDescription: false) with
-            {
-                PackageIds = packageIdsByRecommendation.GetValueOrDefault(recommendation.Id, [])
-            })
-            .ToList();
+                PackageIds = r.Packages.Select(p => p.Id).ToList()
+            }).ToList();
     }
 
     private static RecommendationDto ToRecommendationDto(

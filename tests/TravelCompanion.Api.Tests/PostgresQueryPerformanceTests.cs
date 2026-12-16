@@ -73,12 +73,12 @@ public sealed class PostgresQueryPerformanceTests
         Assert.Equal(0, await new ProductAnalyticsService(db).IngestAsync(http, batch, sessions, default));
     }
 
-    [PostgresItineraryIdempotencyTests.PostgresFact]
-    public async Task Planning_SQL_preserves_access_policy_city_fallback_and_ties()
+    [Fact]
+    public async Task Planning_preserves_access_policy_city_fallback_and_ties()
     {
-        await using var fixture = new PerformanceDatabase();
-        await fixture.InitializeAsync();
-        await using var db = fixture.Open();
+        await using var db = new TravelCompanion.Api.Data.TravelCompanionDbContext(
+            new DbContextOptionsBuilder<TravelCompanion.Api.Data.TravelCompanionDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         var destination = new Destination { Id = Guid.NewGuid(), Name = "Japan", Slug = "japan", Country = "Japan", HeroImageUrl = "", ShortDescription = "" };
         var user = new AppUser { Id = Guid.NewGuid(), Email = "ranking@example.test", DisplayName = "Test" };
         var package = new TravelPackage { Id = Guid.NewGuid(), DestinationId = destination.Id, Name = "Pass", Slug = "pass", Description = "", Currency = "EUR" };
@@ -95,7 +95,7 @@ public sealed class PostgresQueryPerformanceTests
             if (subscription) user.Entitlements.Add(new() { DestinationId = destination.Id, AccessLevel = ContentAccessLevel.Subscription, Source = "test" });
             if (purchased) user.Entitlements.Add(new() { TravelPackageId = package.Id, AccessLevel = ContentAccessLevel.Paid, Source = "test" });
             var entitlement = UserEntitlementProjection.Map(user, user.Entitlements);
-            var all = await db.Recommendations.AsNoTracking().Include(r => r.Packages).OrderBy(r => r.Title).ToListAsync();
+            var all = await db.Recommendations.AsNoTracking().Include(r => r.Packages).OrderBy(r => r.Title).ThenBy(r => r.Id).ToListAsync();
             var expected = all.Where(r => ContentAccessPolicy.IsRecommendationUnlocked(entitlement, r.AccessLevel, r.DestinationId, r.Packages.Select(p => p.Id).ToList())).ToList();
             var matches = expected.Where(r => r.Neighborhood.Contains(city, StringComparison.OrdinalIgnoreCase) || r.Description.Contains(city, StringComparison.OrdinalIgnoreCase)).ToList();
             if (matches.Count > 0) expected = matches;

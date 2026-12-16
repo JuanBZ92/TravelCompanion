@@ -58,7 +58,10 @@
                 </Grid>
             </Border>
 
-            <VerticalStackLayout Padding="24,20,24,32"
+            <Label Text="{Binding [PlaceUnavailable], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                   IsVisible="{Binding ShowBlocked}"
+                   Margin="24" FontSize="16" TextColor="#4D4741" />
+            <VerticalStackLayout IsVisible="{Binding IsUnlocked}" Padding="24,20,24,32"
                                  Spacing="18">
                 <VerticalStackLayout Spacing="10">
                     <Label Text="{Binding [UxLocationEyebrow], Source={x:Static services:LocalizationResourceManager.Instance}}"
@@ -92,6 +95,23 @@
                 </VerticalStackLayout>
 
                 <Label Text="{Binding EditorialStatus}" FontSize="14" TextColor="#4D4741" />
+                <ActivityIndicator IsVisible="{Binding IsLoadingDetail}" IsRunning="{Binding IsLoadingDetail}" />
+                <VerticalStackLayout IsVisible="{Binding DetailUnavailable}" Spacing="8">
+                    <Label Text="{Binding [PlaceOffline], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                           FontSize="15" TextColor="#4D4741" />
+                    <Button Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                            Command="{Binding RetryDetailCommand}" MinimumHeightRequest="48" />
+                </VerticalStackLayout>
+                <Button Text="{Binding FavoriteButtonText}"
+                        Command="{Binding ToggleFavoriteCommand}"
+                        IsVisible="{Binding ShowFavorite}"
+                        BackgroundColor="Transparent"
+                        TextColor="#3D3329"
+                        BorderColor="#9B9288"
+                        BorderWidth="1"
+                        MinimumHeightRequest="48"
+                        CornerRadius="0"
+                        FontSize="16" />
                 <Button Text="{Binding [UxViewMap], Source={x:Static services:LocalizationResourceManager.Instance}}"
                         Command="{Binding OpenMapsCommand}"
                         IsEnabled="{Binding IsUnlocked}"

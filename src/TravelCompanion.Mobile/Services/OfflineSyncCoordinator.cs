@@ -11,6 +11,7 @@ public sealed class OfflineSyncCoordinator(
     MobileDiscoverStore discoverStore,
     MobileTodayStore todayStore,
     FreeMapStore freeMapStore,
+    FavoritesService favorites,
     JournalStore journalStore,
     ExpenseStore expenseStore,
     ILogger<OfflineSyncCoordinator> logger)
@@ -65,6 +66,7 @@ public sealed class OfflineSyncCoordinator(
             if (sessionService.CurrentTripId.HasValue)
                 await journalStore.ReplayPendingAsync(cancellationToken).ConfigureAwait(false);
             await SynchronizeVersionsAsync(token, force: false, cancellationToken).ConfigureAwait(false);
+            await favorites.ReplayAsync(cancellationToken).ConfigureAwait(false);
             await PublishPendingCountAsync(cancellationToken).ConfigureAwait(false);
             return result;
         }
@@ -104,11 +106,11 @@ public sealed class OfflineSyncCoordinator(
 
             comparison = comparison with
             {
-                CatalogChanged = hasBootstrapCache,
+                CatalogChanged = comparison.Current.CatalogAvailable && hasBootstrapCache,
                 ItineraryChanged = hasBootstrapCache && comparison.Current.TripId.HasValue,
                 DocumentsChanged = hasBootstrapCache && comparison.Current.TripId.HasValue,
                 TodayChanged = hasBootstrapCache,
-                FreeCatalogChanged = hasFreeCatalogCache,
+                FreeCatalogChanged = comparison.Current.CatalogAvailable && hasFreeCatalogCache,
                 RequiresScopeRecovery = false
             };
         }

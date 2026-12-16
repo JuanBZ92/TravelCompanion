@@ -12,7 +12,8 @@ namespace TravelCompanion.Api.Services;
 public sealed class TripPlanEditorService(
     TravelCompanionDbContext dbContext,
     IPasswordHasher<Trip> tripPinHasher,
-    ILogger<TripPlanEditorService> logger)
+    ILogger<TripPlanEditorService> logger,
+    IPlaceSource? placeSource = null)
 {
     public const string SourceName = "Trip Visual Editor";
 
@@ -149,8 +150,7 @@ public sealed class TripPlanEditorService(
             : BuildPayloadFromPublished(trip);
         payload = NormalizePayload(payload);
 
-        var recommendations = await dbContext.Recommendations
-            .AsNoTracking()
+        var recommendations = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places
             .Where(recommendation => recommendation.DestinationId == payload.DestinationId)
             .OrderBy(recommendation => recommendation.Title)
             .Select(recommendation => new TripPlanRecommendationCatalogItem(
@@ -166,7 +166,7 @@ public sealed class TripPlanEditorService(
                 recommendation.Rating,
                 recommendation.Latitude,
                 recommendation.Longitude))
-            .ToListAsync(cancellationToken);
+            .ToList();
 
         return new TripPlanEditorState(
             trip.Id,
@@ -413,7 +413,6 @@ public sealed class TripPlanEditorService(
             .Include(trip => trip.DayPlans)
                 .ThenInclude(day => day.Blocks)
             .Include(trip => trip.Reservations)
-                .ThenInclude(reservation => reservation.Recommendation)
             .FirstOrDefaultAsync(trip => trip.Id == tripId, cancellationToken);
 
     private async Task ApplyPublishedPayloadAsync(
@@ -437,9 +436,10 @@ public sealed class TripPlanEditorService(
             .Select(item => item.RecommendationId)
             .Distinct()
             .ToList();
-        var recommendations = await dbContext.Recommendations
-            .Where(item => recommendationIds.Contains(item.Id))
-            .ToDictionaryAsync(item => item.Id, cancellationToken);
+        var recommendations = recommendationIds.Count == 0 ? new Dictionary<Guid, Recommendation>()
+            : (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places
+                .Where(item => item.DestinationId == trip.DestinationId && recommendationIds.Contains(item.Id))
+                .ToDictionary(item => item.Id);
 
         var existingDays = trip.DayPlans.ToDictionary(day => day.Id);
         var existingBlocks = trip.DayPlans.SelectMany(day => day.Blocks).ToDictionary(block => block.Id);
@@ -506,7 +506,8 @@ public sealed class TripPlanEditorService(
                     reservation.TripDayBlockId = block.Id;
                     reservation.TripDayBlock = block;
                     reservation.Trip = trip;
-                    reservation.RecommendationId = recommendation.Id;
+                    reservation.CapturePlace(recommendation);
+                    reservation.DurationMinutes = recommendation.SuggestedDurationMinutes;
                     reservation.Type = ReservationType.Event;
                     reservation.PlanningKind = ScheduleItemKind.Recommendation;
                     reservation.Date = day.Date;
@@ -519,8 +520,6 @@ public sealed class TripPlanEditorService(
                     reservation.Address = recommendation.Neighborhood;
                     reservation.ConfirmationCode = string.Empty;
                     reservation.Notes = string.Empty;
-                    reservation.Latitude = recommendation.Latitude;
-                    reservation.Longitude = recommendation.Longitude;
                     reservation.SourceName = SourceName;
                     reservation.SourceUrl = recommendation.SourceUrl;
                     ClearTravelFields(reservation);
@@ -567,7 +566,7 @@ public sealed class TripPlanEditorService(
         reservation.TripDayBlockId = block.Id;
         reservation.TripDayBlock = block;
         reservation.Trip = trip;
-        reservation.RecommendationId = null;
+        reservation.CapturePlace(null);
         reservation.Type = draft.Type;
         reservation.PlanningKind = draft.PlanningKind == ScheduleItemKind.Recommendation
             ? ScheduleItemKind.ManualEvent
@@ -906,9 +905,9 @@ public sealed class TripPlanEditorService(
             throw new ValidationException("Una recomendación no puede repetirse dentro del viaje.");
         }
 
-        var validRecommendationCount = await dbContext.Recommendations.CountAsync(
-            item => item.DestinationId == payload.DestinationId && recommendationIds.Contains(item.Id),
-            cancellationToken);
+        var validRecommendationCount = recommendationIds.Count == 0 ? 0
+            : (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places.Count(
+                item => item.DestinationId == payload.DestinationId && recommendationIds.Contains(item.Id));
         if (validRecommendationCount != recommendationIds.Count)
         {
             throw new ValidationException("Una o más recomendaciones no pertenecen al destino seleccionado.");

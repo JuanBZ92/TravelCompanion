@@ -13,7 +13,8 @@ namespace TravelCompanion.Api.Controllers;
 public sealed class RecommendationsController(
     TravelCompanionDbContext dbContext,
     IRecommendationTagCatalogService tagCatalogService,
-    UserSessionService sessionService) : ControllerBase
+    UserSessionService sessionService,
+    IPlaceSource? placeSource = null) : ControllerBase
 {
     [HttpGet("tags")]
     public async Task<ActionResult<IReadOnlyList<RecommendationTagDto>>> GetTags(
@@ -48,9 +49,7 @@ public sealed class RecommendationsController(
             return this.ValidationError("pagination", error!);
         }
 
-        var query = dbContext.Recommendations
-            .AsNoTracking()
-            .Include(recommendation => recommendation.Packages)
+        var query = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places.AsQueryable()
             .Where(recommendation =>
                 recommendation.AccessLevel == ContentAccessLevel.Free
                 && !recommendation.Packages.Any())
@@ -71,11 +70,11 @@ public sealed class RecommendationsController(
             query = query.Where(recommendation => recommendation.Category == category);
         }
 
-        var totalItems = await query.CountAsync(cancellationToken);
-        var pagedRecommendations = await ApplyOrdering(query, latitude, longitude)
+        var totalItems = query.Count();
+        var pagedRecommendations = ApplyOrdering(query, latitude, longitude)
             .Skip((pagination.Page - 1) * pagination.PageSize)
             .Take(pagination.PageSize)
-            .ToListAsync(cancellationToken);
+            .ToList();
 
         var response = pagedRecommendations
             .Select(recommendation => ToDto(recommendation, latitude, longitude))
@@ -98,7 +97,7 @@ public sealed class RecommendationsController(
         var originLatitude = latitude.Value;
         var originLongitude = longitude.Value;
 
-        // Orden por cercania aproximada en DB para evitar cargar todo en memoria.
+        // Orden por cercania aproximada antes de paginar.
         // La distancia en km para UI se calcula luego solo para la pagina pedida.
         return query
             .OrderBy(recommendation =>

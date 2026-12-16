@@ -112,13 +112,7 @@ public sealed class YukuTripSyncTests
     {
         await using var db = Open();
         await SeedAsync(db);
-        var catalogId = Guid.NewGuid();
-        db.Recommendations.Add(new Recommendation
-        {
-            Id = catalogId, DestinationId = (await db.Destinations.SingleAsync()).Id, ProviderPlaceId = "google-id",
-            Title = "Restaurante de catálogo", Category = "food", Neighborhood = "", Description = ""
-        });
-        await db.SaveChangesAsync();
+        var catalogId = PlaceSelection.IdFor("google-id");
         var service = Service(db);
         var first = await service.PreviewAsync(Sample(), false, default);
         Assert.Empty(db.Trips);
@@ -177,7 +171,7 @@ public sealed class YukuTripSyncTests
         Assert.Equal(123, (await db.TripExpenses.SingleAsync()).Amount);
         Assert.Equal("Documento", (await db.TravelDocuments.SingleAsync()).Title);
         Assert.Equal(RecommendationSignal.Saved, (await db.RecommendationInteractionSignals.SingleAsync()).Signal);
-        Assert.Equal("Restaurante de catálogo", (await db.Recommendations.SingleAsync()).Title);
+        Assert.Empty(db.Recommendations);
         Assert.Equal(result.TripId, (await db.Trips.SingleAsync()).Id);
         Assert.Equal(4, await db.TripSynchronizationWorks.CountAsync());
     }

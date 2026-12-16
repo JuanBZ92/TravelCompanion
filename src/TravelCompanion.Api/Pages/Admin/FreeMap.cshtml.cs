@@ -8,7 +8,8 @@ using TravelCompanion.Api.Services;
 
 namespace TravelCompanion.Api.Pages.Admin;
 
-public sealed class FreeMapModel(TravelCompanionDbContext dbContext) : PageModel
+public sealed class FreeMapModel(TravelCompanionDbContext dbContext,
+    IPlaceSource? placeSource = null) : PageModel
 {
     public List<FreeMapCityRow> Cities { get; private set; } = [];
     public List<SelectListItem> DestinationOptions { get; private set; } = [];
@@ -142,12 +143,14 @@ public sealed class FreeMapModel(TravelCompanionDbContext dbContext) : PageModel
             .Select(destination => new SelectListItem(destination.Name, destination.Id.ToString()))
             .ToListAsync();
 
-        Cities = await dbContext.FreeMapCities
+        var catalog = await PlaceCatalog.ReadAsync(dbContext, placeSource, HttpContext?.RequestAborted ?? default);
+        var cities = await dbContext.FreeMapCities
             .AsNoTracking()
             .Include(city => city.Destination)
             .OrderBy(city => city.SortOrder)
             .ThenBy(city => city.DisplayName)
-            .Select(city => new FreeMapCityRow(
+            .ToListAsync();
+        Cities = cities.Select(city => new FreeMapCityRow(
                 city.Id,
                 city.DisplayName,
                 city.CitySlug,
@@ -156,10 +159,10 @@ public sealed class FreeMapModel(TravelCompanionDbContext dbContext) : PageModel
                 city.CenterLongitude,
                 city.CoverageRadiusKm,
                 city.IsEnabled,
-                dbContext.Recommendations.Count(recommendation =>
+                catalog.Places.Count(recommendation =>
                     recommendation.DestinationId == city.DestinationId
                     && recommendation.CitySlug == city.CitySlug)))
-            .ToListAsync();
+            .ToList();
     }
 
     public sealed record FreeMapCityRow(

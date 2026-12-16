@@ -21,7 +21,7 @@ public sealed partial class TravelChatService
         var personalized = action.PlanningMode == "personalized";
         var trips = loaded is not null ? new List<Trip> { loaded.Trip } : await dbContext.Trips.AsNoTracking()
             .Include(trip => trip.Destination)
-            .Include(trip => trip.Reservations).ThenInclude(item => item.Recommendation)
+            .Include(trip => trip.Reservations)
             .Include(trip => trip.Reservations).ThenInclude(item => item.TripDayBlock)
             .Where(trip => trip.AppUserId == user.Id && trip.PublicationStatus == TripPublicationStatus.Published
                 && trip.StartsOn <= date && trip.EndsOn >= date
@@ -68,6 +68,23 @@ public sealed partial class TravelChatService
                 || trips.Count != 1 || trips[0].PlanRevision != action.ExpectedRevision)
                 return responseComposer.MissingContext(conversationId, "stale",
                     english ? "Refresh the day and try again." : "Actualizá el día e intentá nuevamente.", []);
+        }
+
+        var linkedItems = trips.SelectMany(trip => trip.Reservations)
+            .Where(item => item.RecommendationId.HasValue && IsReservationOnDate(item, date)).ToList();
+        if (loaded is not null)
+        {
+            foreach (var item in linkedItems)
+                item.Recommendation = loaded.FindRecommendation(item.RecommendationId!.Value);
+        }
+        else if (linkedItems.Count > 0 && recommendationPlanningService is TravelRecommendationPlanningService planning)
+        {
+            var places = await planning.LoadUnlockedRecommendationsAsync(user,
+                trips.Select(t => t.DestinationId).Distinct().ToArray(), "", cancellationToken,
+                linkedItems.Select(item => item.RecommendationId!.Value).ToHashSet());
+            var byId = places.ToDictionary(place => place.Id);
+            foreach (var item in linkedItems)
+                item.Recommendation = byId.GetValueOrDefault(item.RecommendationId!.Value);
         }
 
         var existing = trips.SelectMany(trip => trip.Reservations)

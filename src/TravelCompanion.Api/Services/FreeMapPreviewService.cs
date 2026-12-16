@@ -13,7 +13,8 @@ namespace TravelCompanion.Api.Services;
 public sealed class FreeMapPreviewService(
     TravelCompanionDbContext dbContext,
     IOptions<FreePreviewOptions> options,
-    IWebHostEnvironment environment)
+    IWebHostEnvironment environment,
+    IPlaceSource? placeSource = null)
 {
     public async Task<IReadOnlyList<FreeMapCityDto>> GetCitiesAsync(
         CancellationToken cancellationToken = default)
@@ -48,12 +49,9 @@ public sealed class FreeMapPreviewService(
             return null;
         }
 
-        var recommendations = await dbContext.Recommendations
-            .AsNoTracking()
-            .Where(recommendation => recommendation.DestinationId == city.DestinationId
-                && recommendation.AccessLevel == ContentAccessLevel.Free && !recommendation.Packages.Any())
-            .OrderBy(recommendation => recommendation.Title)
-            .ToListAsync(cancellationToken);
+        var catalog = await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken);
+        var recommendations = catalog.Places.Where(item => item.DestinationId == city.DestinationId
+            && item.AccessLevel == ContentAccessLevel.Free && item.Packages.Count == 0);
 
         var candidates = recommendations
             .Where(recommendation => ResolveCitySlug(recommendation) == city.CitySlug)

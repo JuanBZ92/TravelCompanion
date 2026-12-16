@@ -12,9 +12,8 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
     public DbSet<TripPreparationItem> TripPreparationItems => Set<TripPreparationItem>();
     public DbSet<Destination> Destinations => Set<Destination>();
     public DbSet<TravelPackage> TravelPackages => Set<TravelPackage>();
+    public DbSet<FavoritePlace> FavoritePlaces => Set<FavoritePlace>();
     public DbSet<Recommendation> Recommendations => Set<Recommendation>();
-    public DbSet<YukuCatalogVersion> YukuCatalogVersions => Set<YukuCatalogVersion>();
-    public DbSet<YukuCatalogPlaceVersion> YukuCatalogPlaceVersions => Set<YukuCatalogPlaceVersion>();
     public DbSet<FreeMapCity> FreeMapCities => Set<FreeMapCity>();
     public DbSet<Trip> Trips => Set<Trip>();
     public DbSet<TripDayPlan> TripDayPlans => Set<TripDayPlan>();
@@ -59,6 +58,11 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<FavoritePlace>(entity =>
+        {
+            entity.HasKey(x => new { x.UserId, x.RecommendationId });
+            entity.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<TripPreparationItem>(entity =>
         {
             entity.HasKey(x => new { x.TripId, x.Key });
@@ -130,69 +134,63 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
             entity.Property(package => package.Price).HasPrecision(10, 2);
         });
 
-        modelBuilder.Entity<YukuCatalogVersion>(entity =>
+        // Only isolated in-memory fixtures have locally seeded places. Travel storage owns no catalog.
+        if (Database.IsRelational())
         {
-            entity.HasKey(item => item.DestinationId);
-            entity.HasOne<Destination>().WithMany().HasForeignKey(item => item.DestinationId);
-            entity.Property(item => item.ContentHash).HasMaxLength(64);
-        });
-
-        modelBuilder.Entity<YukuCatalogPlaceVersion>(entity =>
+            modelBuilder.Ignore<Recommendation>();
+            modelBuilder.Entity<Destination>().Ignore(d => d.Recommendations);
+            modelBuilder.Entity<TravelPackage>().Ignore(p => p.Recommendations);
+        }
+        else
         {
-            entity.HasKey(item => new { item.DestinationId, item.PlaceId });
-            entity.HasOne<Destination>().WithMany().HasForeignKey(item => item.DestinationId);
-            entity.Property(item => item.PlaceId).HasMaxLength(128);
-            entity.Property(item => item.ContentHash).HasMaxLength(64);
-        });
-
-        modelBuilder.Entity<Recommendation>(entity =>
-        {
-            entity.HasQueryFilter(item => !item.IsCatalogArchived);
-            entity.Property(item => item.ManagedByYukuCatalog).HasDefaultValue(false);
-            entity.Property(item => item.IsCatalogArchived).HasDefaultValue(false);
-            entity.Property(item => item.IsFreePreview).HasDefaultValue(false);
-            entity.HasIndex(recommendation => new { recommendation.DestinationId, recommendation.ExternalId }).IsUnique();
-            entity.HasIndex(recommendation => new { recommendation.DestinationId, recommendation.Title });
-            entity.HasIndex(recommendation => new { recommendation.DestinationId, recommendation.Category, recommendation.Title });
-            entity.HasIndex(recommendation => new { recommendation.DestinationId, recommendation.CitySlug });
-            entity.Property(recommendation => recommendation.ExternalId).HasMaxLength(160);
-            entity.Property(recommendation => recommendation.ProviderPlaceId).HasMaxLength(256);
-            entity.HasIndex(recommendation => new { recommendation.DestinationId, recommendation.ProviderPlaceId }).IsUnique();
-            entity.Property(recommendation => recommendation.Title).HasMaxLength(160);
-            entity.Property(recommendation => recommendation.Category).HasMaxLength(80);
-            entity.Property(recommendation => recommendation.Neighborhood).HasMaxLength(120);
-            entity.Property(recommendation => recommendation.CitySlug).HasMaxLength(80);
-            entity.Property(recommendation => recommendation.PriceLevel).HasMaxLength(32);
-            entity.Property(recommendation => recommendation.OpeningHours).HasMaxLength(256);
-            entity.Property(recommendation => recommendation.SourceName).HasMaxLength(160);
-            entity.Property(recommendation => recommendation.SourceUrl).HasMaxLength(512);
-            entity.Property(recommendation => recommendation.CurationNotes).HasMaxLength(1000);
-            entity.Property(recommendation => recommendation.Latitude).HasPrecision(9, 6);
-            entity.Property(recommendation => recommendation.Longitude).HasPrecision(9, 6);
-            entity.Property(recommendation => recommendation.AccessLevel)
-                .HasConversion<string>()
-                .HasMaxLength(32);
-            entity.HasMany(recommendation => recommendation.Packages)
-                .WithMany(package => package.Recommendations)
-                .UsingEntity<Dictionary<string, object>>(
-                    "RecommendationTravelPackages",
-                    right => right
-                        .HasOne<TravelPackage>()
-                        .WithMany()
-                        .HasForeignKey("TravelPackageId")
-                        .OnDelete(DeleteBehavior.Cascade),
-                    left => left
-                        .HasOne<Recommendation>()
-                        .WithMany()
-                        .HasForeignKey("RecommendationId")
-                        .OnDelete(DeleteBehavior.Cascade),
-                    join =>
-                    {
-                        join.ToTable("RecommendationTravelPackages");
-                        join.HasKey("RecommendationId", "TravelPackageId");
-                        join.HasIndex("TravelPackageId");
-                    });
-        });
+            modelBuilder.Entity<Recommendation>(entity =>
+            {
+                entity.HasQueryFilter(item => !item.IsCatalogArchived);
+                entity.Property(item => item.IsCatalogArchived).HasDefaultValue(false);
+                entity.Property(item => item.IsFreePreview).HasDefaultValue(false);
+                entity.HasIndex(recommendation => new { recommendation.DestinationId, recommendation.ExternalId }).IsUnique();
+                entity.HasIndex(recommendation => new { recommendation.DestinationId, recommendation.Title });
+                entity.HasIndex(recommendation => new { recommendation.DestinationId, recommendation.Category, recommendation.Title });
+                entity.HasIndex(recommendation => new { recommendation.DestinationId, recommendation.CitySlug });
+                entity.Property(recommendation => recommendation.ExternalId).HasMaxLength(160);
+                entity.Property(recommendation => recommendation.ProviderPlaceId).HasMaxLength(256);
+                entity.HasIndex(recommendation => new { recommendation.DestinationId, recommendation.ProviderPlaceId }).IsUnique();
+                entity.Property(recommendation => recommendation.Title).HasMaxLength(160);
+                entity.Property(recommendation => recommendation.Category).HasMaxLength(80);
+                entity.Property(recommendation => recommendation.Neighborhood).HasMaxLength(120);
+                entity.Property(recommendation => recommendation.CitySlug).HasMaxLength(80);
+                entity.Property(recommendation => recommendation.PriceLevel).HasMaxLength(32);
+                entity.Property(recommendation => recommendation.OpeningHours).HasMaxLength(256);
+                entity.Property(recommendation => recommendation.SourceName).HasMaxLength(160);
+                entity.Property(recommendation => recommendation.SourceUrl).HasMaxLength(512);
+                entity.Property(recommendation => recommendation.CurationNotes).HasMaxLength(1000);
+                entity.Property(recommendation => recommendation.Latitude).HasPrecision(9, 6);
+                entity.Property(recommendation => recommendation.Longitude).HasPrecision(9, 6);
+                entity.Property(recommendation => recommendation.AccessLevel)
+                    .HasConversion<string>()
+                    .HasMaxLength(32);
+                entity.HasMany(recommendation => recommendation.Packages)
+                    .WithMany(package => package.Recommendations)
+                    .UsingEntity<Dictionary<string, object>>(
+                        "RecommendationTravelPackages",
+                        right => right
+                            .HasOne<TravelPackage>()
+                            .WithMany()
+                            .HasForeignKey("TravelPackageId")
+                            .OnDelete(DeleteBehavior.Cascade),
+                        left => left
+                            .HasOne<Recommendation>()
+                            .WithMany()
+                            .HasForeignKey("RecommendationId")
+                            .OnDelete(DeleteBehavior.Cascade),
+                        join =>
+                        {
+                            join.ToTable("RecommendationTravelPackages");
+                            join.HasKey("RecommendationId", "TravelPackageId");
+                            join.HasIndex("TravelPackageId");
+                        });
+            });
+        }
 
         modelBuilder.Entity<Trip>(entity =>
         {
@@ -311,10 +309,7 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
             entity.Property(reservation => reservation.SourceUrl).HasMaxLength(512);
             entity.Property(reservation => reservation.Latitude).HasPrecision(9, 6);
             entity.Property(reservation => reservation.Longitude).HasPrecision(9, 6);
-            entity.HasOne(reservation => reservation.Recommendation)
-                .WithMany()
-                .HasForeignKey(reservation => reservation.RecommendationId)
-                .OnDelete(DeleteBehavior.SetNull);
+            entity.Ignore(reservation => reservation.Recommendation);
             entity.HasOne(reservation => reservation.TripDayBlock)
                 .WithMany(block => block.Reservations)
                 .HasForeignKey(reservation => reservation.TripDayBlockId)
@@ -465,10 +460,7 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
                 .WithMany(conversation => conversation.FeedbackItems)
                 .HasForeignKey(feedback => feedback.ConversationId)
                 .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(feedback => feedback.Recommendation)
-                .WithMany()
-                .HasForeignKey(feedback => feedback.RecommendationId)
-                .OnDelete(DeleteBehavior.Cascade);
+            entity.Ignore(feedback => feedback.Recommendation);
         });
 
         modelBuilder.Entity<RecommendationInteractionSignal>(entity =>
@@ -493,10 +485,7 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
                 .WithMany()
                 .HasForeignKey(signal => signal.TripId)
                 .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(signal => signal.Recommendation)
-                .WithMany()
-                .HasForeignKey(signal => signal.RecommendationId)
-                .OnDelete(DeleteBehavior.Cascade);
+            entity.Ignore(signal => signal.Recommendation);
         });
 
         modelBuilder.Entity<NotificationDeviceRegistration>(entity =>
@@ -534,10 +523,7 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
                 .WithMany()
                 .HasForeignKey(notification => notification.ReservationId)
                 .OnDelete(DeleteBehavior.SetNull);
-            entity.HasOne(notification => notification.Recommendation)
-                .WithMany()
-                .HasForeignKey(notification => notification.RecommendationId)
-                .OnDelete(DeleteBehavior.SetNull);
+            entity.Ignore(notification => notification.Recommendation);
         });
 
         modelBuilder.Entity<UserEntitlement>(entity =>
@@ -738,8 +724,7 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
             entity.HasIndex(item => new { item.ThematicRouteId, item.SortOrder }).IsUnique();
             entity.HasOne(item => item.ThematicRoute).WithMany(route => route.Stops)
                 .HasForeignKey(item => item.ThematicRouteId).OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(item => item.Recommendation).WithMany().HasForeignKey(item => item.RecommendationId)
-                .OnDelete(DeleteBehavior.Restrict);
+            entity.Ignore(item => item.Recommendation);
             entity.HasOne(item => item.ItineraryItem).WithMany().HasForeignKey(item => item.ItineraryItemId)
                 .OnDelete(DeleteBehavior.SetNull);
         });

@@ -329,6 +329,8 @@ public sealed class EmailAccountService(
         var originalEmail = user.Email;
         var now = DateTimeOffset.UtcNow;
         user.DeletedAtUtc = now;
+        dbContext.FavoritePlaces.RemoveRange(await dbContext.FavoritePlaces
+            .Where(item => item.UserId == user.Id).ToListAsync(cancellationToken));
         user.EmailVerified = false;
         user.Email = $"deleted+{user.Id:N}@travelcompanion.invalid";
         user.DisplayName = "Deleted traveler";

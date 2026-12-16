@@ -166,7 +166,7 @@ public sealed class PostgresItineraryIdempotencyTests
     }
 
     [PostgresFact]
-    public async Task Catalog_mutations_increment_persistent_mobile_versions()
+    public async Task Travel_schema_contains_versions_but_no_catalog_tables()
     {
         var baseConnectionString = Environment.GetEnvironmentVariable("TRAVELCOMPANION_TEST_POSTGRES")!;
         var schema = $"tc_versions_{Guid.NewGuid():N}";
@@ -193,21 +193,13 @@ public sealed class PostgresItineraryIdempotencyTests
             db.Destinations.Add(destination);
             await db.SaveChangesAsync();
             var catalogScope = MobileDataVersionScopes.Catalog(destination.Id);
-            var initialCatalog = await db.MobileDataVersions.SingleAsync(item => item.Scope == catalogScope);
-
-            db.Recommendations.Add(new Recommendation
-            {
-                Id = Guid.NewGuid(), DestinationId = destination.Id, Title = "Versioned place",
-                Category = "Culture", Neighborhood = "Tokyo", Description = "Test",
-                Latitude = 35.6m, Longitude = 139.7m, SuggestedDurationMinutes = 60,
-                AccessLevel = ContentAccessLevel.Free
-            });
-            await db.SaveChangesAsync();
-            db.ChangeTracker.Clear();
-
-            var updatedCatalog = await db.MobileDataVersions.SingleAsync(item => item.Scope == catalogScope);
-            Assert.True(updatedCatalog.Version > initialCatalog.Version);
-            Assert.True(await db.MobileDataVersions.AnyAsync(item => item.Scope == MobileDataVersionScopes.FreeCatalogGlobal));
+            Assert.True(await db.MobileDataVersions.AnyAsync(item => item.Scope == catalogScope));
+            var catalogs = await db.Database.SqlQueryRaw<string>("""
+                SELECT table_name AS "Value" FROM information_schema.tables
+                WHERE table_schema = current_schema() AND table_name IN
+                ('Recommendations', 'RecommendationTravelPackages', 'YukuCatalogVersions', 'YukuCatalogPlaceVersions')
+                """).ToListAsync();
+            Assert.Empty(catalogs);
         }
         finally
         {
@@ -250,13 +242,13 @@ public sealed class PostgresItineraryIdempotencyTests
                 await setup.Database.MigrateAsync();
                 userId = Guid.NewGuid();
                 tripId = Guid.NewGuid();
-                recommendationId = Guid.NewGuid();
+                recommendationId = PlaceSelection.IdFor("ChIJconcurrent");
                 var destinationId = Guid.NewGuid();
                 setup.Destinations.Add(new Destination
                 {
                     Id = destinationId,
                     Name = "Japan",
-                    Slug = $"japan-{schema}",
+                    Slug = "japon",
                     Country = "Japan",
                     HeroImageUrl = string.Empty,
                     ShortDescription = "PostgreSQL integration test"
@@ -278,19 +270,6 @@ public sealed class PostgresItineraryIdempotencyTests
                     EndsOn = new DateOnly(2026, 10, 3),
                     PublicationStatus = TripPublicationStatus.Published
                 });
-                setup.Recommendations.Add(new Recommendation
-                {
-                    Id = recommendationId,
-                    DestinationId = destinationId,
-                    Title = "Concurrent ramen",
-                    Category = "Food",
-                    Neighborhood = "Tokyo",
-                    Description = "Idempotency test",
-                    Latitude = 35.6762m,
-                    Longitude = 139.6503m,
-                    SuggestedDurationMinutes = 60,
-                    AccessLevel = ContentAccessLevel.Free
-                });
                 await setup.SaveChangesAsync();
             }
 
@@ -309,7 +288,8 @@ public sealed class PostgresItineraryIdempotencyTests
                     .AsNoTracking()
                     .Include(existing => existing.Entitlements)
                     .SingleAsync(existing => existing.Id == userId);
-                return await new ItineraryService(context)
+                return await new ItineraryService(context, placeSource: new SyntheticPlaces(
+                    new YukuCatalogItem("ChIJconcurrent", "Concurrent ramen", "Tokyo", "restaurant", 35.6762m, 139.6503m)))
                     .SaveItineraryItemAsync(user, request, CancellationToken.None);
             }
 

@@ -12,7 +12,8 @@ public sealed class PaywallOfferService(
     TravelCompanionDbContext dbContext,
     UserSessionService sessions,
     IOptions<StorePurchaseOptions> purchaseOptions,
-    IOptions<ProductFeatureOptions> features)
+    IOptions<ProductFeatureOptions> features,
+    IPlaceSource? placeSource = null)
 {
     public async Task<PaywallOfferDto> GetAsync(HttpContext httpContext, Guid tripId,
         PaywallEntryPoint entryPoint, string platform, CancellationToken cancellationToken)
@@ -27,8 +28,9 @@ public sealed class PaywallOfferService(
         var days = await dbContext.Reservations.AsNoTracking().Where(item => item.TripId == trip.Id)
             .Select(item => item.Date).Distinct().OrderBy(item => item).ToListAsync(cancellationToken);
         var itemCount = await dbContext.Reservations.CountAsync(item => item.TripId == trip.Id, cancellationToken);
-        var additional = await dbContext.Recommendations.CountAsync(item => item.DestinationId == trip.DestinationId
-            && item.AccessLevel != ContentAccessLevel.Free && item.AccessLevel != ContentAccessLevel.AdminOnly, cancellationToken);
+        var additional = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places
+            .Count(item => item.DestinationId == trip.DestinationId && item.AccessLevel != ContentAccessLevel.AdminOnly
+                && (placeSource is not null ? !item.IsFreePreview : item.AccessLevel != ContentAccessLevel.Free));
         const string variant = "contextual-v2";
         var product = platform.Equals("ios", StringComparison.OrdinalIgnoreCase)
             ? purchaseOptions.Value.AppleProductId : purchaseOptions.Value.GoogleProductId;

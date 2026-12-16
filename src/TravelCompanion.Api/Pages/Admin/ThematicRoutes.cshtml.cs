@@ -1,3 +1,4 @@
+using TravelCompanion.Api.Services;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
@@ -9,7 +10,8 @@ using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Api.Pages.Admin;
 
-public sealed class ThematicRoutesModel(TravelCompanionDbContext dbContext) : PageModel
+public sealed class ThematicRoutesModel(TravelCompanionDbContext dbContext,
+    IPlaceSource? placeSource = null) : PageModel
 {
     [BindProperty] public RouteInput Input { get; set; } = new();
     public IReadOnlyList<ThematicRoute> Routes { get; private set; } = [];
@@ -40,7 +42,8 @@ public sealed class ThematicRoutesModel(TravelCompanionDbContext dbContext) : Pa
         var selected = Input.Stops.Where(item => item.Selected).OrderBy(item => item.SortOrder).ToList();
         if (Input.Status == RoutePublicationStatus.Published && selected.Count < 2)
             ModelState.AddModelError(string.Empty, "Una ruta publicada necesita al menos dos paradas.");
-        var recommendations = await dbContext.Recommendations.Where(item => selected.Select(stop => stop.RecommendationId).Contains(item.Id)).ToListAsync();
+        var recommendations = (await PlaceCatalog.ReadAsync(dbContext, placeSource, HttpContext?.RequestAborted ?? default)).Places
+            .Where(item => selected.Any(stop => stop.RecommendationId == item.Id)).ToList();
         if (recommendations.Count != selected.Count || recommendations.Any(item => item.DestinationId != Input.DestinationId))
             ModelState.AddModelError(string.Empty, "Todas las paradas deben existir en el destino elegido.");
         var city = Normalize(Input.City);
@@ -90,8 +93,9 @@ public sealed class ThematicRoutesModel(TravelCompanionDbContext dbContext) : Pa
         var selectedDestination = destinationId ?? Input.DestinationId;
         if (selectedDestination == Guid.Empty) selectedDestination = Destinations.FirstOrDefault()?.Id ?? Guid.Empty;
         Input.DestinationId = selectedDestination;
-        Recommendations = await dbContext.Recommendations.AsNoTracking().Where(item => item.DestinationId == selectedDestination)
-            .OrderBy(item => item.Title).Take(300).ToListAsync();
+        Recommendations = (await PlaceCatalog.ReadAsync(dbContext, placeSource, HttpContext?.RequestAborted ?? default)).Places
+            .Where(item => item.DestinationId == selectedDestination)
+            .OrderBy(item => item.Title).ToList();
         Routes = await dbContext.ThematicRoutes.AsNoTracking().Include(item => item.Stops)
             .Where(item => item.Origin == RouteOrigin.Yuku && item.DestinationId == selectedDestination)
             .OrderBy(item => item.Status).ThenBy(item => item.Name).ToListAsync();

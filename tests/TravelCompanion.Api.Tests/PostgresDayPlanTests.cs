@@ -307,9 +307,10 @@ public sealed class PostgresDayPlanTests
         {
             world = await DayPlanTestWorld.SeedAsync(seed);
             proposal = await DayPlanTestWorld.Service(seed).GenerateAsync(world.Access(), world.Request(3), default);
+            var places = await PlaceCatalog.ReadAsync(seed, DayPlanTestWorld.Source, default);
             foreach (var day in proposal.Days)
             {
-                var recommendation = await seed.Recommendations.SingleAsync(item => item.Id == day.Stops[0].RecommendationId);
+                var recommendation = places.Places.Single(item => item.Id == day.Stops[0].RecommendationId);
                 seed.Reservations.Add(new Reservation
                 {
                     Id = Guid.NewGuid(), TripId = world.Trip.Id, RecommendationId = recommendation.Id,

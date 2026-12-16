@@ -24,6 +24,40 @@ public sealed class FreeMapStoreTests
     }
 
     [Fact]
+    public async Task Favorite_replay_preserves_offline_changes_and_never_uses_another_account()
+    {
+        var (_, api, _, session) = await Setup();
+        var user = session.CurrentUserId!.Value;
+        var id = Guid.NewGuid();
+        var favorites = new FavoritesService(session, api);
+        api.SaveFavorite = (_, _, _) => Task.FromResult(ApiCallStatus.TransientFailure);
+        await favorites.ToggleAsync(id);
+        await favorites.ObserveAsync(user, id, false, session.ContextVersion);
+        Assert.True(favorites.IsFavorite(id));
+        await session.SaveAsync(new(Guid.NewGuid(), "other@example.com", "Other", false, "other-token", Guid.NewGuid()));
+        var restarted = new FavoritesService(session, api);
+        Assert.False(restarted.IsFavorite(id));
+        var calls = new List<(string, Guid, bool)>();
+        api.SaveFavorite = (token, place, adding) =>
+        {
+            calls.Add((token, place, adding));
+            return Task.FromResult(ApiCallStatus.Success);
+        };
+        await restarted.ReplayAsync();
+        Assert.Empty(calls);
+        await session.SaveAsync(new(user, "test@example.com", "Test", false, "new-token", Guid.NewGuid()));
+        await restarted.ReplayAsync();
+        await restarted.ReplayAsync();
+        Assert.Equal(("new-token", id, true), Assert.Single(calls));
+        await restarted.ToggleAsync(id);
+        Assert.False(restarted.IsFavorite(id));
+        Assert.Equal(("new-token", id, false), calls.Last());
+        api.SaveFavorite = (_, _, _) => Task.FromResult(ApiCallStatus.NotFound);
+        await restarted.ToggleAsync(id);
+        Assert.False(restarted.IsFavorite(id));
+    }
+
+    [Fact]
     public async Task Legacy_map_with_displaced_markers_is_never_reused()
     {
         var (store, api, disk, session) = await Setup();

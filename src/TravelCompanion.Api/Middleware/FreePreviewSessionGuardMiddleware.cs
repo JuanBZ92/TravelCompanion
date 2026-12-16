@@ -29,6 +29,9 @@ public sealed class FreePreviewSessionGuardMiddleware(RequestDelegate next)
     private static bool IsAllowedFreePreviewPath(HttpRequest request)
     {
         var parts = request.Path.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries) ?? [];
+        if (parts.Length == 5 && parts[0] == "api" && parts[1] == "mobile" && parts[2] == "recommendations"
+            && Guid.TryParse(parts[3], out _) && parts[4] == "favorite"
+            && (HttpMethods.IsPut(request.Method) || HttpMethods.IsDelete(request.Method))) return true;
         if (HttpMethods.IsGet(request.Method) && request.Path.Equals("/api/ai/day-plans/options")
             || HttpMethods.IsPost(request.Method) && (request.Path.Equals("/api/ai/day-plans")
                 || request.Path.Equals("/api/ai/day-plans/apply")

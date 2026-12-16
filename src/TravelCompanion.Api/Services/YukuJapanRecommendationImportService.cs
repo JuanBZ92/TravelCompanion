@@ -80,23 +80,10 @@ public sealed partial class YukuJapanRecommendationImportService(
         var created = 0;
         var updated = 0;
         var skipped = 0;
-        var withdrawnIds = (await dbContext.YukuCatalogPlaceVersions.AsNoTracking()
-            .Where(item => item.DestinationId == destination.Id && item.IsRemoved)
-            .Select(item => item.PlaceId).ToListAsync(cancellationToken)).ToHashSet(StringComparer.Ordinal);
-        var managedAliases = existingRecommendations.Where(r => r.ManagedByYukuCatalog)
-            .Select(r => CreateExternalId(r.Neighborhood.Split(',')[0], r.Title))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var row in parseResult.Rows)
         {
             var found = row.ProviderPlaceId is not null && existingByPlaceId.TryGetValue(row.ProviderPlaceId, out _);
             var recommendation = found ? existingByPlaceId[row.ProviderPlaceId!] : existingByExternalId.GetValueOrDefault(row.ExternalId);
-            if ((row.ProviderPlaceId is not null && withdrawnIds.Contains(row.ProviderPlaceId)) ||
-                recommendation?.ManagedByYukuCatalog == true ||
-                (row.ProviderPlaceId is null && managedAliases.Contains(row.ExternalId)))
-            {
-                skipped++;
-                continue;
-            }
             if (recommendation is null)
             {
                 recommendation = new Recommendation

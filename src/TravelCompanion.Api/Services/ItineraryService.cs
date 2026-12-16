@@ -9,7 +9,8 @@ namespace TravelCompanion.Api.Services;
 public sealed class ItineraryService(
     TravelCompanionDbContext dbContext,
     FreeTrialAccessService? freeTrialAccessService = null,
-    ProductAnalyticsService? analytics = null) : IItineraryService
+    ProductAnalyticsService? analytics = null,
+    IPlaceSource? placeSource = null) : IItineraryService
 {
     public async Task<SaveItineraryItemResponse> SaveItineraryItemAsync(
         AppUser user,
@@ -21,11 +22,8 @@ public sealed class ItineraryService(
                 () => SaveItineraryItemAsync(user, request, cancellationToken), cancellationToken);
         await using var transaction = request.ReplaceReservationId.HasValue && dbContext.Database.IsRelational()
             ? await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken) : null;
-        var recommendation = await dbContext.Recommendations
-            .AsNoTracking()
-            .Include(existing => existing.Destination)
-            .Include(existing => existing.Packages)
-            .FirstOrDefaultAsync(existing => existing.Id == request.RecommendationId, cancellationToken);
+        var recommendation = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken))
+            .Places.FirstOrDefault(item => item.Id == request.RecommendationId);
 
         if (recommendation is null || recommendation.Destination is null)
         {
@@ -47,7 +45,7 @@ public sealed class ItineraryService(
         var trip = await dbContext.Trips
             .AsSplitQuery()
             .Include(existing => existing.Destination)
-            .Include(existing => existing.Reservations).ThenInclude(item => item.Recommendation)
+            .Include(existing => existing.Reservations)
             .Include(existing => existing.Reservations).ThenInclude(item => item.TripDayBlock)
             .Include(existing => existing.DayPlans)
                 .ThenInclude(day => day.Blocks)
@@ -144,8 +142,6 @@ public sealed class ItineraryService(
             Id = replaced?.Id ?? Guid.NewGuid(),
             ClientMutationId = request.ClientMutationId,
             TripId = trip.Id,
-            RecommendationId = recommendation.Id,
-            ProviderPlaceId = recommendation.ProviderPlaceId,
             TripDayBlockId = block?.Id,
             TripDayBlock = block,
             Type = ReservationType.Event,
@@ -165,11 +161,10 @@ public sealed class ItineraryService(
             Address = recommendation.Neighborhood,
             ConfirmationCode = "AI-PLAN",
             Notes = "Guardado desde Travel Assistant.",
-            Latitude = recommendation.Latitude,
-            Longitude = recommendation.Longitude,
             SourceName = "Travel Assistant"
         };
 
+        reservation.CapturePlace(recommendation);
         if (replaced is null)
             dbContext.Reservations.Add(reservation);
         else

@@ -15,21 +15,6 @@ namespace TravelCompanion.Api.Tests;
 public sealed class AdminWorkbookImportPageTests
 {
     [Fact]
-    public async Task Yuku_preview_replaces_the_initial_empty_hidden_field_value()
-    {
-        await using var dbContext = CreateDbContext();
-        var page = new YukuJapanImportModel(new YukuJapanRecommendationImportService(
-            dbContext,
-            NullLogger<YukuJapanRecommendationImportService>.Instance));
-        ConfigurePage(page, CreateWorkbook());
-
-        await page.OnPostPreviewAsync();
-
-        Assert.False(page.ModelState.ContainsKey(nameof(page.PreviewWorkbookBase64)));
-        Assert.False(string.IsNullOrWhiteSpace(page.PreviewWorkbookBase64));
-    }
-
-    [Fact]
     public async Task Trip_preview_replaces_the_initial_empty_hidden_field_value()
     {
         await using var dbContext = CreateDbContext();
@@ -43,15 +28,6 @@ public sealed class AdminWorkbookImportPageTests
 
         Assert.False(page.ModelState.ContainsKey(nameof(page.PreviewWorkbookBase64)));
         Assert.False(string.IsNullOrWhiteSpace(page.PreviewWorkbookBase64));
-    }
-
-    private static void ConfigurePage(YukuJapanImportModel page, byte[] workbookBytes)
-    {
-        page.PageContext = CreatePageContext();
-        page.Workbook = CreateFormFile(workbookBytes);
-        page.ModelState.SetModelValue(
-            nameof(page.PreviewWorkbookBase64),
-            new ValueProviderResult(string.Empty));
     }
 
     private static void ConfigurePage(TripImportModel page, byte[] workbookBytes)

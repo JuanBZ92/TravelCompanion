@@ -20,6 +20,8 @@ public sealed record RecommendationDto(
     IReadOnlyList<Guid> PackageIds,
     decimal? DistanceKm)
 {
+    // Only the authenticated detail endpoint resolves the current user's preference.
+    public bool? IsFavorite { get; init; }
     public string Provider { get; init; } = "YUKU";
     public DateOnly? EditorialReviewedOn { get; init; }
     public string? SourceUrl { get; init; }

@@ -410,8 +410,8 @@ public sealed class TripWorkbookImportServiceTests
             .Include(recommendation => recommendation.Packages)
             .SingleAsync(recommendation => recommendation.Id == yukuRecommendation.Id);
         Assert.Equal(yukuRecommendation.Id, remainingRecommendation.Id);
-        Assert.Equal(ContentAccessLevel.Free, remainingRecommendation.AccessLevel);
-        Assert.Empty(remainingRecommendation.Packages);
+        Assert.Equal(ContentAccessLevel.Paid, remainingRecommendation.AccessLevel);
+        Assert.Single(remainingRecommendation.Packages);
         Assert.True(await dbContext.Recommendations.AnyAsync(r => r.Id == legacyRecommendation.Id));
         Assert.True(await dbContext.AppUsers.AnyAsync(user => user.Email == "demo@travelcompanion.local"));
         Assert.True(await dbContext.Trips.AnyAsync());

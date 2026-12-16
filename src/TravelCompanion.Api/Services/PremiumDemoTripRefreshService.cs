@@ -7,7 +7,8 @@ using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Api.Services;
 
-public sealed class PremiumDemoTripRefreshService(TravelCompanionDbContext db)
+public sealed class PremiumDemoTripRefreshService(TravelCompanionDbContext db,
+    IPlaceSource? placeSource = null)
 {
     private const string PremiumEmail = "premium-demo@travelcompanion.local";
     private const string PremiumPin = "2222";
@@ -71,13 +72,13 @@ public sealed class PremiumDemoTripRefreshService(TravelCompanionDbContext db)
                 }
             }
 
-            var recommendations = await db.Recommendations
+            var recommendations = (await PlaceCatalog.ReadAsync(db, placeSource, cancellationToken)).Places
                 .Where(item => item.DestinationId == destination.Id
                     && item.CitySlug != null
                     && PremiumDemoTripFactory.CitySlugs.Contains(item.CitySlug))
                 .OrderBy(item => item.CitySlug)
                 .ThenBy(item => item.Title)
-                .ToListAsync(cancellationToken);
+                .ToList();
             var firstDate = DateOnly.FromDateTime(
                 TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Tokyo").DateTime).AddDays(7);
             var generated = PremiumDemoTripFactory.Create(

@@ -42,21 +42,6 @@ namespace TravelCompanion.Api.Data.Migrations
                     b.ToTable("DataProtectionKeys");
                 });
 
-            modelBuilder.Entity("RecommendationTravelPackages", b =>
-                {
-                    b.Property<Guid>("RecommendationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("TravelPackageId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("RecommendationId", "TravelPackageId");
-
-                    b.HasIndex("TravelPackageId");
-
-                    b.ToTable("RecommendationTravelPackages", (string)null);
-                });
-
             modelBuilder.Entity("TravelCompanion.Api.Models.AppUser", b =>
                 {
                     b.Property<Guid>("Id")
@@ -414,6 +399,19 @@ namespace TravelCompanion.Api.Data.Migrations
                     b.HasIndex("Email", "CreatedAtUtc");
 
                     b.ToTable("EmailVerificationChallenges");
+                });
+
+            modelBuilder.Entity("TravelCompanion.Api.Models.FavoritePlace", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RecommendationId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("UserId", "RecommendationId");
+
+                    b.ToTable("FavoritePlaces");
                 });
 
             modelBuilder.Entity("TravelCompanion.Api.Models.FreeMapCity", b =>
@@ -863,8 +861,6 @@ namespace TravelCompanion.Api.Data.Migrations
                     b.HasIndex("DeduplicationKey")
                         .IsUnique();
 
-                    b.HasIndex("RecommendationId");
-
                     b.HasIndex("ReservationId");
 
                     b.HasIndex("Status", "ScheduledForUtc");
@@ -1074,161 +1070,6 @@ namespace TravelCompanion.Api.Data.Migrations
                     b.ToTable("ProductExperimentAssignments");
                 });
 
-            modelBuilder.Entity("TravelCompanion.Api.Models.Recommendation", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("AccessLevel")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<string>("Category")
-                        .IsRequired()
-                        .HasMaxLength(80)
-                        .HasColumnType("character varying(80)");
-
-                    b.Property<string>("CitySlug")
-                        .HasMaxLength(80)
-                        .HasColumnType("character varying(80)");
-
-                    b.Property<string>("CurationNotes")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)");
-
-                    b.Property<string>("Description")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("DescriptionEn")
-                        .HasColumnType("text");
-
-                    b.Property<Guid>("DestinationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateOnly?>("EditorialReviewedOn")
-                        .HasColumnType("date");
-
-                    b.Property<string>("ExternalId")
-                        .HasMaxLength(160)
-                        .HasColumnType("character varying(160)");
-
-                    b.Property<string>("ExtraDescription")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ExtraDescriptionEn")
-                        .HasColumnType("text");
-
-                    b.Property<bool>("IsCatalogArchived")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false);
-
-                    b.Property<bool>("IsFreePreview")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false);
-
-                    b.Property<bool>("IsPriceKnown")
-                        .HasColumnType("boolean");
-
-                    b.Property<decimal>("Latitude")
-                        .HasPrecision(9, 6)
-                        .HasColumnType("numeric(9,6)");
-
-                    b.Property<decimal>("Longitude")
-                        .HasPrecision(9, 6)
-                        .HasColumnType("numeric(9,6)");
-
-                    b.Property<bool>("ManagedByYukuCatalog")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false);
-
-                    b.Property<string>("Neighborhood")
-                        .IsRequired()
-                        .HasMaxLength(120)
-                        .HasColumnType("character varying(120)");
-
-                    b.Property<string>("OpeningHours")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<string>("OriginalPrice")
-                        .HasColumnType("text");
-
-                    b.Property<string>("PriceLevel")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<string>("ProviderPlaceId")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<double?>("Rating")
-                        .HasColumnType("double precision");
-
-                    b.Property<string>("RefinedType")
-                        .HasColumnType("text");
-
-                    b.Property<string>("RefinedTypeEn")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ReservationInstructions")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ReservationInstructionsEn")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ReservationSource")
-                        .HasColumnType("text");
-
-                    b.Property<string>("SourceName")
-                        .HasMaxLength(160)
-                        .HasColumnType("character varying(160)");
-
-                    b.Property<string>("SourceUrl")
-                        .HasMaxLength(512)
-                        .HasColumnType("character varying(512)");
-
-                    b.Property<int>("SuggestedDurationMinutes")
-                        .HasColumnType("integer");
-
-                    b.PrimitiveCollection<List<string>>("Tags")
-                        .IsRequired()
-                        .HasColumnType("text[]");
-
-                    b.Property<string>("Title")
-                        .IsRequired()
-                        .HasMaxLength(160)
-                        .HasColumnType("character varying(160)");
-
-                    b.Property<int?>("VerificationConfidence")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("VerificationNotes")
-                        .HasColumnType("text");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("DestinationId", "CitySlug");
-
-                    b.HasIndex("DestinationId", "ExternalId")
-                        .IsUnique();
-
-                    b.HasIndex("DestinationId", "ProviderPlaceId")
-                        .IsUnique();
-
-                    b.HasIndex("DestinationId", "Title");
-
-                    b.HasIndex("DestinationId", "Category", "Title");
-
-                    b.ToTable("Recommendations");
-                });
-
             modelBuilder.Entity("TravelCompanion.Api.Models.RecommendationInteractionSignal", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1315,6 +1156,12 @@ namespace TravelCompanion.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
+
+                    b.Property<string>("CuratedNotes")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CuratedNotesEn")
+                        .HasColumnType("text");
 
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date");
@@ -1451,8 +1298,6 @@ namespace TravelCompanion.Api.Data.Migrations
                         .HasDefaultValue("Event");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("RecommendationId");
 
                     b.HasIndex("TripDayBlockId");
 
@@ -1922,8 +1767,6 @@ namespace TravelCompanion.Api.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ItineraryItemId");
-
-                    b.HasIndex("RecommendationId");
 
                     b.HasIndex("ThematicRouteId", "SortOrder")
                         .IsUnique();
@@ -2592,49 +2435,6 @@ namespace TravelCompanion.Api.Data.Migrations
                     b.ToTable("UserEntitlements");
                 });
 
-            modelBuilder.Entity("TravelCompanion.Api.Models.YukuCatalogPlaceVersion", b =>
-                {
-                    b.Property<Guid>("DestinationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("PlaceId")
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<string>("ContentHash")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<bool>("IsRemoved")
-                        .HasColumnType("boolean");
-
-                    b.Property<DateTimeOffset>("SourceUpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("DestinationId", "PlaceId");
-
-                    b.ToTable("YukuCatalogPlaceVersions");
-                });
-
-            modelBuilder.Entity("TravelCompanion.Api.Models.YukuCatalogVersion", b =>
-                {
-                    b.Property<Guid>("DestinationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("ContentHash")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<DateTimeOffset>("SourceUpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("DestinationId");
-
-                    b.ToTable("YukuCatalogVersions");
-                });
-
             modelBuilder.Entity("TravelCompanion.Api.Models.YukuTripPublication", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2678,21 +2478,6 @@ namespace TravelCompanion.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("YukuTripPublications");
-                });
-
-            modelBuilder.Entity("RecommendationTravelPackages", b =>
-                {
-                    b.HasOne("TravelCompanion.Api.Models.Recommendation", null)
-                        .WithMany()
-                        .HasForeignKey("RecommendationId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("TravelCompanion.Api.Models.TravelPackage", null)
-                        .WithMany()
-                        .HasForeignKey("TravelPackageId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("TravelCompanion.Api.Models.AppUserSession", b =>
@@ -2766,6 +2551,15 @@ namespace TravelCompanion.Api.Data.Migrations
                     b.Navigation("PurchaseTransaction");
 
                     b.Navigation("Trip");
+                });
+
+            modelBuilder.Entity("TravelCompanion.Api.Models.FavoritePlace", b =>
+                {
+                    b.HasOne("TravelCompanion.Api.Models.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TravelCompanion.Api.Models.FreeMapCity", b =>
@@ -2851,11 +2645,6 @@ namespace TravelCompanion.Api.Data.Migrations
 
             modelBuilder.Entity("TravelCompanion.Api.Models.NotificationOutboxItem", b =>
                 {
-                    b.HasOne("TravelCompanion.Api.Models.Recommendation", "Recommendation")
-                        .WithMany()
-                        .HasForeignKey("RecommendationId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
                     b.HasOne("TravelCompanion.Api.Models.Reservation", "Reservation")
                         .WithMany()
                         .HasForeignKey("ReservationId")
@@ -2866,8 +2655,6 @@ namespace TravelCompanion.Api.Data.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-
-                    b.Navigation("Recommendation");
 
                     b.Navigation("Reservation");
 
@@ -2896,25 +2683,8 @@ namespace TravelCompanion.Api.Data.Migrations
                     b.Navigation("AppUser");
                 });
 
-            modelBuilder.Entity("TravelCompanion.Api.Models.Recommendation", b =>
-                {
-                    b.HasOne("TravelCompanion.Api.Models.Destination", "Destination")
-                        .WithMany("Recommendations")
-                        .HasForeignKey("DestinationId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Destination");
-                });
-
             modelBuilder.Entity("TravelCompanion.Api.Models.RecommendationInteractionSignal", b =>
                 {
-                    b.HasOne("TravelCompanion.Api.Models.Recommendation", "Recommendation")
-                        .WithMany()
-                        .HasForeignKey("RecommendationId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
                     b.HasOne("TravelCompanion.Api.Models.Trip", "Trip")
                         .WithMany()
                         .HasForeignKey("TripId")
@@ -2926,8 +2696,6 @@ namespace TravelCompanion.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("Recommendation");
-
                     b.Navigation("Trip");
 
                     b.Navigation("User");
@@ -2935,11 +2703,6 @@ namespace TravelCompanion.Api.Data.Migrations
 
             modelBuilder.Entity("TravelCompanion.Api.Models.Reservation", b =>
                 {
-                    b.HasOne("TravelCompanion.Api.Models.Recommendation", "Recommendation")
-                        .WithMany()
-                        .HasForeignKey("RecommendationId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
                     b.HasOne("TravelCompanion.Api.Models.TripDayBlock", "TripDayBlock")
                         .WithMany("Reservations")
                         .HasForeignKey("TripDayBlockId")
@@ -2950,8 +2713,6 @@ namespace TravelCompanion.Api.Data.Migrations
                         .HasForeignKey("TripId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-
-                    b.Navigation("Recommendation");
 
                     b.Navigation("Trip");
 
@@ -3074,12 +2835,6 @@ namespace TravelCompanion.Api.Data.Migrations
                         .HasForeignKey("ItineraryItemId")
                         .OnDelete(DeleteBehavior.SetNull);
 
-                    b.HasOne("TravelCompanion.Api.Models.Recommendation", "Recommendation")
-                        .WithMany()
-                        .HasForeignKey("RecommendationId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("TravelCompanion.Api.Models.ThematicRoute", "ThematicRoute")
                         .WithMany("Stops")
                         .HasForeignKey("ThematicRouteId")
@@ -3087,8 +2842,6 @@ namespace TravelCompanion.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("ItineraryItem");
-
-                    b.Navigation("Recommendation");
 
                     b.Navigation("ThematicRoute");
                 });
@@ -3101,12 +2854,6 @@ namespace TravelCompanion.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("TravelCompanion.Api.Models.Recommendation", "Recommendation")
-                        .WithMany()
-                        .HasForeignKey("RecommendationId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
                     b.HasOne("TravelCompanion.Api.Models.AppUser", "User")
                         .WithMany("TravelAssistantFeedbackItems")
                         .HasForeignKey("UserId")
@@ -3114,8 +2861,6 @@ namespace TravelCompanion.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Conversation");
-
-                    b.Navigation("Recommendation");
 
                     b.Navigation("User");
                 });
@@ -3279,24 +3024,6 @@ namespace TravelCompanion.Api.Data.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("TravelCompanion.Api.Models.YukuCatalogPlaceVersion", b =>
-                {
-                    b.HasOne("TravelCompanion.Api.Models.Destination", null)
-                        .WithMany()
-                        .HasForeignKey("DestinationId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("TravelCompanion.Api.Models.YukuCatalogVersion", b =>
-                {
-                    b.HasOne("TravelCompanion.Api.Models.Destination", null)
-                        .WithMany()
-                        .HasForeignKey("DestinationId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("TravelCompanion.Api.Models.YukuTripPublication", b =>
                 {
                     b.HasOne("TravelCompanion.Api.Models.Trip", null)
@@ -3334,8 +3061,6 @@ namespace TravelCompanion.Api.Data.Migrations
             modelBuilder.Entity("TravelCompanion.Api.Models.Destination", b =>
                 {
                     b.Navigation("Packages");
-
-                    b.Navigation("Recommendations");
                 });
 
             modelBuilder.Entity("TravelCompanion.Api.Models.StorePurchaseIntent", b =>

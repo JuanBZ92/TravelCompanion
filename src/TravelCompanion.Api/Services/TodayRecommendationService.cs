@@ -26,7 +26,8 @@ public interface ITodayRecommendationService
 public sealed class TodayRecommendationService(
     TravelCompanionDbContext dbContext,
     ILogger<TodayRecommendationService> logger,
-    FreeTrialAccessService? freeTrialAccessService = null) : ITodayRecommendationService
+    FreeTrialAccessService? freeTrialAccessService = null,
+    IPlaceSource? placeSource = null) : ITodayRecommendationService
 {
     private const string AutomaticSuggestionSourcePrefix = "today_auto:";
     private const int DefaultSuggestionsPerFreePeriod = 2;
@@ -66,44 +67,30 @@ public sealed class TodayRecommendationService(
             .ToHashSet();
         var trialGrant = freeTrialAccessService is null
             ? null : await freeTrialAccessService.GetGrantAsync(user.Id, cancellationToken);
-        var catalog = dbContext.Recommendations.AsNoTracking().UnlockedFor(trip.DestinationId, entitlements);
+        PlaceCatalog snapshot;
+        try
+        {
+            snapshot = await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken);
+        }
+        catch (PlaceSourceUnavailableException)
+        {
+            // Existing items have their own schedule, title and location. Keep stored suggestions intact.
+            snapshot = PlaceCatalog.Empty;
+        }
+        var catalog = snapshot.Places.AsQueryable().UnlockedFor(trip.DestinationId, entitlements);
         if (trialGrant is not null)
             catalog = catalog.ForFreePreview().Where(item => item.DestinationId == trialGrant.DestinationId);
-        var unlockedRows = await catalog
-            .Select(recommendation => new RecommendationWithPackageIds(
-                new Recommendation
-                {
-                    Id = recommendation.Id, DestinationId = recommendation.DestinationId,
-                    Title = recommendation.Title, Category = recommendation.Category,
-                    Neighborhood = recommendation.Neighborhood, Description = recommendation.Description,
-                    Tags = recommendation.Tags, PriceLevel = recommendation.PriceLevel,
-                    Latitude = recommendation.Latitude, Longitude = recommendation.Longitude,
-                    SuggestedDurationMinutes = recommendation.SuggestedDurationMinutes,
-                    Rating = recommendation.Rating, AccessLevel = recommendation.AccessLevel
-                },
-                recommendation.Packages.Select(package => package.Id).ToList()))
-            .ToListAsync(cancellationToken);
-        var loadedIds = unlockedRows.Select(row => row.Recommendation.Id).ToHashSet();
-        var missingAssignedIds = tripRecommendationIds.Where(id => !loadedIds.Contains(id)).ToArray();
-        operation.Rows = unlockedRows.Count;
-        var assignedCatalogRows = missingAssignedIds.Length == 0 || trialGrant is not null
-            ? []
-            : await dbContext.Recommendations
-                .AsNoTracking()
-                .Where(recommendation => missingAssignedIds.Contains(recommendation.Id))
-                .Select(recommendation => new RecommendationWithPackageIds(
-                    recommendation,
-                    recommendation.Packages.Select(package => package.Id).ToList()))
-                .ToListAsync(cancellationToken);
-        var recommendationRows = unlockedRows
-            .Concat(assignedCatalogRows)
-            .DistinctBy(result => result.Recommendation.Id)
-            .ToList();
-        var recommendations = recommendationRows.Select(result => result.Recommendation).ToList();
-        var unlocked = unlockedRows.Select(result => result.Recommendation).ToList();
-        var packageIdsByRecommendation = recommendationRows.ToDictionary(
-            result => result.Recommendation.Id,
-            result => (IReadOnlyList<Guid>)result.PackageIds);
+        var unlocked = catalog.ToList();
+        var recommendations = unlocked.ToList();
+        if (trialGrant is null)
+        {
+            var loadedIds = unlocked.Select(r => r.Id).ToHashSet();
+            recommendations.AddRange(snapshot.Places.Where(r => r.DestinationId == trip.DestinationId
+                && tripRecommendationIds.Contains(r.Id) && !loadedIds.Contains(r.Id)));
+        }
+        operation.Rows = recommendations.Count;
+        var packageIdsByRecommendation = recommendations.ToDictionary(
+            r => r.Id, r => (IReadOnlyList<Guid>)r.Packages.Select(package => package.Id).ToList());
         var visitedRecommendationIds = await LoadSignalIdsAsync(
             user.Id,
             trip.Id,
@@ -123,6 +110,9 @@ public sealed class TodayRecommendationService(
             .ToHashSet();
         var recommendationsById = recommendations.ToDictionary(recommendation => recommendation.Id);
         var unlockedById = unlocked.ToDictionary(recommendation => recommendation.Id);
+        foreach (var reservation in trip.Reservations)
+            if (reservation.RecommendationId is Guid id)
+                reservation.Recommendation = unlockedById.GetValueOrDefault(id);
         var sections = new List<TodaySectionDto>();
         var assignmentsAdded = 0;
         var selectedStoredIds = new HashSet<Guid>();
@@ -270,26 +260,7 @@ public sealed class TodayRecommendationService(
             }
         }
 
-        var displayedIds = sections.SelectMany(section => section.Recommendations)
-            .Select(item => item.Recommendation.Id).Distinct().ToArray();
-        var details = assignedCatalogRows.ToDictionary(row => row.Recommendation.Id, row => row.Recommendation);
-        foreach (var reservation in trip.Reservations)
-            if (reservation.Recommendation is { } existing) details.TryAdd(existing.Id, existing);
-        var missingDetails = displayedIds.Where(id => !details.ContainsKey(id)).ToArray();
-        if (missingDetails.Length > 0)
-            foreach (var item in await dbContext.Recommendations.AsNoTracking()
-                .Where(item => missingDetails.Contains(item.Id)).ToListAsync(cancellationToken))
-                details.Add(item.Id, item);
-        sections = sections.Select(section => section with
-        {
-            Recommendations = section.Recommendations.Where(item => details.ContainsKey(item.Recommendation.Id))
-                .Select(item => item with
-                {
-                    Recommendation = ToRecommendationDto(details[item.Recommendation.Id],
-                        packageIdsByRecommendation.GetValueOrDefault(item.Recommendation.Id) ?? [], item.DistanceKm)
-                }).ToList()
-        }).ToList();
-
+        // The request snapshot already contains the complete accessible recommendations.
         if (assignmentsAdded > 0)
         {
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -330,10 +301,9 @@ public sealed class TodayRecommendationService(
             return new RecommendationSignalResponse(false, "No encontre un viaje activo para registrar la senal.");
         }
 
-        var recommendation = await dbContext.Recommendations
-            .AsNoTracking()
-            .UnlockedFor(trip.DestinationId, ToEntitlementsDto(user))
-            .FirstOrDefaultAsync(existing => existing.Id == recommendationId, cancellationToken);
+        var recommendation = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken))
+            .Places.AsQueryable().UnlockedFor(trip.DestinationId, ToEntitlementsDto(user))
+            .FirstOrDefault(existing => existing.Id == recommendationId);
         if (recommendation is null || recommendation.DestinationId != trip.DestinationId)
         {
             return new RecommendationSignalResponse(false, "La recomendacion no esta disponible para este viaje.");
@@ -590,7 +560,7 @@ public sealed class TodayRecommendationService(
             .AsNoTracking()
             .AsSplitQuery()
             .Include(trip => trip.Destination)
-            .Include(trip => trip.Reservations).ThenInclude(reservation => reservation.Recommendation)
+            .Include(trip => trip.Reservations)
             .Include(trip => trip.Reservations).ThenInclude(reservation => reservation.TripDayBlock)
             .Include(trip => trip.DayPlans)
                 .ThenInclude(day => day.Blocks)

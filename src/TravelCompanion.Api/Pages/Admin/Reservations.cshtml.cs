@@ -1,3 +1,4 @@
+using TravelCompanion.Api.Services;
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -12,7 +13,8 @@ namespace TravelCompanion.Api.Pages.Admin;
 
 public sealed class ReservationsModel(
     TravelCompanionDbContext dbContext,
-    IPasswordHasher<Trip>? tripPinHasher = null) : PageModel
+    IPasswordHasher<Trip>? tripPinHasher = null,
+    IPlaceSource? placeSource = null) : PageModel
 {
     private const int DefaultPageSize = 50;
     private const int MaximumPageSize = 100;
@@ -245,7 +247,9 @@ public sealed class ReservationsModel(
             dbContext.Reservations.Add(reservation);
         }
 
+        var previousPlace = reservation.RecommendationId;
         Input.ApplyTo(reservation);
+        if (previousPlace != Input.RecommendationId) reservation.CapturePlace(selectedPlace);
         var reservationTrip = await dbContext.Trips.FindAsync(reservation.TripId);
         if (reservationTrip is not null)
         {
@@ -318,15 +322,13 @@ public sealed class ReservationsModel(
             .Select(destination => new SelectListItem(destination.Name, destination.Id.ToString()))
             .ToListAsync();
 
-        RecommendationOptions = await dbContext.Recommendations
-            .AsNoTracking()
-            .Include(recommendation => recommendation.Destination)
+        RecommendationOptions = (await PlaceCatalog.ReadAsync(dbContext, placeSource, HttpContext?.RequestAborted ?? default)).Places
             .OrderBy(recommendation => recommendation.Destination != null ? recommendation.Destination.Name : string.Empty)
             .ThenBy(recommendation => recommendation.Title)
             .Select(recommendation => new SelectListItem(
                 $"{recommendation.Title} - {recommendation.Category} ({(recommendation.Destination != null ? recommendation.Destination.Name : "Unknown")})",
                 recommendation.Id.ToString()))
-            .ToListAsync();
+            .ToList();
         RecommendationOptions.Insert(0, new SelectListItem("Sin recomendacion vinculada", string.Empty));
 
         TripOptions = await dbContext.Trips
@@ -360,7 +362,6 @@ public sealed class ReservationsModel(
 
         var reservationsQuery = dbContext.Reservations
             .AsNoTracking()
-            .Include(reservation => reservation.Recommendation)
             .Include(reservation => reservation.Trip)
                 .ThenInclude(trip => trip!.Destination)
             .Include(reservation => reservation.Trip)
@@ -405,7 +406,7 @@ public sealed class ReservationsModel(
                 reservation.OriginAirport,
                 reservation.DestinationAirport,
                 reservation.SourceName,
-                reservation.Recommendation != null ? reservation.Recommendation.Title : null))
+                reservation.RecommendationId.HasValue ? reservation.Title : null))
             .ToListAsync(requestAborted);
     }
 
@@ -539,10 +540,8 @@ public sealed class ReservationsModel(
             return;
         }
 
-        var recommendation = await dbContext.Recommendations
-            .AsNoTracking()
-            .Include(existing => existing.Destination)
-            .FirstOrDefaultAsync(existing => existing.Id == Input.RecommendationId.Value);
+        var recommendation = (await PlaceCatalog.ReadAsync(dbContext, placeSource, HttpContext?.RequestAborted ?? default))
+            .Places.FirstOrDefault(existing => existing.Id == Input.RecommendationId.Value);
         if (recommendation is null)
         {
             ModelState.AddModelError($"{nameof(Input)}.{nameof(Input.RecommendationId)}", "Selecciona una recomendacion valida.");
@@ -560,6 +559,7 @@ public sealed class ReservationsModel(
             return;
         }
 
+        selectedPlace = recommendation;
         Input.Type = ReservationType.Event;
         if (string.IsNullOrWhiteSpace(Input.Title))
         {
@@ -599,6 +599,8 @@ public sealed class ReservationsModel(
             Input.SourceUrl = recommendation.SourceUrl;
         }
     }
+
+    private Recommendation? selectedPlace;
 
     private void ApplyPlanningKindDefaults()
     {

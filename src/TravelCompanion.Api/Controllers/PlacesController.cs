@@ -11,7 +11,8 @@ namespace TravelCompanion.Api.Controllers;
 public sealed class PlacesController(
     TravelCompanionDbContext dbContext,
     TravelerAccessService accessService,
-    IGooglePlacesService googlePlacesService) : ControllerBase
+    IGooglePlacesService googlePlacesService,
+    IPlaceSource? placeSource = null) : ControllerBase
 {
     [HttpPost("search-page")]
     public async Task<ActionResult<PagedResultDto<RecommendationDto>>> SearchPage(PlaceSearchRequest request, CancellationToken cancellationToken, [FromQuery] int page = 1)
@@ -107,11 +108,12 @@ public sealed class PlacesController(
                 entitlement.GrantedAt,
                 entitlement.ExpiresAt,
                 entitlement.Source)).ToList());
-        var catalog = dbContext.Recommendations.AsNoTracking().UnlockedFor(destinationId, entitlements);
+        var snapshot = await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken);
+        var catalog = snapshot.Places.AsQueryable().UnlockedFor(destinationId, entitlements);
         if (access.Session.AccessMode is TravelCompanion.Shared.SessionAccessMode.FreeMapPreview
             or TravelCompanion.Shared.SessionAccessMode.BuilderReadOnly)
             catalog = catalog.ForFreePreview();
-        var catalogCandidates = await catalog
+        var catalogCandidates = catalog
             .Select(item => new CatalogSearchCandidate(
                 item.Id,
                 item.ProviderPlaceId,
@@ -127,7 +129,7 @@ public sealed class PlacesController(
                 item.ExtraDescriptionEn,
                 item.Latitude,
                 item.Longitude))
-            .ToListAsync(cancellationToken);
+            .ToList();
         var score = CatalogSearch.CreateFieldScorer(request.Query);
         var rankedCatalog = catalogCandidates.Select(item => new
             {
@@ -164,10 +166,9 @@ public sealed class PlacesController(
                 .Select(item => item.Id))
             .Distinct()
             .ToList();
-        var catalogDetails = await catalog
-            .Include(item => item.Packages)
+        var catalogDetails = catalog
             .Where(item => catalogIds.Contains(item.Id))
-            .ToDictionaryAsync(item => item.Id, cancellationToken);
+            .ToDictionary(item => item.Id);
         var yuku = rankedCatalog
             .Where(item => catalogDetails.ContainsKey(item.Id))
             .Select(item => RecommendationPresentation.ToDto(catalogDetails[item.Id]))
@@ -187,15 +188,21 @@ public sealed class PlacesController(
     {
         var ids = placeIds.OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
         if (ids.Length == 0) return [];
-        var withdrawals = dbContext.YukuCatalogPlaceVersions
-            .Where(item => item.IsRemoved && ids.Contains(item.PlaceId))
-            .Select(item => item.PlaceId);
+        if (placeSource is not null)
+        {
+            var selection = await placeSource.ReadAsync(cancellationToken);
+            var hidden = ids.Where(selection.ExcludedIds.Contains).ToHashSet(StringComparer.Ordinal);
+            if (freeOnly)
+                hidden.UnionWith(selection.Items.Where(i => !i.Free && ids.Contains(i.GooglePlaceId)).Select(i => i.GooglePlaceId));
+            return hidden;
+        }
+        if (dbContext.Database.IsRelational()) throw new PlaceSourceUnavailableException();
         var restricted = dbContext.Recommendations.IgnoreQueryFilters()
             .Where(item => item.ProviderPlaceId != null && ids.Contains(item.ProviderPlaceId)
                 && (item.IsCatalogArchived || (freeOnly && (!item.IsFreePreview
                     || item.AccessLevel != TravelCompanion.Shared.ContentAccessLevel.Free || item.Packages.Any()))))
             .Select(item => item.ProviderPlaceId!);
-        return (await withdrawals.Union(restricted).ToListAsync(cancellationToken)).ToHashSet(StringComparer.Ordinal);
+        return (await restricted.ToListAsync(cancellationToken)).ToHashSet(StringComparer.Ordinal);
     }
 
     private sealed record CatalogSearchCandidate(

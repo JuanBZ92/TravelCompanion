@@ -3,10 +3,12 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using TravelCompanion.Api.Data;
 using TravelCompanion.Api.Models;
+using TravelCompanion.Api.Services;
 
 namespace TravelCompanion.Api.Pages.Admin;
 
-public sealed class DestinationsModel(TravelCompanionDbContext dbContext) : PageModel
+public sealed class DestinationsModel(TravelCompanionDbContext dbContext,
+    IPlaceSource? placeSource = null) : PageModel
 {
     public List<DestinationRow> Destinations { get; private set; } = [];
 
@@ -47,6 +49,9 @@ public sealed class DestinationsModel(TravelCompanionDbContext dbContext) : Page
 
         var duplicateExists = await dbContext.Destinations.AnyAsync(destination =>
             destination.Slug == normalizedSlug && destination.Id != Input.Id);
+        if (normalizedSlug != "japon" && Input.Id.HasValue &&
+            await dbContext.Destinations.AnyAsync(d => d.Id == Input.Id && d.Slug == "japon"))
+            ModelState.AddModelError($"{nameof(Input)}.{nameof(Input.Slug)}", "El catálogo de Yuku requiere el identificador japon.");
         if (duplicateExists)
         {
             ModelState.AddModelError($"{nameof(Input)}.{nameof(Input.Slug)}", "Ya existe un destino con ese slug.");
@@ -88,7 +93,6 @@ public sealed class DestinationsModel(TravelCompanionDbContext dbContext) : Page
     {
         var destination = await dbContext.Destinations
             .Include(existingDestination => existingDestination.Packages)
-            .Include(existingDestination => existingDestination.Recommendations)
             .FirstOrDefaultAsync(existingDestination => existingDestination.Id == id);
 
         if (destination is null)
@@ -97,7 +101,7 @@ public sealed class DestinationsModel(TravelCompanionDbContext dbContext) : Page
         }
 
         var tripCount = await dbContext.Trips.CountAsync(trip => trip.DestinationId == id);
-        if (destination.Packages.Count > 0 || destination.Recommendations.Count > 0 || tripCount > 0)
+        if (destination.Packages.Count > 0 || destination.Slug == "japon" || tripCount > 0)
         {
             StatusMessage = "No se puede borrar un destino con paquetes, recomendaciones o viajes asociados.";
             return RedirectToPage();
@@ -120,9 +124,14 @@ public sealed class DestinationsModel(TravelCompanionDbContext dbContext) : Page
                 destination.Country,
                 destination.TimeZoneId,
                 destination.Packages.Count,
-                destination.Recommendations.Count,
+                0,
                 dbContext.Trips.Count(trip => trip.DestinationId == destination.Id)))
             .ToListAsync();
+        var catalog = await PlaceCatalog.ReadAsync(dbContext, placeSource, HttpContext.RequestAborted);
+        Destinations = Destinations.Select(row => row with
+        {
+            RecommendationCount = catalog.Places.Count(place => place.DestinationId == row.Id)
+        }).ToList();
     }
 
     private static string NormalizeSlug(string value)

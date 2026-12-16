@@ -7,7 +7,8 @@ using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Api.Services;
 
-public sealed class FeatureDemoAccountService(TravelCompanionDbContext db)
+public sealed class FeatureDemoAccountService(TravelCompanionDbContext db,
+    IPlaceSource? placeSource = null)
 {
     public async Task<Guid> CreateAsync(CancellationToken ct = default)
     {
@@ -18,7 +19,7 @@ public sealed class FeatureDemoAccountService(TravelCompanionDbContext db)
             if (!await AccessPinAvailability.IsAvailableAsync(db, pin, cancellationToken: ct))
                 throw new InvalidOperationException($"PIN {pin} is already used; no changes saved.");
         var destination = await db.Destinations.SingleAsync(x => x.Slug == "japon", ct);
-        var recommendations = await db.Recommendations.Where(x => x.DestinationId == destination.Id).ToListAsync(ct);
+        var recommendations = (await PlaceCatalog.ReadAsync(db, placeSource, ct)).Places.Where(x => x.DestinationId == destination.Id).ToList();
         var start = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Tokyo").DateTime);
         var user = new AppUser { Id = Guid.NewGuid(), Email = email, DisplayName = "Alex Demo · Japón completo",
             IsDemo = true, IsInternal = true, MustChangePassword = false };

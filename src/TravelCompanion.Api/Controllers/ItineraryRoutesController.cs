@@ -26,7 +26,7 @@ public sealed class ItineraryRoutesController(TravelCompanionDbContext db, Trave
             request.OriginKind == "CurrentLocation" && !request.Latitude.HasValue ||
             (request.OriginKind is "Hotel" or "PreviousActivity") && request.Latitude.HasValue ||
             (request.OriginKind == "PreviousActivity") != request.PreviousActivityId.HasValue) return BadRequest();
-        var item = await db.Reservations.AsNoTracking().Include(r => r.Trip).Include(r => r.Recommendation)
+        var item = await db.Reservations.AsNoTracking().Include(r => r.Trip)
             .SingleOrDefaultAsync(r => r.Id == id && r.TripId == access.TripId && r.Trip!.AppUserId == access.User.Id, ct);
         if (item is null) return NotFound();
         if (!ItineraryRoutePolicy.TryBounds(TravelerItineraryService.ToDto(item), item.Trip!.TimeZoneId, out var start, out _)) return BadRequest();
@@ -54,7 +54,7 @@ public sealed class ItineraryRoutesController(TravelCompanionDbContext db, Trave
         else if (request.OriginKind == "PreviousActivity")
         {
             // Restrict candidates to the authenticated trip before resolving the previous commitment.
-            var candidates = await db.Reservations.AsNoTracking().Include(r => r.Recommendation)
+            var candidates = await db.Reservations.AsNoTracking()
                 // A 24 h UTC window can span -3/+2 calendar dates with offsets -12 through +14.
                 .Where(r => r.TripId == item.TripId && r.Id != id && r.Date >= item.Date.AddDays(-3) && r.Date <= item.Date.AddDays(2))
                 .ToListAsync(ct);

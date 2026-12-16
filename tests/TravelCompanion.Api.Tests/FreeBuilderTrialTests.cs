@@ -63,10 +63,10 @@ public sealed partial class FreeBuilderTrialTests
         var db = scope.ServiceProvider.GetRequiredService<TravelCompanionDbContext>();
         var locked = await db.Recommendations.SingleAsync(r => r.Id == seed.OutsideRecommendationId);
         locked.ProviderPlaceId = "ChIJlocked";
-        db.YukuCatalogPlaceVersions.Add(new()
+        db.Recommendations.Add(new Recommendation
         {
-            DestinationId = locked.DestinationId, PlaceId = "ChIJhidden", IsRemoved = true,
-            ContentHash = "test", SourceUpdatedAtUtc = DateTimeOffset.UtcNow
+            Id = Guid.NewGuid(), DestinationId = locked.DestinationId, ProviderPlaceId = "ChIJhidden",
+            Title = "Hidden", Category = "Food", Neighborhood = "Tokyo", Description = "", IsCatalogArchived = true
         });
         await db.SaveChangesAsync();
         using var app = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
@@ -468,10 +468,9 @@ public sealed partial class FreeBuilderTrialTests
                     IsEnabled = true,
                     SortOrder = 1
                 },
-                inside,
-                outside,
                 paidAccount,
                 paidGrant);
+            if (!db.Database.IsRelational()) db.AddRange(inside, outside);
             await db.SaveChangesAsync();
             return new(inside.Id, outside.Id);
         }

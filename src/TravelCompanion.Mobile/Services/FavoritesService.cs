@@ -1,45 +1,91 @@
+using System.Text.Json;
+
 namespace TravelCompanion.Mobile.Services;
 
-public sealed class FavoritesService
+// Persist only IDs and the last intended state for each pending change. Never mix accounts.
+public sealed class FavoritesService(AuthSessionService session, TravelCompanionApiClient api)
 {
-    private const string StorageKey = "favorite_recommendation_ids";
-    private readonly HashSet<Guid> _favoriteIds;
+    private readonly SemaphoreSlim gate = new(1, 1);
+    private sealed record State(HashSet<Guid> Ids, Dictionary<Guid, bool> Pending);
+    private static string Key(Guid userId) => $"favorite-places-{userId:N}";
 
-    public FavoritesService()
+    private static State Read(Guid userId)
     {
-        _favoriteIds = LoadFavorites();
-    }
-
-    public bool IsFavorite(Guid recommendationId)
-    {
-        return _favoriteIds.Contains(recommendationId);
-    }
-
-    public bool ToggleFavorite(Guid recommendationId)
-    {
-        var isFavorite = !_favoriteIds.Remove(recommendationId);
-        if (isFavorite)
+        var json = Preferences.Default.Get(Key(userId), "");
+        if (json.Length > 0)
         {
-            _favoriteIds.Add(recommendationId);
+            try
+            {
+                if (JsonSerializer.Deserialize<State>(json) is { Ids: not null, Pending: not null } state)
+                    return state;
+            }
+            catch (JsonException) { }
         }
-
-        SaveFavorites();
-        return isFavorite;
+        return new([], []);
     }
 
-    private static HashSet<Guid> LoadFavorites()
+    private static void Save(Guid userId, State state) =>
+        Preferences.Default.Set(Key(userId), JsonSerializer.Serialize(state));
+
+    public bool IsFavorite(Guid id) =>
+        session.HasSession && session.HasKnownValidAccess && session.CurrentUserId is Guid userId && Read(userId).Ids.Contains(id);
+
+    public async Task ObserveAsync(Guid userId, Guid id, bool saved, long context)
     {
-        var rawValue = Preferences.Default.Get(StorageKey, string.Empty);
-        return rawValue
-            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(value => Guid.TryParse(value, out var id) ? id : Guid.Empty)
-            .Where(id => id != Guid.Empty)
-            .ToHashSet();
+        await gate.WaitAsync();
+        try
+        {
+            if (context != session.ContextVersion || session.CurrentUserId != userId) return;
+            var state = Read(userId);
+            if (state.Pending.ContainsKey(id)) return;
+            if (saved) state.Ids.Add(id); else state.Ids.Remove(id);
+            Save(userId, state);
+        }
+        finally { gate.Release(); }
     }
 
-    private void SaveFavorites()
+    public async Task ToggleAsync(Guid id)
     {
-        var rawValue = string.Join(';', _favoriteIds.OrderBy(id => id));
-        Preferences.Default.Set(StorageKey, rawValue);
+        var context = session.ContextVersion;
+        if (id == Guid.Empty || !session.HasSession || !session.HasKnownValidAccess || session.CurrentUserId is not Guid userId) return;
+        await gate.WaitAsync();
+        try
+        {
+            if (context != session.ContextVersion || session.CurrentUserId != userId) return;
+            var state = Read(userId);
+            var adding = !state.Ids.Remove(id);
+            if (adding) state.Ids.Add(id);
+            state.Pending[id] = adding;
+            Save(userId, state);
+        }
+        finally { gate.Release(); }
+        await ReplayAsync();
+    }
+
+    public async Task ReplayAsync(CancellationToken ct = default)
+    {
+        var context = session.ContextVersion;
+        if (!session.HasSession || !session.HasKnownValidAccess || session.CurrentUserId is not Guid userId) return;
+        bool Current() => session.ContextVersion == context && session.CurrentUserId == userId && session.HasKnownValidAccess;
+        await gate.WaitAsync(ct);
+        try
+        {
+            var state = Read(userId);
+            if (state.Pending.Count == 0) return;
+            var token = await session.GetTokenAsync();
+            if (string.IsNullOrEmpty(token)) return;
+            foreach (var (id, adding) in state.Pending.ToArray())
+            {
+                if (!Current()) return;
+                var result = await api.SetFavoriteAsync(token, id, adding, ct);
+                if (!Current()) return;
+                if (result is ApiCallStatus.NotFound or ApiCallStatus.Forbidden)
+                    state.Ids.Remove(id);
+                else if (result != ApiCallStatus.Success) return;
+                state.Pending.Remove(id);
+                Save(userId, state);
+            }
+        }
+        finally { gate.Release(); }
     }
 }

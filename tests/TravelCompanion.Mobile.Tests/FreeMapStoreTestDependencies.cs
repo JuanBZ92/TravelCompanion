@@ -5,6 +5,11 @@ namespace TravelCompanion.Mobile.Services;
 // Controlled I/O for tests that execute the production FreeMapStore.
 public sealed class TravelCompanionApiClient
 {
+    public Func<string, Guid, bool, Task<ApiCallStatus>> SaveFavorite { get; set; } =
+        (_, _, _) => Task.FromResult(ApiCallStatus.Success);
+    public Task<ApiCallStatus> SetFavoriteAsync(string token, Guid id, bool adding, CancellationToken ct) =>
+        SaveFavorite(token, id, adding);
+
     public Func<Task<BuilderTripSetupDto?>> FetchBuilderSetup { get; set; } = () => Task.FromResult<BuilderTripSetupDto?>(null);
     public List<SaveBuilderTripSetupRequest> BuilderSaveRequests { get; } = [];
     public Task<BuilderTripSetupDto?> GetBuilderTripSetupAsync(string token, CancellationToken ct) => FetchBuilderSetup();

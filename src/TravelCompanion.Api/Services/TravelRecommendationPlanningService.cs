@@ -34,7 +34,8 @@ public sealed class TravelRecommendationPlanningService(
     TravelCompanionDbContext dbContext,
     IRecommendationRanker ranker,
     FreeTrialAccessService? freeTrialAccessService = null,
-    ILogger<TravelRecommendationPlanningService>? logger = null) : ITravelRecommendationPlanningService
+    ILogger<TravelRecommendationPlanningService>? logger = null,
+    IPlaceSource? placeSource = null) : ITravelRecommendationPlanningService
 {
     public async Task<TravelRecommendationPlanningResult> RankAsync(
         AppUser user,
@@ -248,7 +249,7 @@ public sealed class TravelRecommendationPlanningService(
             .Select(item => item.DestinationId).ToArray() ?? [];
         var packages = entitlements.PackageIds?.ToArray() ?? [];
         // Matches ContentAccessPolicy, including Paid rows without a package.
-        var query = dbContext.Recommendations.AsNoTracking()
+        var query = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places.AsQueryable()
             .Where(item => destinationIds.Contains(item.DestinationId)
                 && item.AccessLevel != ContentAccessLevel.AdminOnly
                 && (item.Packages.Any()
@@ -260,22 +261,11 @@ public sealed class TravelRecommendationPlanningService(
         if (freeTrialAccessService is not null &&
             await freeTrialAccessService.GetGrantAsync(user.Id, cancellationToken) is { } trialGrant)
             query = query.ForFreePreview().Where(item => item.DestinationId == trialGrant.DestinationId);
-        var candidates = await query.OrderBy(item => item.Title).ThenBy(item => item.Id).Select(item => new Recommendation
-        {
-            Id = item.Id, DestinationId = item.DestinationId, Title = item.Title,
-            Category = item.Category, Neighborhood = item.Neighborhood, Description = item.Description,
-            AccessLevel = item.AccessLevel, Latitude = item.Latitude, Longitude = item.Longitude
-        }).ToListAsync(cancellationToken);
+        var candidates = query.OrderBy(item => item.Title).ThenBy(item => item.Id).ToList();
         var cityMatches = candidates.Where(item =>
             item.Neighborhood.Contains(city, StringComparison.OrdinalIgnoreCase)
             || item.Description.Contains(city, StringComparison.OrdinalIgnoreCase)).ToList();
-        var selected = cityMatches.Count > 0 ? cityMatches : candidates;
-        if (selected.Count == 0) return [];
-        var ids = selected.Select(item => item.Id).ToArray();
-        var details = await query.Include(item => item.Packages)
-            .Where(item => ids.Contains(item.Id)).ToDictionaryAsync(item => item.Id, cancellationToken);
-        // Preserve candidate ordering, including ties, across the detail query.
-        return selected.Where(item => details.ContainsKey(item.Id)).Select(item => details[item.Id]).ToList();
+        return cityMatches.Count > 0 ? cityMatches : candidates;
     }
 
     private static UserEntitlementsDto ToEntitlementsDto(AppUser user)

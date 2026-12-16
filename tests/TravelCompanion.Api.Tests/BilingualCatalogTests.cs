@@ -10,35 +10,6 @@ namespace TravelCompanion.Api.Tests;
 public sealed class BilingualCatalogTests
 {
     [Fact]
-    public async Task Legacy_place_without_google_id_is_adopted_once_and_stays_archived_after_excel_refresh()
-    {
-        await using var db = await Database();
-        var original = Guid.NewGuid();
-        db.Recommendations.Add(new Recommendation
-        {
-            Id = original, DestinationId = (await db.Destinations.SingleAsync()).Id,
-            ExternalId = "yuku-japan-nara-museum", Title = "Museum", Category = "Culture",
-            Description = "", Neighborhood = "Nara, Japan", Latitude = 34.68m, Longitude = 135.82m,
-            SourceName = YukuJapanRecommendationImportService.SourceName
-        });
-        await db.SaveChangesAsync();
-        var now = DateTimeOffset.UtcNow;
-        var service = new YukuCatalogSyncService(db);
-        var place = new YukuCatalogItem("ChIJtest", "Museum", "Nara", "place", 34.68m, 135.82m);
-        var result = await service.SyncAsync(new(now.AddSeconds(-1), [place], []), now, default);
-        Assert.Equal(1, result.Updated);
-        Assert.Equal(original, (await db.Recommendations.SingleAsync()).Id);
-        await service.SyncAsync(new(now, [], ["ChIJtest"]), now, default);
-        using var workbook = Workbook("Museum", "Museo", "ChIJtest");
-        var importer = new YukuJapanRecommendationImportService(db, NullLogger<YukuJapanRecommendationImportService>.Instance);
-        var excel = await importer.ImportAsync(workbook);
-        Assert.True(excel.Imported);
-        Assert.Equal(0, excel.CreatedCount + excel.UpdatedCount);
-        Assert.Empty(db.Recommendations);
-        Assert.Equal(original, (await db.Recommendations.IgnoreQueryFilters().SingleAsync()).Id);
-    }
-
-    [Fact]
     public async Task Verified_workbook_updates_by_place_id_and_preserves_city_configuration()
     {
         await using var db = await Database();

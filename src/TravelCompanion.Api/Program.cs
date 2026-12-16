@@ -103,8 +103,6 @@ builder.Services.AddRateLimiter(options =>
         CreateFixedWindowPartition(httpContext, "routes", 60, TimeSpan.FromMinutes(1)));
     options.AddPolicy("YukuPublish", httpContext =>
         CreateFixedWindowPartition(httpContext, "yuku-publish", 30, TimeSpan.FromMinutes(1)));
-    options.AddPolicy("YukuCatalog", httpContext =>
-        CreateFixedWindowPartition(httpContext, "yuku-catalog", 120, TimeSpan.FromMinutes(1)));
     options.AddPolicy("PinLogin", httpContext =>
         CreateFixedWindowPartition(httpContext, "pin", 8, TimeSpan.FromMinutes(1)));
     options.AddPolicy("PasswordLogin", httpContext =>
@@ -198,6 +196,7 @@ builder.Services.AddScoped<IItineraryService, ItineraryService>();
 builder.Services.AddScoped<IRecommendationRanker, DeterministicRecommendationRanker>();
 builder.Services.AddScoped<TravelRecommendationPlanningService>();
 builder.Services.AddScoped<ITravelRecommendationPlanningService>(services => services.GetRequiredService<TravelRecommendationPlanningService>());
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IRecommendationTagCatalogService, RecommendationTagCatalogService>();
 builder.Services.AddScoped<ITravelPreferenceCommandParser, TravelPreferenceCommandParser>();
 builder.Services.AddScoped<ITravelAssistantActionPlanner, TravelAssistantActionPlanner>();
@@ -207,10 +206,13 @@ builder.Services.AddScoped<ITravelChatResponseComposer, TravelChatResponseCompos
 builder.Services.AddScoped<ITravelAssistantConversationStateService, TravelAssistantConversationStateService>();
 builder.Services.AddScoped<ITravelAssistantFeedbackService, TravelAssistantFeedbackService>();
 builder.Services.AddScoped<ITodayRecommendationService, TodayRecommendationService>();
-builder.Services.AddScoped<YukuJapanRecommendationImportService>();
 builder.Services.AddScoped<TripWorkbookImportService>();
 builder.Services.AddScoped<YukuTripSyncService>();
-builder.Services.AddScoped<YukuCatalogSyncService>();
+if (!builder.Environment.IsEnvironment("Testing"))
+{
+    builder.Services.AddSingleton<PlaceDataSource>();
+    builder.Services.AddScoped<IPlaceSource, SupabasePlaceSource>();
+}
 builder.Services.AddScoped<TripPlanEditorService>();
 builder.Services.AddScoped<ExternalPlaceInsightsService>();
 builder.Services.AddSingleton<TravelAssistantTelemetry>();
@@ -248,6 +250,23 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler();
     app.UseHttpsRedirection();
 }
+
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (PlaceSourceUnavailableException) when (!context.Response.HasStarted)
+    {
+        context.Response.Headers.RetryAfter = "30";
+        var message = ProductLanguage.IsSpanish(context)
+            ? "El catálogo de lugares no está disponible. Volvé a intentarlo en unos minutos."
+            : "Places are temporarily unavailable. Try again in a few minutes.";
+        await Results.Problem(statusCode: 503, title: message,
+            extensions: new Dictionary<string, object?> { ["code"] = "catalog_unavailable" }).ExecuteAsync(context);
+    }
+});
 
 app.UseStatusCodePages();
 app.UseResponseCompression();

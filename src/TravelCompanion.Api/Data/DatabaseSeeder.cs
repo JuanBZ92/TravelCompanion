@@ -10,20 +10,6 @@ public static class DatabaseSeeder
 {
     private static readonly Guid JapanDestinationId = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
-    private static readonly string[] LegacySeedUserEmails =
-    [
-        "demo@travelcompanion.local",
-        "usuariofree@travelcompanion.local",
-        "usuariosub@travelcompanion.local",
-        "usuariopaid@travelcompanion.local"
-    ];
-
-    private static readonly string[] LegacySeedPackageSlugs =
-    [
-        "japon-essentials",
-        "japon-premium-pack"
-    ];
-
     public static async Task SeedAsync(
         TravelCompanionDbContext dbContext,
         IPasswordHasher<AppUser> passwordHasher,
@@ -42,7 +28,6 @@ public static class DatabaseSeeder
             builderPinHasher,
             builderDemoPin,
             builderDemoCustomerName);
-        await NormalizeImportedYukuRecommendationsAsync(dbContext, japan.Id);
         await BackfillTripDayPlansAsync(dbContext);
         await dbContext.SaveChangesAsync();
     }
@@ -174,123 +159,6 @@ public static class DatabaseSeeder
             : destination.TimeZoneId;
         destination.ShortDescription = "Tokyo, Kyoto y Osaka con recomendaciones reales de YUKU Japan.";
         return destination;
-    }
-
-    private static async Task RemoveLegacySeedDataAsync(
-        TravelCompanionDbContext dbContext,
-        Guid japanDestinationId)
-    {
-        var legacyUserIds = await dbContext.AppUsers
-            .Where(user => LegacySeedUserEmails.Contains(user.Email))
-            .Select(user => user.Id)
-            .ToListAsync();
-        var legacyTripIds = await dbContext.Trips
-            .Where(trip =>
-                (trip.AppUserId.HasValue && legacyUserIds.Contains(trip.AppUserId.Value))
-                || (trip.ExternalId == null
-                    && (trip.TravelerName == "Demo Traveler"
-                        || trip.TravelerName == "Usuario Free"
-                        || trip.TravelerName == "Usuario Sub"
-                        || trip.TravelerName == "Usuario Paid")))
-            .Select(trip => trip.Id)
-            .ToListAsync();
-        var legacyReservationIds = await dbContext.Reservations
-            .Where(reservation => legacyTripIds.Contains(reservation.TripId))
-            .Select(reservation => reservation.Id)
-            .ToListAsync();
-        var nonYukuRecommendations = await dbContext.Recommendations
-            .Include(recommendation => recommendation.Packages)
-            .Where(recommendation => recommendation.DestinationId == japanDestinationId
-                && recommendation.SourceName != YukuJapanRecommendationImportService.SourceName)
-            .ToListAsync();
-        var nonYukuRecommendationIds = nonYukuRecommendations
-            .Select(recommendation => recommendation.Id)
-            .ToList();
-
-        dbContext.NotificationOutboxItems.RemoveRange(await dbContext.NotificationOutboxItems
-            .Where(notification =>
-                legacyUserIds.Contains(notification.UserId)
-                || (notification.ReservationId.HasValue && legacyReservationIds.Contains(notification.ReservationId.Value))
-                || (notification.RecommendationId.HasValue && nonYukuRecommendationIds.Contains(notification.RecommendationId.Value)))
-            .ToListAsync());
-        dbContext.RecommendationInteractionSignals.RemoveRange(await dbContext.RecommendationInteractionSignals
-            .Where(signal =>
-                legacyUserIds.Contains(signal.UserId)
-                || (signal.TripId.HasValue && legacyTripIds.Contains(signal.TripId.Value))
-                || nonYukuRecommendationIds.Contains(signal.RecommendationId))
-            .ToListAsync());
-        dbContext.TravelAssistantFeedbackItems.RemoveRange(await dbContext.TravelAssistantFeedbackItems
-            .Where(feedback =>
-                legacyUserIds.Contains(feedback.UserId)
-                || nonYukuRecommendationIds.Contains(feedback.RecommendationId))
-            .ToListAsync());
-        dbContext.TravelChatConversations.RemoveRange(await dbContext.TravelChatConversations
-            .Where(conversation => legacyUserIds.Contains(conversation.UserId))
-            .ToListAsync());
-        dbContext.TravelPreferenceProfiles.RemoveRange(await dbContext.TravelPreferenceProfiles
-            .Where(profile => legacyUserIds.Contains(profile.UserId))
-            .ToListAsync());
-        dbContext.NotificationDeviceRegistrations.RemoveRange(await dbContext.NotificationDeviceRegistrations
-            .Where(device => legacyUserIds.Contains(device.UserId))
-            .ToListAsync());
-        dbContext.AppUserSessions.RemoveRange(await dbContext.AppUserSessions
-            .Where(session => legacyUserIds.Contains(session.UserId))
-            .ToListAsync());
-        dbContext.UserEntitlements.RemoveRange(await dbContext.UserEntitlements
-            .Where(entitlement => legacyUserIds.Contains(entitlement.UserId))
-            .ToListAsync());
-        dbContext.TravelDocuments.RemoveRange(await dbContext.TravelDocuments
-            .Where(document => legacyTripIds.Contains(document.TripId))
-            .ToListAsync());
-        dbContext.Reservations.RemoveRange(await dbContext.Reservations
-            .Where(reservation => legacyTripIds.Contains(reservation.TripId))
-            .ToListAsync());
-        dbContext.Trips.RemoveRange(await dbContext.Trips
-            .Where(trip => legacyTripIds.Contains(trip.Id))
-            .ToListAsync());
-        dbContext.AppUsers.RemoveRange(await dbContext.AppUsers
-            .Where(user => legacyUserIds.Contains(user.Id))
-            .ToListAsync());
-
-        foreach (var recommendation in nonYukuRecommendations)
-        {
-            recommendation.Packages.Clear();
-        }
-
-        dbContext.Recommendations.RemoveRange(nonYukuRecommendations);
-
-        var legacyPackages = await dbContext.TravelPackages
-            .Include(package => package.Recommendations)
-            .Where(package => package.DestinationId == japanDestinationId
-                && LegacySeedPackageSlugs.Contains(package.Slug))
-            .ToListAsync();
-        foreach (var package in legacyPackages)
-        {
-            package.Recommendations.Clear();
-        }
-
-        dbContext.TravelPackages.RemoveRange(legacyPackages);
-    }
-
-    private static async Task NormalizeImportedYukuRecommendationsAsync(
-        TravelCompanionDbContext dbContext,
-        Guid japanDestinationId)
-    {
-        var importedRecommendations = await dbContext.Recommendations
-            .Include(recommendation => recommendation.Packages)
-            .Where(recommendation => recommendation.DestinationId == japanDestinationId
-                && recommendation.SourceName == YukuJapanRecommendationImportService.SourceName)
-            .ToListAsync();
-
-        foreach (var recommendation in importedRecommendations)
-        {
-            recommendation.AccessLevel = ContentAccessLevel.Free;
-            recommendation.CitySlug = RecommendationCitySlug.FromCity(recommendation.CitySlug)
-                is { Length: > 0 } citySlug
-                    ? citySlug
-                    : RecommendationCitySlug.FromCity(recommendation.Neighborhood);
-            recommendation.Packages.Clear();
-        }
     }
 
     private static async Task BackfillTripDayPlansAsync(TravelCompanionDbContext dbContext)

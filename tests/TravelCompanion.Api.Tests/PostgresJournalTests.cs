@@ -39,9 +39,14 @@ public sealed class PostgresJournalTests
                 var owner = new AppUser { Id = user, Email = $"{schema}@test.local", DisplayName = "Journal" };
                 db.AddRange(destination, owner, new Trip { Id = trip, AppUserId = user, DestinationId = destination.Id, TravelerName = "Journal",
                     StartsOn = new(2026, 10, 1), EndsOn = new(2026, 10, 2) });
-                db.Reservations.Add(new Reservation { Id = activity, TripId = trip, Date = new(2026, 10, 1), Title = "Café", City = "Tokyo",
-                    LocationName = "Café", Address = "", ConfirmationCode = "private", Notes = "Una nota anterior", Owner = ItineraryItemOwner.Traveler });
                 await db.SaveChangesAsync();
+                // This tests the historical pre-journal schema, before place snapshots existed.
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO "Reservations" ("Id", "TripId", "Date", "StartsAt", "Title", "City", "LocationName",
+                        "Address", "ConfirmationCode", "Notes", "Owner", "SortOrder")
+                    VALUES ({activity}, {trip}, DATE '2026-10-01', TIME '12:00', 'Café', 'Tokyo', 'Café',
+                        '', 'private', 'Una nota anterior', 'Traveler', 0)
+                    """);
                 await db.Database.MigrateAsync();
                 var migrated = await db.JournalNotes.SingleAsync();
                 Assert.Equal("Una nota anterior", migrated.Notes);
@@ -91,6 +96,8 @@ public sealed class PostgresJournalTests
             var beforeFreeEntries = verification.Database.GetMigrations().TakeWhile(x => !x.EndsWith("AddJournalFreeEntries", StringComparison.Ordinal)).Last();
             await Assert.ThrowsAsync<PostgresException>(() => verification.GetService<IMigrator>().MigrateAsync(beforeFreeEntries));
             Assert.Single(await verification.JournalFreeEntries.ToListAsync());
+            // Some newer migrations commit before the intentionally rejected journal downgrade.
+            await verification.Database.MigrateAsync();
             var stranger = new AppUser { Id = Guid.NewGuid(), Email = $"{schema}-other@test.local", DisplayName = "Other" };
             verification.AppUsers.Add(stranger); await verification.SaveChangesAsync();
             var otherSessions = new UserSessionService(verification);

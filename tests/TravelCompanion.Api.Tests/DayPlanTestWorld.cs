@@ -32,7 +32,7 @@ internal sealed record DayPlanTestWorld(AppUser User, Trip Trip, BuilderAccessGr
     {
         var destination = new Destination
         {
-            Id = Guid.NewGuid(), Name = "Japan", Slug = $"planner-{Guid.NewGuid():N}", Country = "Japan",
+            Id = Guid.NewGuid(), Name = "Japan", Slug = db.Database.IsRelational() && perCity > 0 ? "japon" : $"planner-{Guid.NewGuid():N}", Country = "Japan",
             HeroImageUrl = "", ShortDescription = "Synthetic planner validation"
         };
         var user = new AppUser { Id = Guid.NewGuid(), Email = $"planner-{Guid.NewGuid():N}@example.test", DisplayName = "Planner test" };
@@ -71,7 +71,7 @@ internal sealed record DayPlanTestWorld(AppUser User, Trip Trip, BuilderAccessGr
                 CenterLongitude = city == "Tokyo" ? 139.77m : 135.768m, FreeRadiusKm = 2, IsEnabled = true
             });
         foreach (var city in new[] { "Tokyo", "Kyoto" })
-        for (var i = 0; i < perCity; i++)
+        for (var i = 0; !db.Database.IsRelational() && i < perCity; i++)
         {
             var food = i % 3 == 0;
             db.Add(new Recommendation
@@ -96,16 +96,26 @@ internal sealed record DayPlanTestWorld(AppUser User, Trip Trip, BuilderAccessGr
         return new(user, trip, grant);
     }
 
+    internal static readonly IPlaceSource Source = new SyntheticPlaces(
+        (from city in new[] { "Tokyo", "Kyoto" }
+         from i in Enumerable.Range(0, 60)
+         let food = i % 3 == 0
+         select new YukuCatalogItem($"ChIJ{city}{i}", $"{city} {(food ? "food" : "culture")} {i}", city,
+             food ? "restaurant" : "place", city == "Tokyo" ? 35.665m : 35.011m,
+             city == "Tokyo" ? 139.77m : 135.768m, food ? ["food", "restaurant", "breakfast", "lunch", "dinner"] : ["culture", "museum"],
+             FoodType: food ? "Ramen" : "Museo", Rating: 4.5, Free: true)).ToArray());
+
     internal static DayPlanService Service(TravelCompanionDbContext db, bool analytics = false, ILogger<DayPlanService>? logger = null)
     {
+        var source = db.Database.IsRelational() ? Source : null;
         var freeOptions = Microsoft.Extensions.Options.Options.Create(new FreePreviewOptions { AssistantRequestLimit = 3 });
-        var free = new FreeTrialAccessService(db, freeOptions, NullLogger<FreeTrialAccessService>.Instance);
+        var free = new FreeTrialAccessService(db, freeOptions, NullLogger<FreeTrialAccessService>.Instance, placeSource: source);
         var profile = new UserProfileService(db);
-        var planning = new TravelRecommendationPlanningService(db, new DeterministicRecommendationRanker(), free);
+        var planning = new TravelRecommendationPlanningService(db, new DeterministicRecommendationRanker(), free, placeSource: source);
         var text = new TravelAssistantTextProvider();
         var chat = new TravelChatService(db, profile,
             new TravelAssistantActionPlanner(new TravelChatIntentClassifier(),
-                new TravelPreferenceCommandParser(new RecommendationTagCatalogService(db))),
+                new TravelPreferenceCommandParser(new RecommendationTagCatalogService(db, source))),
             text, new TravelAssistantConversationStateService(db, NullLogger<TravelAssistantConversationStateService>.Instance),
             new TravelChatResponseComposer(text), planning, new NoModel(), Microsoft.Extensions.Options.Options.Create(new OpenAiTravelOptions()),
             new TravelAssistantTelemetry(NullLogger<TravelAssistantTelemetry>.Instance), NullLogger<TravelChatService>.Instance);

@@ -18,7 +18,8 @@ public sealed class TravelAssistantFeedbackService(
     TravelCompanionDbContext dbContext,
     ITravelAssistantConversationStateService conversationStateService,
     TravelAssistantTelemetry telemetry,
-    ILogger<TravelAssistantFeedbackService> logger) : ITravelAssistantFeedbackService
+    ILogger<TravelAssistantFeedbackService> logger,
+    IPlaceSource? placeSource = null) : ITravelAssistantFeedbackService
 {
     public async Task<TravelAssistantFeedbackResponse> RecordAsync(
         AppUser user,
@@ -37,11 +38,12 @@ public sealed class TravelAssistantFeedbackService(
             return new TravelAssistantFeedbackResponse(false, "RecommendationId is required.");
         }
 
-        var recommendation = await dbContext.Recommendations
-            .AsNoTracking()
-            .Include(existing => existing.Packages)
-            .FirstOrDefaultAsync(existing => existing.Id == request.RecommendationId, cancellationToken);
-        if (recommendation is null || !CanAccessRecommendation(user, recommendation))
+        var recommendation = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places
+            .FirstOrDefault(item => item.Id == request.RecommendationId);
+        if (recommendation is null || !CanAccessRecommendation(user, recommendation)
+            || (!recommendation.IsFreePreview && await dbContext.BuilderAccessGrants.AsNoTracking()
+                .AnyAsync(g => g.AppUserId == user.Id && g.IsTrial && g.RevokedAtUtc == null
+                    && g.Status == BuilderAccessStatus.Active, cancellationToken)))
         {
             telemetry.RecordFeedback(request.Signal, accepted: false, request.Locale, request.Intent, request.ResponseMode);
             logger.LogWarning(

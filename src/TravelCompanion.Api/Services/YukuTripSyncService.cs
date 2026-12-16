@@ -261,11 +261,8 @@ public sealed class YukuTripSyncService(TravelCompanionDbContext db, IPasswordHa
     private async Task ApplyPlanAsync(Trip trip, YukuPlan plan, Matches matches, CancellationToken ct)
     {
         var placeIds = plan.Days.SelectMany(d => d.Visits).Select(v => v.PlaceId).OfType<string>().Distinct().ToArray();
-        var catalog = await db.Recommendations.AsNoTracking()
-            .Where(r => r.DestinationId == trip.DestinationId && r.ProviderPlaceId != null && placeIds.Contains(r.ProviderPlaceId))
-            .Select(r => new { r.ProviderPlaceId, r.Id }).ToListAsync(ct);
-        var links = catalog.GroupBy(r => r.ProviderPlaceId!).Where(g => g.Count() == 1)
-            .ToDictionary(g => g.Key, g => (Guid?)g.Single().Id);
+        // A trip is a self-contained publication. Linking it must not require Supabase to be online.
+        var links = placeIds.ToDictionary(id => id, id => (Guid?)PlaceSelection.IdFor(id), StringComparer.Ordinal);
 
         trip.TravelerName = plan.Title;
         trip.StartsOn = plan.Days[0].Date;

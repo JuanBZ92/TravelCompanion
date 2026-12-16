@@ -86,6 +86,7 @@
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\ReservationLocalTime.cs" Link="ReservationLocalTime.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\AuthSessionService.cs" Link="AuthSessionService.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\FreeMapStore.cs" Link="FreeMapStore.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\Services\FavoritesService.cs" Link="FavoritesService.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\FreeMapViewModel.cs" Link="FreeMapViewModel.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\ItineraryEditorContext.cs" Link="ItineraryEditorContext.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\BuilderTripDeletionFlow.cs" Link="BuilderTripDeletionFlow.cs" />

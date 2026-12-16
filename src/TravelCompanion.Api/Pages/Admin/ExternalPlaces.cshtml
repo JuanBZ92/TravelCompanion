@@ -15,7 +15,7 @@
 <section class="grid" style="margin-bottom: 16px">
     <article class="panel"><div class="metric">@Model.Report.SavedCount</div><strong>Guardados</strong><p class="muted">Elementos agregados a itinerarios.</p></article>
     <article class="panel"><div class="metric">@Model.Report.UniquePlaceCount</div><strong>Lugares únicos</strong><p class="muted">Agrupados por destino y Place ID.</p></article>
-    <article class="panel"><div class="metric">@Model.Report.PendingReviewCount</div><strong>Pendientes</strong><p class="muted">Todavía no están en Recommendations.</p></article>
+    <article class="panel"><div class="metric">@Model.Report.PendingReviewCount</div><strong>Pendientes</strong><p class="muted">Todavía no están publicados en Yuku.</p></article>
     <article class="panel"><div class="metric">@Model.Report.TripCount</div><strong>Viajes</strong><p class="muted">Viajes con al menos un lugar externo.</p></article>
 </section>
 
@@ -95,20 +95,7 @@
                         <td>
                             <div class="row-actions">
                                 <a class="button secondary" href="@place.GoogleMapsUrl" target="_blank" rel="noopener">Abrir Maps</a>
-                                @if (place.RecommendationId.HasValue)
-                                {
-                                    <a class="button" asp-page="/Admin/Recommendations" asp-route-editId="@place.RecommendationId">Editar</a>
-                                }
-                                else
-                                {
-                                    <a class="button"
-                                       asp-page="/Admin/Recommendations"
-                                       asp-route-sourcePlaceId="@place.ProviderPlaceId"
-                                       asp-route-sourceTitle="@place.Title"
-                                       asp-route-sourceCity="@place.City"
-                                       asp-route-sourceDestinationId="@place.DestinationId"
-                                       asp-route-sourceUsageCount="@place.SavedCount">Curar lugar</a>
-                                }
+                                <a class="button" asp-page="/Admin/Recommendations" asp-route-search="@place.Title">Consultar catálogo</a>
                             </div>
                         </td>
                     </tr>

@@ -11,9 +11,18 @@ public sealed partial class RecommendationDetailViewModel(
     AuthSessionService sessionService) : ViewModelBase, IQueryAttributable
 {
     private RecommendationDto? _recommendation;
+    private long _detailContext;
     private bool _isFavorite;
     private bool _isUnlocked = true;
     private bool _isLoadingDetail;
+    private bool _detailUnavailable;
+    public bool DetailUnavailable
+    {
+        get => _detailUnavailable;
+        private set => SetProperty(ref _detailUnavailable, value);
+    }
+    public bool ShowFavorite => IsUnlocked && !IsLoadingDetail && Recommendation is { Id: var id } && id != Guid.Empty;
+    public bool ShowBlocked => !IsUnlocked;
 
     public RecommendationDto? Recommendation
     {
@@ -23,6 +32,7 @@ public sealed partial class RecommendationDetailViewModel(
             if (SetProperty(ref _recommendation, value))
             {
                 IsFavorite = value is not null && favoritesService.IsFavorite(value.Id);
+                OnPropertyChanged(nameof(ShowFavorite));
                 OnPropertyChanged(nameof(RecommendationTags));
                 OnPropertyChanged(nameof(HasRecommendationTags));
                 OnPropertyChanged(nameof(CostLevelText));
@@ -43,11 +53,11 @@ public sealed partial class RecommendationDetailViewModel(
         }
     }
 
-    public string FavoriteButtonText => IsFavorite ? "Quitar de favoritos" : "Guardar favorito";
+    public string FavoriteButtonText => LocalizationResourceManager.Instance[IsFavorite ? "PlaceRemoveFavorite" : "PlaceAddFavorite"];
     public bool IsLoadingDetail
     {
         get => _isLoadingDetail;
-        set => SetProperty(ref _isLoadingDetail, value);
+        set { if (SetProperty(ref _isLoadingDetail, value)) OnPropertyChanged(nameof(ShowFavorite)); }
     }
 
     public string AccessStatus => IsUnlocked ? "Incluido en tu acceso" : "Contenido bloqueado";
@@ -81,6 +91,8 @@ public sealed partial class RecommendationDetailViewModel(
         {
             if (SetProperty(ref _isUnlocked, value))
             {
+                OnPropertyChanged(nameof(ShowFavorite));
+                OnPropertyChanged(nameof(ShowBlocked));
                 OnPropertyChanged(nameof(AccessStatus));
             }
         }
@@ -88,29 +100,43 @@ public sealed partial class RecommendationDetailViewModel(
 
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     {
-        if (query.TryGetValue("IsUnlocked", out var unlockedValue) && unlockedValue is bool unlocked)
-        {
-            IsUnlocked = unlocked;
-        }
+        IsUnlocked = sessionService.HasSession && sessionService.HasKnownValidAccess
+            && (!query.TryGetValue("IsUnlocked", out var unlockedValue) || unlockedValue is true);
+        DetailUnavailable = false;
 
         if (query.TryGetValue("Recommendation", out var value) && value is RecommendationDto selectedRecommendation)
         {
-            Recommendation = selectedRecommendation;
+            _detailContext = sessionService.ContextVersion;
+            Recommendation = IsUnlocked && sessionService.HasKnownValidAccess ? selectedRecommendation : null;
             OnPropertyChanged(nameof(AccessLevelText));
             OnPropertyChanged(nameof(CostLevelText));
-            _ = LoadFullRecommendationAsync(selectedRecommendation.Id);
+            if (selectedRecommendation.Id != Guid.Empty) _ = LoadFullRecommendationAsync(selectedRecommendation.Id);
         }
+    }
+
+    [RelayCommand]
+    private Task RetryDetailAsync() => Recommendation is { } place && _detailContext == sessionService.ContextVersion
+        ? LoadFullRecommendationAsync(place.Id) : Task.CompletedTask;
+
+    public void CheckAccess()
+    {
+        if (_detailContext == sessionService.ContextVersion && sessionService.HasSession && sessionService.HasKnownValidAccess)
+            return;
+        IsUnlocked = false;
+        DetailUnavailable = false;
+        Recommendation = null;
     }
 
     private async Task LoadFullRecommendationAsync(Guid recommendationId)
     {
-        if (!IsUnlocked)
+        if (!IsUnlocked || sessionService.CurrentUserId is not Guid userId || !sessionService.HasKnownValidAccess)
         {
             return;
         }
 
+        var context = _detailContext;
         var token = await sessionService.GetTokenAsync();
-        if (string.IsNullOrWhiteSpace(token))
+        if (context != sessionService.ContextVersion || string.IsNullOrWhiteSpace(token))
         {
             return;
         }
@@ -118,13 +144,31 @@ public sealed partial class RecommendationDetailViewModel(
         try
         {
             IsLoadingDetail = true;
-            var detail = await apiClient.GetMobileRecommendationDetailAsync(token, recommendationId);
-            if (detail is not null && Recommendation?.Id == recommendationId)
+            DetailUnavailable = false;
+            var result = await apiClient.GetPlaceDetailResultAsync(token, recommendationId);
+            if (context != sessionService.ContextVersion || Recommendation?.Id != recommendationId) return;
+            if (!sessionService.HasKnownValidAccess || result.Status is ApiCallStatus.NotFound or ApiCallStatus.Unauthorized or ApiCallStatus.Forbidden)
             {
+                IsUnlocked = false;
+                Recommendation = null;
+                return;
+            }
+            if (result.Value is { } detail)
+            {
+                if (detail.IsFavorite is bool saved)
+                    await favoritesService.ObserveAsync(userId, recommendationId, saved, context);
+                if (context != sessionService.ContextVersion || Recommendation?.Id != recommendationId) return;
                 Recommendation = detail;
+                IsFavorite = favoritesService.IsFavorite(detail.Id);
                 OnPropertyChanged(nameof(AccessLevelText));
                 OnPropertyChanged(nameof(CostLevelText));
             }
+            else DetailUnavailable = true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
+        {
+            if (context == sessionService.ContextVersion && Recommendation?.Id == recommendationId)
+                DetailUnavailable = true;
         }
         finally
         {
@@ -133,20 +177,18 @@ public sealed partial class RecommendationDetailViewModel(
     }
 
     [RelayCommand]
-    private void ToggleFavorite()
+    private async Task ToggleFavoriteAsync()
     {
-        if (Recommendation is null)
-        {
-            return;
-        }
-
-        IsFavorite = favoritesService.ToggleFavorite(Recommendation.Id);
+        if (Recommendation is not { } place || !IsUnlocked || _detailContext != sessionService.ContextVersion) return;
+        await favoritesService.ToggleAsync(place.Id);
+        if (_detailContext == sessionService.ContextVersion && Recommendation?.Id == place.Id)
+            IsFavorite = favoritesService.IsFavorite(place.Id);
     }
 
     [RelayCommand]
     private async Task OpenMapsAsync()
     {
-        if (Recommendation is null || !IsUnlocked)
+        if (Recommendation is null || !IsUnlocked || !sessionService.HasKnownValidAccess || _detailContext != sessionService.ContextVersion)
         {
             return;
         }

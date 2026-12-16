@@ -228,7 +228,7 @@ public sealed class PostgresDayPlanReplacementTests
         public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("FROM \"Recommendations\"", StringComparison.Ordinal)
+            if (command.CommandText.Contains("FROM \"Destinations\"", StringComparison.Ordinal)
                 && Interlocked.Exchange(ref executed, 1) == 0) await action();
             return result;
         }

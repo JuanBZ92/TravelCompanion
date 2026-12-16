@@ -44,6 +44,7 @@ public partial class RecommendationDetailPage : ContentPage
     {
         base.OnAppearing();
         SubscribeToViewModel();
+        _viewModel.CheckAccess();
         RefreshMap();
     }
 
@@ -86,6 +87,8 @@ public partial class RecommendationDetailPage : ContentPage
     private void RefreshMap()
     {
 #if !WINDOWS
+        _map.IsVisible = _viewModel.Recommendation is not null;
+        _map.Pins.Clear();
         var recommendation = _viewModel.Recommendation;
         if (recommendation is null)
         {
@@ -93,7 +96,6 @@ public partial class RecommendationDetailPage : ContentPage
         }
 
         var location = new Location((double)recommendation.Latitude, (double)recommendation.Longitude);
-        _map.Pins.Clear();
         _map.Pins.Add(CreatePin(recommendation, location));
         _map.MoveToRegion(MapSpan.FromCenterAndRadius(location, Distance.FromKilometers(1.2)));
         MapFallback.IsVisible = false;

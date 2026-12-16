@@ -6,7 +6,9 @@ using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Api.Services;
 
-public sealed partial class RecommendationTagCatalogService(TravelCompanionDbContext dbContext) : IRecommendationTagCatalogService
+public sealed partial class RecommendationTagCatalogService(TravelCompanionDbContext dbContext,
+    IPlaceSource? placeSource = null,
+    UserSessionService? sessions = null, IHttpContextAccessor? http = null) : IRecommendationTagCatalogService
 {
     private static readonly IReadOnlyDictionary<string, string[]> AliasMap =
         new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
@@ -86,9 +88,12 @@ public sealed partial class RecommendationTagCatalogService(TravelCompanionDbCon
         string? destinationSlug = null,
         CancellationToken cancellationToken = default)
     {
-        var query = dbContext.Recommendations
-            .AsNoTracking()
-            .AsQueryable();
+        var query = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places.AsQueryable();
+
+        if (sessions is not null && http?.HttpContext is { } context
+            && await sessions.GetSessionAccessModeAsync(context, cancellationToken)
+                is TravelCompanion.Shared.SessionAccessMode.FreeMapPreview or TravelCompanion.Shared.SessionAccessMode.BuilderReadOnly)
+            query = query.ForFreePreview();
 
         if (!string.IsNullOrWhiteSpace(destinationSlug))
         {
@@ -96,13 +101,13 @@ public sealed partial class RecommendationTagCatalogService(TravelCompanionDbCon
                 && recommendation.Destination.Slug == destinationSlug);
         }
 
-        var recommendations = await query
+        var recommendations = query
             .Select(recommendation => new
             {
                 recommendation.Category,
                 recommendation.Tags
             })
-            .ToListAsync(cancellationToken);
+            .ToList();
 
         var entries = new Dictionary<string, TagAccumulator>(StringComparer.OrdinalIgnoreCase);
         foreach (var (tag, displayName, isCategory) in BuiltInTags)

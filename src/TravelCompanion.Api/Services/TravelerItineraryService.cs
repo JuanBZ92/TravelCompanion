@@ -11,7 +11,8 @@ public sealed class TravelerItineraryService(
     TravelCompanionDbContext dbContext,
     TravelerAccessService accessService,
     FreeTrialAccessService? freeTrialAccessService = null,
-    ProductAnalyticsService? analytics = null)
+    ProductAnalyticsService? analytics = null,
+    IPlaceSource? placeSource = null)
 {
     public async Task<ItineraryItemMutationResponse> CreateAsync(
         HttpContext httpContext,
@@ -53,7 +54,8 @@ public sealed class TravelerItineraryService(
         }
 
         var recommendation = request.RecommendationId.HasValue
-            ? await dbContext.Recommendations.AsNoTracking().FirstOrDefaultAsync(item => item.Id == request.RecommendationId && item.DestinationId == trip.DestinationId, cancellationToken)
+            ? (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places
+                .FirstOrDefault(item => item.Id == request.RecommendationId && item.DestinationId == trip.DestinationId)
             : null;
         if (request.RecommendationId.HasValue && recommendation is null)
         {
@@ -84,7 +86,6 @@ public sealed class TravelerItineraryService(
             TripId = trip.Id,
             TripDayBlockId = block.Id,
             TripDayBlock = block,
-            RecommendationId = recommendation?.Id,
             Type = ReservationType.Event,
             PlanningKind = ResolveKind(recommendation is not null || isGooglePlace, ItineraryFlexibility.FixedByTraveler),
             Owner = ItineraryItemOwner.Traveler,
@@ -95,7 +96,7 @@ public sealed class TravelerItineraryService(
             Flexibility = ItineraryFlexibility.FixedByTraveler,
             ReminderEnabled = request.UseExactTime ? request.ReminderEnabled : false,
             DurationMinutes = request.DurationMinutes ?? recommendation?.SuggestedDurationMinutes,
-            ProviderPlaceId = recommendation?.ProviderPlaceId ?? request.GooglePlaceId?.Trim(),
+            ProviderPlaceId = request.GooglePlaceId?.Trim(),
             Date = request.Date,
             StartsAt = startsAt,
             EndsAt = request.UseExactTime ? request.EndsAt : null,
@@ -105,13 +106,14 @@ public sealed class TravelerItineraryService(
             LocationName = recommendation?.Title ?? request.LocationName?.Trim() ?? request.Title.Trim(),
             Address = request.Address?.Trim() ?? recommendation?.Neighborhood ?? string.Empty,
             ConfirmationCode = string.Empty,
-            Notes = request.Notes?.Trim() ?? recommendation?.Description ?? string.Empty,
-            Latitude = recommendation?.Latitude ?? request.Latitude,
-            Longitude = recommendation?.Longitude ?? request.Longitude,
+            Notes = request.Notes?.Trim() ?? string.Empty,
+            Latitude = request.Latitude,
+            Longitude = request.Longitude,
             SourceName = itemSourceLabel(recommendation, request.GooglePlaceId),
             SourceUrl = recommendation?.SourceUrl,
             SortOrder = trip.Reservations.Where(existingItem => existingItem.TripDayBlockId == block.Id).Select(existingItem => existingItem.SortOrder).DefaultIfEmpty().Max() + 1
         };
+        if (recommendation is not null) item.CapturePlace(recommendation);
         dbContext.Reservations.Add(item);
         trip.PlanRevision++;
         trip.UpdatedAtUtc = DateTimeOffset.UtcNow;
@@ -166,7 +168,7 @@ public sealed class TravelerItineraryService(
         if (item.SourceName != "Travel Assistant" && item.Flexibility != ItineraryFlexibility.ConfirmedReservation)
             item.Flexibility = ItineraryFlexibility.FixedByTraveler;
         item.ReminderEnabled = request.UseExactTime ? request.ReminderEnabled ?? item.ReminderEnabled : false;
-        item.DurationMinutes = request.DurationMinutes ?? item.Recommendation?.SuggestedDurationMinutes;
+        item.DurationMinutes = request.DurationMinutes ?? item.DurationMinutes;
         item.Title = request.Title.Trim();
         item.City = request.City?.Trim() ?? block.TripDayPlan?.City ?? item.City;
         item.LocationName = request.LocationName?.Trim() ?? request.Title.Trim();
@@ -226,7 +228,7 @@ public sealed class TravelerItineraryService(
             ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken) : null;
         await TripConcurrencyLock.LockAsync(dbContext, access.TripId.Value, cancellationToken);
 
-        var trip = await dbContext.Trips.Include(item => item.Reservations).ThenInclude(reservation => reservation.Recommendation)
+        var trip = await dbContext.Trips.Include(item => item.Reservations)
             .Include(item => item.Reservations).ThenInclude(reservation => reservation.TripDayBlock)
             .SingleAsync(item => item.Id == access.TripId && item.AppUserId == access.User.Id, cancellationToken);
         EnsureRevision(trip, expectedRevision);
@@ -259,7 +261,7 @@ public sealed class TravelerItineraryService(
 
         var period = TripPlanPeriods.Find(periodKey) ?? throw new ArgumentException("Momento del dia invalido.");
         var trip = await dbContext.Trips
-            .Include(item => item.Reservations).ThenInclude(reservation => reservation.Recommendation)
+            .Include(item => item.Reservations)
             .Include(item => item.Reservations).ThenInclude(reservation => reservation.TripDayBlock)
             .Include(item => item.DayPlans).ThenInclude(day => day.Blocks)
             .SingleAsync(item => item.Id == access.TripId && item.AppUserId == access.User.Id && item.ExperienceMode == ExperienceMode.SelfServiceBuilder, cancellationToken);
@@ -345,7 +347,9 @@ public sealed class TravelerItineraryService(
     {
         PeriodKey = item.TripDayBlock?.PeriodKey,
         CuratedNotes = item.Recommendation is { } recommendation
-            ? RecommendationPresentation.ToDto(recommendation).DisplayDescription : null,
+            ? RecommendationPresentation.ToDto(recommendation).DisplayDescription
+            : System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "en"
+                ? item.CuratedNotesEn ?? item.CuratedNotes : item.CuratedNotes,
         CanAdapt = ItineraryPlanningPolicy.CanReplace(item)
     };
 }

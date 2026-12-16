@@ -1087,4 +1087,8 @@ A tu manera.</value></data>
   <data name="RoutePlannerUnconfirmed" xml:space="preserve"><value>No pudimos confirmar el origen y el margen de esta estimación. Continúa en Maps o prueba de nuevo más tarde.</value></data>
   <data name="CalendarImportPaused" xml:space="preserve"><value>{0} guardados · {1} pendientes de confirmar. La importación se detuvo. Los pendientes siguen seleccionados; reintenta con conexión y permiso de edición. Los guardados no se duplicarán.</value></data>
   <data name="CalendarImportUnconfirmed" xml:space="preserve"><value>No pudimos confirmar el guardado. Reintenta con conexión; si el evento ya se guardó, no se duplicará.</value></data>
+  <data name="PlaceAddFavorite" xml:space="preserve"><value>Guardar favorito</value></data>
+  <data name="PlaceRemoveFavorite" xml:space="preserve"><value>Quitar de favoritos</value></data>
+  <data name="PlaceUnavailable" xml:space="preserve"><value>Este lugar ya no está disponible con tu acceso actual.</value></data>
+  <data name="PlaceOffline" xml:space="preserve"><value>No pudimos actualizar la ficha. Estás viendo la última información guardada.</value></data>
 </root>

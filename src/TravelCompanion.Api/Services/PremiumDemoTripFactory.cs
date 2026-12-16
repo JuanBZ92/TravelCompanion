@@ -191,6 +191,8 @@ internal static class PremiumDemoTripFactory
         TripDayBlockId = block.Id,
         TripDayBlock = block,
         RecommendationId = recommendation.Id,
+        CuratedNotes = recommendation.Description,
+        CuratedNotesEn = recommendation.DescriptionEn,
         Type = ReservationType.Event,
         PlanningKind = ScheduleItemKind.Recommendation,
         Owner = ItineraryItemOwner.Yuku,

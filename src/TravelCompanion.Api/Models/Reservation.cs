@@ -13,6 +13,18 @@ public sealed class Reservation
     public TripDayBlock? TripDayBlock { get; set; }
     public Guid? RecommendationId { get; set; }
     public Recommendation? Recommendation { get; set; }
+    public string? CuratedNotes { get; set; }
+    public string? CuratedNotesEn { get; set; }
+
+    public void CapturePlace(Recommendation? place)
+    {
+        RecommendationId = place?.Id;
+        ProviderPlaceId = place?.ProviderPlaceId;
+        Latitude = place?.Latitude;
+        Longitude = place?.Longitude;
+        CuratedNotes = place?.Description;
+        CuratedNotesEn = place?.DescriptionEn;
+    }
     public ReservationType Type { get; set; } = ReservationType.Event;
     public ScheduleItemKind PlanningKind { get; set; } = ScheduleItemKind.ManualEvent;
     public ItineraryItemOwner Owner { get; set; } = ItineraryItemOwner.Yuku;

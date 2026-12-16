@@ -100,6 +100,31 @@ public sealed class BuilderSetupViewModelTests
     }
 
     [Fact]
+    public void Catalog_outage_keeps_cached_places_but_applies_expiry_and_trip_updates()
+    {
+        var state = new MobileSyncStateDto(new(true, true, true, true, false),
+            DateTimeOffset.UtcNow.AddDays(1), Guid.NewGuid(), Guid.NewGuid(), "japon", 12, 3, 5, 6, 8);
+        var cached = MobileSyncCacheEntry.Observe(null, state, "first");
+        var outage = state with
+        {
+            CatalogAvailable = false, CatalogVersion = 1, FreeCatalogVersion = 1, ItineraryVersion = 4,
+            Capabilities = new(false, false, false, false, false), AccessExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(-1)
+        };
+        var unavailable = MobileSyncCacheEntry.Observe(cached, outage, "offline");
+        var comparison = unavailable.Compare(state);
+        Assert.True(comparison.ItineraryChanged);
+        Assert.False(comparison.CatalogChanged);
+        Assert.False(comparison.FreeCatalogChanged);
+        Assert.False(unavailable.State.Capabilities.CanViewFullMap);
+        Assert.Equal(outage.AccessExpiresAtUtc, unavailable.State.AccessExpiresAtUtc);
+        Assert.Equal(12, unavailable.State.CatalogVersion);
+        Assert.Equal(8, unavailable.State.FreeCatalogVersion);
+        var recovery = MobileSyncCacheEntry.Observe(unavailable, state with { CatalogVersion = 3, FreeCatalogVersion = 2 }, "recovered");
+        Assert.True(recovery.Compare(unavailable.State).CatalogChanged);
+        Assert.True(recovery.Compare(unavailable.State).FreeCatalogChanged);
+    }
+
+    [Fact]
     public async Task Yuku_hotel_search_uses_downloaded_places_and_tracks_refresh_by_id()
     {
         using var fixture = await Fixture.CreateAsync(EmptySetup());

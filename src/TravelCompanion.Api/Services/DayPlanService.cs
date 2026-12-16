@@ -272,9 +272,6 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
         {
             ct.ThrowIfCancellationRequested();
             var recommendation = catalog[stop.RecommendationId];
-            // Reuse tracked references; attaching a second catalog instance can collide with existing plans.
-            recommendation = db.Recommendations.Local.FirstOrDefault(item => item.Id == recommendation.Id) ?? recommendation;
-            db.Entry(recommendation).State = EntityState.Unchanged;
             var existing = trip.Reservations.FirstOrDefault(item => item.ClientMutationId == stop.Id
                 || item.RecommendationId == recommendation.Id
                 || string.Equals(item.Title, recommendation.Title, StringComparison.OrdinalIgnoreCase));
@@ -298,7 +295,6 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
             var item = new Reservation
             {
                 Id = Guid.NewGuid(), ClientMutationId = stop.Id, TripId = trip.Id, Trip = trip,
-                RecommendationId = recommendation.Id, Recommendation = recommendation,
                 TripDayBlockId = block.Id, TripDayBlock = block, Type = ReservationType.Event,
                 PlanningKind = ScheduleItemKind.Recommendation, Owner = ItineraryItemOwner.Traveler,
                 ItemSource = ItineraryItemSource.YukuRecommendation, TimePrecision = ItineraryTimePrecision.PeriodOnly,
@@ -307,10 +303,10 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
                 City = cities.FirstOrDefault(city => recommendation.Neighborhood.Contains(city, StringComparison.OrdinalIgnoreCase)
                     || recommendation.Description.Contains(city, StringComparison.OrdinalIgnoreCase)) ?? day.City,
                 LocationName = recommendation.Title, Address = recommendation.Neighborhood,
-                ConfirmationCode = "AI-PLAN", Notes = string.Empty, ProviderPlaceId = recommendation.ProviderPlaceId,
-                Latitude = recommendation.Latitude, Longitude = recommendation.Longitude, SourceName = "Yuku",
+                ConfirmationCode = "AI-PLAN", Notes = string.Empty, SourceName = "Yuku",
                 TimeZoneId = trip.TimeZoneId, SortOrder = block.Reservations.Count
             };
+            item.CapturePlace(recommendation);
             trip.Reservations.Add(item);
             db.Reservations.Add(item);
             db.RecommendationInteractionSignals.Add(new RecommendationInteractionSignal
@@ -348,7 +344,7 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
     private async Task<Trip> LoadTripCoreAsync(Guid userId, Guid tripId, CancellationToken ct, bool readOnly = false)
     {
         var query = db.Trips.AsSplitQuery().Include(item => item.Destination)
-            .Include(item => item.Reservations).ThenInclude(item => item.Recommendation)
+            .Include(item => item.Reservations)
             .Include(item => item.Reservations).ThenInclude(item => item.TripDayBlock)
             .Include(item => item.DayPlans).ThenInclude(item => item.Blocks).AsQueryable();
         if (readOnly) query = query.AsNoTracking();

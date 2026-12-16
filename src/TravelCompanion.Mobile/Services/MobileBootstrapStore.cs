@@ -20,6 +20,8 @@ public sealed class MobileBootstrapStore(
     private Guid? _currentUserId;
     private Guid? _currentTripId;
     private string? _currentLocale;
+    private string? _catalogScope;
+    private bool MatchesAccess => sessionService.HasKnownValidAccess && _catalogScope == sessionService.CatalogCachePrefix;
     private static string Locale => System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
     private readonly InFlightRefresh<ApiCallResult<MobileBootstrapDto>> _refresh = new();
 
@@ -30,12 +32,13 @@ public sealed class MobileBootstrapStore(
         CancellationToken cancellationToken = default)
     {
         if (!sessionService.HasKnownValidAccess) return null;
+        var context = CaptureContext(destinationSlug);
         var stopwatch = Stopwatch.StartNew();
         var currentUserId = sessionService.CurrentUserId;
         var currentTripId = sessionService.CurrentTripId;
         var cacheScope = NormalizeCacheScope(destinationSlug);
         if (_current is not null
-            && _currentLocale == Locale
+            && MatchesAccess && _currentLocale == Locale
             && _currentUserId == currentUserId
             && _currentTripId == currentTripId
             && _currentSavedAt.HasValue
@@ -61,6 +64,7 @@ public sealed class MobileBootstrapStore(
             stopwatch.Elapsed.TotalMilliseconds,
             cacheScope);
 
+        if (!IsCurrent(context)) return null;
         if (cached is not null)
         {
             var normalized = MobilePayloadNormalizer.Normalize(cached.Value);
@@ -70,6 +74,7 @@ public sealed class MobileBootstrapStore(
                 return null;
             }
 
+            _catalogScope = sessionService.CatalogCachePrefix;
             _current = normalized;
             _currentLocale = Locale;
             _currentSavedAt = cached.SavedAt;
@@ -136,6 +141,16 @@ public sealed class MobileBootstrapStore(
         var requestedCacheKey = GetCacheKey(currentUserId, context.TripId, requestedCacheScope);
         var destinationCacheKey = GetCacheKey(currentUserId, context.TripId, destinationCacheScope);
 
+        if (!bootstrap.CatalogAvailable)
+        {
+            // Recover only places from the same signed-in scope, never an old itinerary or permissions.
+            var cached = await GetCachedAsync(destinationSlug, cancellationToken).ConfigureAwait(false);
+            if (!IsCurrent(context) || !sessionService.HasKnownValidAccess)
+                return ApiCallResult<MobileBootstrapDto>.TransientFailure();
+            if (cached?.Value.Destination.Id == bootstrap.Destination.Id)
+                bootstrap = bootstrap with { Recommendations = cached.Value.Recommendations };
+        }
+        _catalogScope = sessionService.CatalogCachePrefix;
         _current = bootstrap;
         _invalidated = false;
         _currentLocale = context.Locale;
@@ -169,7 +184,7 @@ public sealed class MobileBootstrapStore(
             bootstrap.Packages.Count,
             bootstrap.Schedule is not null);
 
-        return result;
+        return ApiCallResult<MobileBootstrapDto>.Success(bootstrap);
     }
 
     public bool HasFreshSnapshot(string? destinationSlug = null, TimeSpan? maxAge = null)
@@ -178,11 +193,11 @@ public sealed class MobileBootstrapStore(
         var currentTripId = sessionService.CurrentTripId;
         var cacheScope = NormalizeCacheScope(destinationSlug);
         return _current is not null
-            && _currentLocale == Locale
+            && MatchesAccess && _currentLocale == Locale
             && _currentUserId == currentUserId
             && _currentTripId == currentTripId
             && CacheFreshness.IsFresh(_currentSavedAt, maxAge ?? FreshSnapshotLifetime)
-            && !_invalidated
+            && _current.CatalogAvailable && !_invalidated
             && IsScopeMatch(cacheScope, _current.Destination.Slug);
     }
 
@@ -197,12 +212,13 @@ public sealed class MobileBootstrapStore(
     {
         if (_current is null || _current.Destination.Id != discover.Destination.Id
             || _currentUserId != sessionService.CurrentUserId || _currentTripId != sessionService.CurrentTripId
-            || _currentLocale != Locale || !sessionService.HasKnownValidAccess) return false;
+            || _currentLocale != Locale || !MatchesAccess) return false;
         CancelActiveRefresh();
         Interlocked.Increment(ref _generation);
         await SaveCurrentAsync(_current with
         {
             Destination = discover.Destination,
+            CatalogAvailable = true,
             Recommendations = discover.Recommendations
         }, cancellationToken).ConfigureAwait(false);
         return true;
@@ -213,12 +229,14 @@ public sealed class MobileBootstrapStore(
         IReadOnlyList<TravelPackageDto> packages,
         CancellationToken cancellationToken = default)
     {
-        if (_current is null || _current.Destination.Id != discover.Destination.Id) return false;
+        if (_current is null || _current.Destination.Id != discover.Destination.Id || !MatchesAccess
+            || _currentUserId != sessionService.CurrentUserId || _currentTripId != sessionService.CurrentTripId) return false;
         CancelActiveRefresh();
         Interlocked.Increment(ref _generation);
         await SaveCurrentAsync(_current with
         {
             Destination = discover.Destination,
+            CatalogAvailable = true,
             Recommendations = discover.Recommendations,
             Packages = packages
         }, cancellationToken).ConfigureAwait(false);
@@ -227,7 +245,8 @@ public sealed class MobileBootstrapStore(
 
     public async Task<bool> ReplaceScheduleAsync(TripScheduleDto schedule, CancellationToken cancellationToken = default)
     {
-        if (_current is null || _current.Schedule?.TripId != schedule.TripId) return false;
+        if (_current is null || _current.Schedule?.TripId != schedule.TripId || !MatchesAccess
+            || _currentUserId != sessionService.CurrentUserId || _currentTripId != sessionService.CurrentTripId) return false;
         CancelActiveRefresh();
         Interlocked.Increment(ref _generation);
         var updated = _current with { Schedule = schedule };
@@ -241,7 +260,7 @@ public sealed class MobileBootstrapStore(
     {
         var currentUserId = sessionService.CurrentUserId;
         var currentTripId = sessionService.CurrentTripId;
-        if (_current is null || _currentUserId != currentUserId || currentTripId != schedule.TripId) return false;
+        if (_current is null || !MatchesAccess || _currentUserId != currentUserId || currentTripId != schedule.TripId) return false;
 
         CancelActiveRefresh();
         Interlocked.Increment(ref _generation);
@@ -408,7 +427,7 @@ public sealed class MobileBootstrapStore(
     }
 
     private bool IsCurrent(CacheContext context) =>
-        context.UserId == sessionService.CurrentUserId
+        sessionService.HasKnownValidAccess && context.UserId == sessionService.CurrentUserId
         && context.TripId == sessionService.CurrentTripId
         && context.ContextVersion == sessionService.ContextVersion
         && context.Generation == Interlocked.Read(ref _generation)

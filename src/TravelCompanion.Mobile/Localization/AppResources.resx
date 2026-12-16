@@ -1087,4 +1087,8 @@ Your way.</value></data>
   <data name="RoutePlannerUnconfirmed" xml:space="preserve"><value>We couldn't confirm the origin and buffer for this estimate. Continue in Maps or try again later.</value></data>
   <data name="CalendarImportPaused" xml:space="preserve"><value>{0} saved · {1} pending confirmation. Import stopped. The remaining events are still selected; retry with a connection and editing access. Saved events will not be duplicated.</value></data>
   <data name="CalendarImportUnconfirmed" xml:space="preserve"><value>Saving could not be confirmed. Retry with a connection; an event already saved will not be duplicated.</value></data>
+  <data name="PlaceAddFavorite" xml:space="preserve"><value>Save favorite</value></data>
+  <data name="PlaceRemoveFavorite" xml:space="preserve"><value>Remove favorite</value></data>
+  <data name="PlaceUnavailable" xml:space="preserve"><value>This place is no longer available with your current access.</value></data>
+  <data name="PlaceOffline" xml:space="preserve"><value>We couldn't refresh this place. You're viewing the last saved details.</value></data>
 </root>

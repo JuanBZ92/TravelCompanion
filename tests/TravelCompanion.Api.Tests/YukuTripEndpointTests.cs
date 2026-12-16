@@ -31,7 +31,7 @@ public sealed partial class YukuTripEndpointTests
         Converters = { new JsonStringEnumConverter() }
     };
 
-    private sealed class Factory(string? signingKey = null, string? postgres = null, string? catalogKey = null) : WebApplicationFactory<Program>
+    private sealed class Factory(string? signingKey = null, string? postgres = null) : WebApplicationFactory<Program>
     {
         public readonly Listener Listener = new();
         private readonly string database = $"yuku-{Guid.NewGuid():N}";
@@ -50,7 +50,6 @@ public sealed partial class YukuTripEndpointTests
                     else o.UseNpgsql(postgres, p => p.EnableRetryOnFailure());
                 });
                 services.PostConfigure<YukuPublishingOptions>(o => o.SigningKey = signingKey ?? "");
-                services.PostConfigure<YukuPublishingOptions>(o => o.CatalogSigningKey = catalogKey ?? "");
                 services.PostConfigure<TelemetryConfiguration>(o => o.DisableTelemetry = true);
                 services.PostConfigure<AdminAuthOptions>(o => { o.Username = "test"; o.Password = "test-only"; });
                 services.RemoveAll<IHostedService>();

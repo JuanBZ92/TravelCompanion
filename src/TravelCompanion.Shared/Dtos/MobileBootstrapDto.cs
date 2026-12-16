@@ -6,4 +6,5 @@ public sealed record MobileBootstrapDto(
     UserEntitlementsDto Entitlements,
     IReadOnlyList<RecommendationDto> Recommendations,
     IReadOnlyList<TravelPackageDto> Packages,
-    TripScheduleDto? Schedule);
+    TripScheduleDto? Schedule,
+    bool CatalogAvailable = true);

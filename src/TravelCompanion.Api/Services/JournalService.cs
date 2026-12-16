@@ -83,16 +83,14 @@ public sealed partial class JournalService(TravelCompanionDbContext db, UserSess
     {
         if (trip.AppUserId is null || activity.Owner != ItineraryItemOwner.Traveler) return;
         var recommendation = activity.Recommendation;
-        if (recommendation is null && activity.RecommendationId.HasValue)
-            recommendation = await db.Recommendations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == activity.RecommendationId, ct);
         var text = activity.Notes.Trim();
         var note = await db.JournalNotes.SingleOrDefaultAsync(x => x.UserId == trip.AppUserId
             && x.TripId == trip.Id && x.ActivityId == activity.Id, ct);
         // Only classify unimported legacy text. A Journal note is explicitly personal,
         // even if the traveler chose words also present in the catalog description.
         if (note is null && (text.Equals("Guardado desde Travel Assistant.", StringComparison.OrdinalIgnoreCase)
-            || text == recommendation?.Description?.Trim()
-            || text == recommendation?.DescriptionEn?.Trim())) text = "";
+            || text == (recommendation?.Description ?? activity.CuratedNotes)?.Trim()
+            || text == (recommendation?.DescriptionEn ?? activity.CuratedNotesEn)?.Trim())) text = "";
         if (note is null && text.Length == 0) return;
         if (note is null) { note = Snapshot(trip, activity); db.JournalNotes.Add(note); }
         if (note.Notes != text || note.Revision == 0)

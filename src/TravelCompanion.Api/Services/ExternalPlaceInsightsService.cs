@@ -4,7 +4,8 @@ using TravelCompanion.Shared;
 
 namespace TravelCompanion.Api.Services;
 
-public sealed class ExternalPlaceInsightsService(TravelCompanionDbContext dbContext)
+public sealed class ExternalPlaceInsightsService(TravelCompanionDbContext dbContext,
+    IPlaceSource? placeSource = null)
 {
     public async Task<ExternalPlaceInsightsReport> GetReportAsync(CancellationToken cancellationToken = default)
     {
@@ -26,11 +27,10 @@ public sealed class ExternalPlaceInsightsService(TravelCompanionDbContext dbCont
                 item.Trip.AppUserId))
             .ToListAsync(cancellationToken);
 
-        var catalogPlaces = await dbContext.Recommendations
-            .AsNoTracking()
+        var catalogPlaces = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places
             .Where(item => item.ProviderPlaceId != null && item.ProviderPlaceId != string.Empty)
             .Select(item => new { item.Id, item.DestinationId, item.ProviderPlaceId })
-            .ToListAsync(cancellationToken);
+            .ToList();
 
         var catalogByPlace = catalogPlaces
             .GroupBy(item => (item.DestinationId, PlaceId: NormalizePlaceId(item.ProviderPlaceId!)))

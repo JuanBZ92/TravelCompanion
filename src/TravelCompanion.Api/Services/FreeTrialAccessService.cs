@@ -12,7 +12,8 @@ public sealed class FreeTrialAccessService(
     TravelCompanionDbContext dbContext,
     IOptions<FreePreviewOptions> options,
     ILogger<FreeTrialAccessService> logger,
-    ProductAnalyticsService? analytics = null)
+    ProductAnalyticsService? analytics = null,
+    IPlaceSource? placeSource = null)
 {
     public async Task RequirePlanningDateAsync(Guid userId, Guid? tripId, DateOnly date, CancellationToken ct)
     {
@@ -105,12 +106,11 @@ public sealed class FreeTrialAccessService(
         return status;
     }
 
-    public Task<bool> IsFreeRecommendationAsync(
+    public async Task<bool> IsFreeRecommendationAsync(
         Recommendation recommendation,
         CancellationToken cancellationToken = default) =>
-        dbContext.Recommendations.AsNoTracking().ForFreePreview()
-            .AnyAsync(item => item.Id == recommendation.Id && item.DestinationId == recommendation.DestinationId,
-                cancellationToken);
+        (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places.AsQueryable()
+            .ForFreePreview().Any(item => item.Id == recommendation.Id && item.DestinationId == recommendation.DestinationId);
 }
 
 public sealed class TrialUpgradeRequiredException(TrialAccessStatusDto status)
