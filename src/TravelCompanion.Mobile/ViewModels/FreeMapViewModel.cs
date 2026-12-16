@@ -46,6 +46,7 @@ public sealed partial class FreeMapViewModel(
                 OnPropertyChanged(nameof(HasPreview));
                 OnPropertyChanged(nameof(ShowMapSummary));
                 OnPropertyChanged(nameof(MapSummary));
+                OnPropertyChanged(nameof(HasMarkers));
                 OnPropertyChanged(nameof(HasContactUrl));
                 OnPropertyChanged(nameof(ShowPinOnlyAction));
                 SelectedMarker = value?.Markers.FirstOrDefault(marker => marker.MarkerKey == selectedKey);
@@ -97,8 +98,10 @@ public sealed partial class FreeMapViewModel(
     public string SelectedMetadataText => SelectedRecommendation is null
         ? string.Empty
         : $"{FormatPrice(SelectedRecommendation.PriceLevel)} · {SelectedRecommendation.SuggestedDurationMinutes} min · {string.Format(Text("MapDistanceFromCenter"), SelectedRecommendation.DistanceKm)}";
+    public bool HasMarkers => Preview?.Markers.Count > 0;
     public string MapSummary => Preview is null
         ? string.Empty
+        : !HasMarkers ? Text("MapNoPlaces")
         : string.Format(Text("MapSummaryCounts"), Preview.UnlockedCount, Preview.LockedCount);
     public string SelectedMarkerPosition
     {

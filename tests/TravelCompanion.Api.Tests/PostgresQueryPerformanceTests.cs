@@ -85,7 +85,7 @@ public sealed class PostgresQueryPerformanceTests
         db.AddRange(destination, user, package);
         foreach (var level in Enum.GetValues<ContentAccessLevel>())
         foreach (var packaged in new[] { false, true })
-            db.Recommendations.Add(new() { Id = Guid.NewGuid(), DestinationId = destination.Id, Title = "Tie", Category = "culture", Neighborhood = "Tokyo", Description = packaged ? "KYOTO" : "Osaka", AccessLevel = level, Packages = packaged ? [package] : [] });
+            db.Recommendations.Add(new() { Id = Guid.NewGuid(), DestinationId = destination.Id, Title = "Tie", Category = "culture", Neighborhood = "Tokyo", Description = packaged ? "KYOTO" : "Osaka", AccessLevel = level, IsFreePreview = true, Packages = packaged ? [package] : [] });
         await db.SaveChangesAsync();
         foreach (var subscription in new[] { false, true })
         foreach (var purchased in new[] { false, true })

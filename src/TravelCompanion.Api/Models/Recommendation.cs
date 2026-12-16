@@ -4,6 +4,9 @@ namespace TravelCompanion.Api.Models;
 
 public sealed class Recommendation
 {
+    public bool ManagedByYukuCatalog { get; set; }
+    public bool IsCatalogArchived { get; set; }
+    public bool IsFreePreview { get; set; }
     public DateOnly? EditorialReviewedOn { get; set; }
     public Guid Id { get; set; }
     public string? ExternalId { get; set; }

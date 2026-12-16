@@ -32,7 +32,10 @@ public sealed class PlacesController(
         if (access?.Capabilities.CanSearchGooglePlaces != true) return Forbid();
         if (string.IsNullOrWhiteSpace(request.Query) || request.Query.Trim().Length < 3) return Ok(Array.Empty<PlaceSuggestionDto>());
         if (request.Query.Length > 200 || request.City?.Length > 120 || !Guid.TryParse(request.SessionToken, out _)) return BadRequest();
-        return Ok(await googlePlacesService.AutocompleteAsync(request, cancellationToken));
+        var suggestions = await googlePlacesService.AutocompleteAsync(request, cancellationToken);
+        var hidden = await HiddenPlaceIdsAsync(suggestions.Select(item => item.PlaceId),
+            !access.Capabilities.CanViewFullMap, cancellationToken);
+        return Ok(suggestions.Where(item => !hidden.Contains(item.PlaceId)).ToList());
     }
 
     [HttpPost("details")]
@@ -41,6 +44,8 @@ public sealed class PlacesController(
         var access = await accessService.GetAsync(HttpContext, cancellationToken);
         if (access?.Capabilities.CanSearchGooglePlaces != true) return Forbid();
         if (string.IsNullOrWhiteSpace(request.PlaceId) || request.PlaceId.Length > 256 || !Guid.TryParse(request.SessionToken, out _)) return BadRequest();
+        if ((await HiddenPlaceIdsAsync([request.PlaceId], !access.Capabilities.CanViewFullMap, cancellationToken)).Count > 0)
+            return NotFound();
         var now = DateTimeOffset.UtcNow;
         var destinationId = access.TripId.HasValue
             ? await dbContext.Trips
@@ -102,9 +107,11 @@ public sealed class PlacesController(
                 entitlement.GrantedAt,
                 entitlement.ExpiresAt,
                 entitlement.Source)).ToList());
-        var catalogCandidates = await dbContext.Recommendations
-            .AsNoTracking()
-            .UnlockedFor(destinationId, entitlements)
+        var catalog = dbContext.Recommendations.AsNoTracking().UnlockedFor(destinationId, entitlements);
+        if (access.Session.AccessMode is TravelCompanion.Shared.SessionAccessMode.FreeMapPreview
+            or TravelCompanion.Shared.SessionAccessMode.BuilderReadOnly)
+            catalog = catalog.ForFreePreview();
+        var catalogCandidates = await catalog
             .Select(item => new CatalogSearchCandidate(
                 item.Id,
                 item.ProviderPlaceId,
@@ -121,21 +128,6 @@ public sealed class PlacesController(
                 item.Latitude,
                 item.Longitude))
             .ToListAsync(cancellationToken);
-        if (access.Session.AccessMode is TravelCompanion.Shared.SessionAccessMode.FreeMapPreview
-            or TravelCompanion.Shared.SessionAccessMode.BuilderReadOnly)
-        {
-            var freeCities = await dbContext.FreeMapCities.AsNoTracking()
-                .Where(city => city.IsEnabled && city.DestinationId == destinationId)
-                .ToListAsync(cancellationToken);
-            catalogCandidates = catalogCandidates
-                .Where(candidate => freeCities.Any(city =>
-                    FreeMapPreviewService.CalculateDistanceKm(
-                        city.CenterLatitude,
-                        city.CenterLongitude,
-                        candidate.Latitude,
-                        candidate.Longitude) <= city.FreeRadiusKm))
-                .ToList();
-        }
         var score = CatalogSearch.CreateFieldScorer(request.Query);
         var rankedCatalog = catalogCandidates.Select(item => new
             {
@@ -156,6 +148,12 @@ public sealed class PlacesController(
             && access.Capabilities.CanSearchGooglePlaces
             ? await googlePlacesService.SearchAsync(destinationId, request, cancellationToken)
             : [];
+        if (google.Count > 0)
+        {
+            var hidden = await HiddenPlaceIdsAsync(google.Select(item => item.ProviderPlaceId),
+                !access.Capabilities.CanViewFullMap, cancellationToken);
+            google = google.Where(item => item.ProviderPlaceId is null || !hidden.Contains(item.ProviderPlaceId)).ToList();
+        }
         var googlePlaceIds = google
             .Where(item => !string.IsNullOrWhiteSpace(item.ProviderPlaceId))
             .Select(item => item.ProviderPlaceId!)
@@ -166,8 +164,7 @@ public sealed class PlacesController(
                 .Select(item => item.Id))
             .Distinct()
             .ToList();
-        var catalogDetails = await dbContext.Recommendations
-            .AsNoTracking()
+        var catalogDetails = await catalog
             .Include(item => item.Packages)
             .Where(item => catalogIds.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, cancellationToken);
@@ -182,6 +179,23 @@ public sealed class PlacesController(
         var results = yuku.Concat(google.Select(item => item.ProviderPlaceId is not null && catalogByPlaceId.TryGetValue(item.ProviderPlaceId, out var curated)
             ? RecommendationPresentation.ToDto(curated) : item));
         return Ok(results.DistinctBy(item => item.SelectionKey).ToList());
+    }
+
+    // Google may return a withdrawn place even when it never had a local recommendation.
+    private async Task<HashSet<string>> HiddenPlaceIdsAsync(IEnumerable<string?> placeIds, bool freeOnly,
+        CancellationToken cancellationToken)
+    {
+        var ids = placeIds.OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+        if (ids.Length == 0) return [];
+        var withdrawals = dbContext.YukuCatalogPlaceVersions
+            .Where(item => item.IsRemoved && ids.Contains(item.PlaceId))
+            .Select(item => item.PlaceId);
+        var restricted = dbContext.Recommendations.IgnoreQueryFilters()
+            .Where(item => item.ProviderPlaceId != null && ids.Contains(item.ProviderPlaceId)
+                && (item.IsCatalogArchived || (freeOnly && (!item.IsFreePreview
+                    || item.AccessLevel != TravelCompanion.Shared.ContentAccessLevel.Free || item.Packages.Any()))))
+            .Select(item => item.ProviderPlaceId!);
+        return (await withdrawals.Union(restricted).ToListAsync(cancellationToken)).ToHashSet(StringComparer.Ordinal);
     }
 
     private sealed record CatalogSearchCandidate(

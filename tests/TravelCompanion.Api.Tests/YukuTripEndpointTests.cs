@@ -23,7 +23,7 @@ using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Api.Tests;
 
-public sealed class YukuTripEndpointTests
+public sealed partial class YukuTripEndpointTests
 {
     private const string Path = "/admin/import/yuku-trip";
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
@@ -31,7 +31,7 @@ public sealed class YukuTripEndpointTests
         Converters = { new JsonStringEnumConverter() }
     };
 
-    private sealed class Factory : WebApplicationFactory<Program>
+    private sealed class Factory(string? signingKey = null, string? postgres = null, string? catalogKey = null) : WebApplicationFactory<Program>
     {
         public readonly Listener Listener = new();
         private readonly string database = $"yuku-{Guid.NewGuid():N}";
@@ -44,7 +44,13 @@ public sealed class YukuTripEndpointTests
             {
                 services.RemoveAll<DbContextOptions<TravelCompanionDbContext>>();
                 services.RemoveAll<IDbContextOptionsConfiguration<TravelCompanionDbContext>>();
-                services.AddDbContext<TravelCompanionDbContext>(o => o.UseInMemoryDatabase(database));
+                services.AddDbContext<TravelCompanionDbContext>(o =>
+                {
+                    if (postgres is null) o.UseInMemoryDatabase(database);
+                    else o.UseNpgsql(postgres, p => p.EnableRetryOnFailure());
+                });
+                services.PostConfigure<YukuPublishingOptions>(o => o.SigningKey = signingKey ?? "");
+                services.PostConfigure<YukuPublishingOptions>(o => o.CatalogSigningKey = catalogKey ?? "");
                 services.PostConfigure<TelemetryConfiguration>(o => o.DisableTelemetry = true);
                 services.PostConfigure<AdminAuthOptions>(o => { o.Username = "test"; o.Password = "test-only"; });
                 services.RemoveAll<IHostedService>();
@@ -69,7 +75,7 @@ public sealed class YukuTripEndpointTests
     [Fact]
     public async Task Admin_requires_authentication_antiforgery_and_a_single_use_preview()
     {
-        await using var factory = new Factory();
+        await using var factory = new Factory(SigningKey);
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TravelCompanionDbContext>();
@@ -83,6 +89,8 @@ public sealed class YukuTripEndpointTests
         }));
         Assert.Equal(HttpStatusCode.Redirect, auth.StatusCode);
         var page = await client.GetStringAsync(Path);
+        var noSignature = await client.PostAsJsonAsync(PublishPath, new { });
+        Assert.Equal(HttpStatusCode.Unauthorized, noSignature.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync(Path + "?handler=Preview", null)).StatusCode);
         var form = new MultipartFormDataContent
         {
@@ -111,6 +119,14 @@ public sealed class YukuTripEndpointTests
         Assert.Equal(HttpStatusCode.OK, (await Confirm(ticket)).StatusCode);
         Assert.Single(db.Trips);
         Assert.Single(db.YukuTripPublications);
+        var repeat = new MultipartFormDataContent
+        {
+            { new StringContent(Token(page)), "__RequestVerificationToken" },
+            { new ByteArrayContent(YukuTripSyncTests.Sample()), "file", "plan.json" }
+        };
+        var link = await client.PostAsync(Path + "?handler=Preview", repeat);
+        link.EnsureSuccessStatusCode();
+        Assert.Contains((await db.Trips.SingleAsync()).Id.ToString(), await link.Content.ReadAsStringAsync());
         Assert.Empty(factory.Listener.Events);
         var worker = new TripSynchronizationWorker(factory.Services.GetRequiredService<IServiceScopeFactory>(),
             NullLogger<TripSynchronizationWorker>.Instance);
@@ -139,12 +155,14 @@ public sealed class YukuTripEndpointTests
     public async Task Local_November_export_preserves_all_visits_and_updates_one_dinner_in_memory()
     {
         var file = Environment.GetEnvironmentVariable("YUKU_NOVEMBER_JSON")!;
-        await VerifyScheduleAsync(await File.ReadAllBytesAsync(file), 10, 89, 17, 3, 4);
+        await VerifyScheduleAsync(await File.ReadAllBytesAsync(file), 10, 89, 17, 3, 4, signed: true);
     }
 
-    private static async Task VerifyScheduleAsync(byte[] json, int days, int visits, int bookings, int stays, int multiple)
+    private static async Task VerifyScheduleAsync(byte[] json, int days, int visits, int bookings, int stays, int multiple,
+        bool signed = false)
     {
-        await using var factory = new Factory();
+        await using var factory = new Factory(SigningKey);
+        using var server = factory.CreateClient();
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TravelCompanionDbContext>();
         await YukuTripSyncTests.SeedAsync(db);
@@ -152,7 +170,9 @@ public sealed class YukuTripEndpointTests
         var preview = await service.PreviewAsync(json, false, default);
         Assert.Equal(days, preview.Export.Plan.Days.Length);
         Assert.Equal(visits, preview.Export.Plan.Days.Sum(d => d.Visits.Length));
-        var created = await service.PublishAsync(preview, "195672", default);
+        var created = signed
+            ? await SendPublicationAsync(server, Envelope(json), HttpStatusCode.Created)
+            : await service.PublishAsync(preview, "195672", default);
         Assert.Equal(days * 4, await db.TripDayBlocks.CountAsync());
         var other = await service.PreviewAsync(YukuTripSyncTests.Sample(slug: "other-trip"), false, default);
         await service.PublishAsync(other, "245691", default);
@@ -187,8 +207,17 @@ public sealed class YukuTripEndpointTests
         var changed = await service.PreviewAsync(modified, false, default);
         Assert.Equal((0, 0), (changed.Added, changed.Removed));
         Assert.True(changed.Changes.Count == 1 && changed.Changes[0].Contains("20:00") && changed.Changes[0].Contains("21:00"));
-        await service.PublishAsync(changed, null, default);
-        Assert.False((await service.PublishAsync(changed, null, default)).Changed);
+        if (signed)
+        {
+            var body = Envelope(modified, created.TripId, created.Revision);
+            Assert.True((await SendPublicationAsync(server, body)).Changed);
+            Assert.False((await SendPublicationAsync(server, body)).Changed);
+        }
+        else
+        {
+            await service.PublishAsync(changed, null, default);
+            Assert.False((await service.PublishAsync(changed, null, default)).Changed);
+        }
         var updated = await client.GetFromJsonAsync<TripScheduleDto>("/api/me/schedule", Options);
         Assert.NotNull(updated);
         var before = schedule.Items.ToDictionary(i => i.Id);

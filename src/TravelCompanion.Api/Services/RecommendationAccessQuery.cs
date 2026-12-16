@@ -7,6 +7,10 @@ namespace TravelCompanion.Api.Services;
 
 internal static class RecommendationAccessQuery
 {
+    public static IQueryable<Recommendation> ForFreePreview(this IQueryable<Recommendation> query) =>
+        query.Where(r => !r.IsCatalogArchived && r.IsFreePreview
+            && r.AccessLevel == ContentAccessLevel.Free && !r.Packages.Any());
+
     public static IQueryable<Recommendation> UnlockedFor(
         this IQueryable<Recommendation> query,
         Guid destinationId,

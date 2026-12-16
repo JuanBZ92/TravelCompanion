@@ -24,6 +24,21 @@ public sealed class FreeMapStoreTests
     }
 
     [Fact]
+    public async Task Legacy_map_with_displaced_markers_is_never_reused()
+    {
+        var (store, api, disk, session) = await Setup();
+        await store.RefreshCityAsync("token", "tokyo");
+        var entry = Assert.Single(disk.Entries);
+        Assert.StartsWith("free-map-v3-", entry.Key);
+        disk.Entries.Clear();
+        disk.Entries[entry.Key.Replace("free-map-v3-", "free-map-v2-")] = entry.Value;
+        store = new FreeMapStore(api, disk, new(), session);
+        Assert.Null(await store.GetCachedCityAsync("tokyo"));
+        await store.ClearAsync();
+        Assert.Empty(disk.Entries);
+    }
+
+    [Fact]
     public async Task Warm_reads_reuse_memory_without_network_or_disk()
     {
         var (store, api, disk, _) = await Setup();

@@ -10,6 +10,24 @@ public sealed class FreeMapViewModelTests
     private static readonly FreeMapCityDto City = new("tokyo", "Tokyo", 35, 139, 3, 0);
     private static readonly FreeMapPreviewDto Preview = new(DateTimeOffset.UtcNow, City, null, 0, 0, []);
 
+    [Fact]
+    public async Task Locked_marker_keeps_catalog_coordinates_and_clears_on_withdrawal()
+    {
+        using var fixture = await Fixture.CreateAsync(warm: false);
+        var pin = new FreeMapMarkerDto("opaque", 35.681236m, 139.767125m, FreeMapMarkerAccess.Locked, null);
+        fixture.Api.FetchCity = () => Task.FromResult<FreeMapPreviewDto?>(Preview with { LockedCount = 1, Markers = [pin] });
+        await fixture.ViewModel.LoadCommand.ExecuteAsync(null);
+        fixture.ViewModel.SelectMarker(Assert.Single(fixture.ViewModel.Preview!.Markers));
+        Assert.True(fixture.ViewModel.IsLockedSelection);
+        Assert.Null(fixture.ViewModel.SelectedRecommendation);
+        Assert.Equal(pin, fixture.ViewModel.SelectedMarker);
+        fixture.Api.FetchCity = () => Task.FromResult<FreeMapPreviewDto?>(Preview);
+        await fixture.ViewModel.RefreshCommand.ExecuteAsync(null);
+        Assert.Null(fixture.ViewModel.SelectedMarker);
+        Assert.False(fixture.ViewModel.HasMarkers);
+        Assert.True(fixture.ViewModel.ShowMapSummary);
+    }
+
     [Theory]
     [InlineData("account")]
     [InlineData("trip")]

@@ -1,6 +1,6 @@
 # Yuku · Importación y sincronización Premium
 
-Fase 1. La publicación se confirma en el administrador de TravelCompanion con una exportación de Yuku. La conexión con Vercel y la entrega por SignalR corresponden a la fase 2.
+La publicación manual se confirma en el administrador de TravelCompanion. El [endpoint de publicación](../yuku-publication-api.md) admite la misma exportación desde el servidor de Yuku. La conexión con Vercel y la entrega por SignalR siguen pendientes.
 
 | ID | Flujo de producción | Verificación focalizada | Estado |
 | --- | --- | --- | --- |
@@ -12,6 +12,22 @@ Fase 1. La publicación se confirma en el administrador de TravelCompanion con u
 | YJ-06 | Aislamiento | Viajes ajenos, Builder, archivo, cambio de titular, agenda manual, diario, gastos, favoritos, documentos y notas de operador | Verificado |
 | YJ-07 | PostgreSQL y entrega diferida | Migración, atomicidad, concurrencia, fechas desplazadas, una tarea por revisión efectiva y receptor de prueba | Verificado en PostgreSQL 17 y con el worker en memoria |
 | YJ-08 | Compatibilidad móvil | Compilación Android y cobertura nativa registrada por separado | Compilación correcta. Sin dispositivo conectado para comprobación nativa |
+
+## Publicación desde el servidor de Yuku
+
+| ID | Flujo de producción | Verificación focalizada | Estado |
+| --- | --- | --- | --- |
+| YP-01 | Configuración y autenticación | Sin clave, firma incorrecta, cuerpo alterado, fecha vencida, credenciales móviles y de administrador | Verificado en HTTP |
+| YP-02 | Recepción del JSON | Tamaño con y sin longitud, formato, validación, privacidad y límite de solicitudes | Verificado en HTTP |
+| YP-03 | Creación y vínculo Premium | PIN nuevo, identificador estable, rechazo de viajes ajenos y Builder, convivencia con el administrador | Verificado en HTTP |
+| YP-04 | Actualización y reintentos | Hora, versiones repetidas, obsoletas y en conflicto, identidad, lectura móvil y trabajo único | Verificado en HTTP y PostgreSQL |
+| YP-05 | Integración y entrega | Pruebas con noviembre, PostgreSQL, contrato para Manu y compilación Android | Verificado localmente. Sin conexión al servidor de Manu ni prueba nativa |
+
+### Evidencia del endpoint del 15 de diciembre de 2026
+
+Las 18 pruebas de Yuku pasaron, incluidas las solicitudes firmadas con el JSON de noviembre en memoria y la concurrencia con datos sintéticos en PostgreSQL 17. El conjunto de la API pasó las 607 pruebas sin omisiones. El ejemplo de Node.js 24 se ejecutó contra Kestrel y PostgreSQL locales. Un alta, una actualización y un reintento dejaron dos revisiones y una sola cena a las 21:00. Android compiló sin errores ni avisos. No había dispositivo conectado. Las pruebas nativas, sin conexión y de lector de pantalla quedan sin ejecutar.
+
+Base `236c45f261a9dad63a9d4e53e382c59aac39ff5b`. SHA-256 de las siete rutas de código y pruebas modificadas, ordenadas con sus hashes en mayúsculas y separadas por LF, `55EC97425A2732D057F0A7190FE1FE84CA07338EF162C7C678749723C641E8D5`. API `8AD279DADCE0CEBE9C0D2511C5F91E668B2C2D953C73B592C75DD24F655A5FC8`, pruebas `124550CF68754197836B4723F44B7872056F0328F78E096E3D4750F3FA32F5A1`, APK firmado de depuración `61008F858D5B0C7673AE201FA5DA8B4FBBCFE7E4D3B3C8E4E508EA45A3459771`.
 
 ## Uso en administración
 
@@ -29,7 +45,7 @@ La identidad de visita utiliza `occurrenceId` cuando existe. En su ausencia comb
 
 En fase 1 el cliente obtiene los cambios al sincronizar con conexión. La misma transacción persiste la revisión y el trabajo `YukuPublished`. En fase 2 registrar un `ITripPublicationListener` que verifique el acceso vigente al viaje y avise por SignalR solo a sus sesiones autorizadas. El receptor debe tolerar reintentos y descartar revisiones anteriores. No se instalaron dependencias de SignalR.
 
-## Evidencia local del 15 de diciembre de 2026
+## Evidencia de la primera entrega manual del 15 de diciembre de 2026
 
 Las clases `YukuTripSyncTests` y `YukuTripEndpointTests` cubren el piloto. Para repetir las nueve pruebas, configurar `TRAVELCOMPANION_TEST_POSTGRES` para un PostgreSQL local de pruebas y `YUKU_NOVEMBER_JSON` con la ruta privada a la exportación original. Esta última prueba usa una base en memoria, cambia una cena de 20:00 a 21:00 y comprueba la misma sesión en agenda y Hoy. PostgreSQL usa datos sintéticos en un esquema temporal.
 

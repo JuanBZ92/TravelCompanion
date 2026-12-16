@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using TravelCompanion.Api.Data;
 using TravelCompanion.Api.Models;
 using TravelCompanion.Api.Options;
+using TravelCompanion.Shared;
 using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Api.Services;
@@ -27,7 +28,7 @@ public sealed class FreeMapPreviewService(
                 city.DisplayName,
                 city.CenterLatitude,
                 city.CenterLongitude,
-                city.FreeRadiusKm,
+                0m,
                 city.SortOrder))
             .ToListAsync(cancellationToken);
     }
@@ -49,7 +50,8 @@ public sealed class FreeMapPreviewService(
 
         var recommendations = await dbContext.Recommendations
             .AsNoTracking()
-            .Where(recommendation => recommendation.DestinationId == city.DestinationId)
+            .Where(recommendation => recommendation.DestinationId == city.DestinationId
+                && recommendation.AccessLevel == ContentAccessLevel.Free && !recommendation.Packages.Any())
             .OrderBy(recommendation => recommendation.Title)
             .ToListAsync(cancellationToken);
 
@@ -67,7 +69,7 @@ public sealed class FreeMapPreviewService(
             .ToList();
 
         var markers = candidates
-            .Select(candidate => candidate.DistanceKm <= city.FreeRadiusKm
+            .Select(candidate => candidate.Recommendation.IsFreePreview
                 ? CreateUnlockedMarker(candidate)
                 : CreateLockedMarker(city, candidate.Recommendation))
             .ToList();
@@ -87,36 +89,11 @@ public sealed class FreeMapPreviewService(
         var key = GetObfuscationKey();
         using var hmac = new HMACSHA256(key);
         var hash = hmac.ComputeHash(Encoding.UTF8.GetBytes($"{city.Id:N}:{recommendation.Id:N}"));
-        var angleRatio = BitConverter.ToUInt64(hash, 0) / (double)ulong.MaxValue;
-        var distanceRatio = BitConverter.ToUInt64(hash, 8) / (double)ulong.MaxValue;
-        var angleRadians = angleRatio * Math.PI * 2;
-        var offsetKm = 0.3 + distanceRatio * 0.4;
-        var latitude = (double)recommendation.Latitude + Math.Cos(angleRadians) * offsetKm / 111.32;
-        var longitudeScale = Math.Max(0.2, Math.Cos((double)recommendation.Latitude * Math.PI / 180));
-        var longitude = (double)recommendation.Longitude
-            + Math.Sin(angleRadians) * offsetKm / (111.32 * longitudeScale);
-
-        var displayedDistance = CalculateDistanceKm(
-            city.CenterLatitude,
-            city.CenterLongitude,
-            (decimal)latitude,
-            (decimal)longitude);
-        var minimumLockedDistance = city.FreeRadiusKm + 0.15m;
-        if (displayedDistance < minimumLockedDistance)
-        {
-            (latitude, longitude) = MoveFromCenter(
-                city.CenterLatitude,
-                city.CenterLongitude,
-                (decimal)latitude,
-                (decimal)longitude,
-                minimumLockedDistance);
-        }
-
         var markerKey = Convert.ToHexString(hash.AsSpan(16, 10)).ToLowerInvariant();
         return new FreeMapMarkerDto(
             markerKey,
-            Math.Round((decimal)latitude, 6),
-            Math.Round((decimal)longitude, 6),
+            recommendation.Latitude,
+            recommendation.Longitude,
             FreeMapMarkerAccess.Locked,
             null);
     }
@@ -160,7 +137,7 @@ public sealed class FreeMapPreviewService(
             city.DisplayName,
             city.CenterLatitude,
             city.CenterLongitude,
-            city.FreeRadiusKm,
+            0m,
             city.SortOrder);
 
     internal static decimal CalculateDistanceKm(
@@ -181,23 +158,6 @@ public sealed class FreeMapPreviewService(
             * Math.Sin(longitudeDelta / 2) * Math.Sin(longitudeDelta / 2);
         var c = 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
         return Math.Round((decimal)(earthRadiusKm * c), 3);
-    }
-
-    private static (double Latitude, double Longitude) MoveFromCenter(
-        decimal centerLatitude,
-        decimal centerLongitude,
-        decimal targetLatitude,
-        decimal targetLongitude,
-        decimal distanceKm)
-    {
-        var latitudeDelta = (double)(targetLatitude - centerLatitude);
-        var longitudeDelta = (double)(targetLongitude - centerLongitude);
-        var bearing = Math.Atan2(longitudeDelta, latitudeDelta);
-        var latitude = (double)centerLatitude + Math.Cos(bearing) * (double)distanceKm / 111.32;
-        var longitudeScale = Math.Max(0.2, Math.Cos((double)centerLatitude * Math.PI / 180));
-        var longitude = (double)centerLongitude
-            + Math.Sin(bearing) * (double)distanceKm / (111.32 * longitudeScale);
-        return (latitude, longitude);
     }
 
     private sealed record Candidate(Recommendation Recommendation, decimal DistanceKm);

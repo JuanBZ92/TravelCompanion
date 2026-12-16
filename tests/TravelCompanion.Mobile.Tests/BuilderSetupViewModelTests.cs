@@ -79,10 +79,58 @@ public sealed class BuilderSetupViewModelTests
     private static BuilderTripSetupDto EmptySetup() =>
         new(false, null, 0, Start, Start.AddDays(6), "japan", "Asia/Tokyo", []);
 
+    [Fact]
+    public void Catalog_retry_survives_restart_and_not_modified_until_content_is_saved()
+    {
+        var state = new MobileSyncStateDto(new(true, true, false, false, false),
+            DateTimeOffset.UtcNow.AddDays(1), Guid.NewGuid(), Guid.NewGuid(), "japon", 12, 3, 5, 6, 8);
+        var initial = MobileSyncCacheEntry.Observe(null, state, "first");
+        Assert.True(initial.Compare(null).RequiresScopeRecovery);
+        var next = state with { CatalogVersion = 13 };
+        var pending = MobileSyncCacheEntry.Observe(initial, next, "second");
+        Assert.True(pending.Compare(state).CatalogChanged);
+        Assert.False(pending.Compare(state).ItineraryChanged);
+        var json = System.Text.Json.JsonSerializer.Serialize(pending);
+        var restarted = System.Text.Json.JsonSerializer.Deserialize<MobileSyncCacheEntry>(json)!;
+        Assert.True(restarted.Compare(next).CatalogChanged);
+        var newer = MobileSyncCacheEntry.Observe(restarted, next with { DocumentsVersion = 9 }, "third");
+        Assert.True(newer.Compare(next).CatalogChanged);
+        var saved = newer with { CatalogRefreshPending = false };
+        Assert.False(saved.Compare(saved.State).CatalogChanged);
+    }
+
+    [Fact]
+    public async Task Yuku_hotel_search_uses_downloaded_places_and_tracks_refresh_by_id()
+    {
+        using var fixture = await Fixture.CreateAsync(EmptySetup());
+        var city = new DestinationSummaryDto(Guid.NewGuid(), "Japan", "japon", "Japan", "", "");
+        var hotel = new RecommendationDto(Guid.NewGuid(), city.Id, "Sakura Inn", "Hotel", "Tokyo, Japan",
+            "Ryokan", ["hotel"], "medium", 35.68m, 139.76m, 60, null, null, Shared.ContentAccessLevel.Free, [], null);
+        fixture.Bootstrap.Value = new(DateTimeOffset.UtcNow, city, new(Guid.NewGuid(), "", "", [], [], [], []),
+            [hotel, hotel with { Id = Guid.NewGuid(), Neighborhood = "Kyoto, Japan" },
+                hotel with { Id = Guid.NewGuid(), Category = "Food", Tags = ["restaurant"] }], [], null);
+        await fixture.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        var segment = Assert.Single(fixture.ViewModel.Segments);
+        segment.City = "Tokyo";
+        segment.HotelName = "sak";
+        await fixture.ViewModel.SearchHotelSuggestionsAsync(segment);
+        Assert.Equal(hotel.Id, Assert.Single(segment.HotelSuggestions).RecommendationId);
+        fixture.Bootstrap.Value = fixture.Bootstrap.Value with
+        {
+            Recommendations = [hotel with { Title = "Sakura Ryokan" }]
+        };
+        await fixture.ViewModel.SearchHotelSuggestionsAsync(segment);
+        var updated = Assert.Single(segment.HotelSuggestions);
+        Assert.Equal(hotel.Id, updated.RecommendationId);
+        Assert.Equal("Sakura Ryokan", updated.Name);
+        Assert.Equal(0, fixture.Bootstrap.RefreshRequests);
+    }
+
     private sealed class Fixture : IDisposable
     {
         public AuthSessionService Session { get; } = new();
         public TravelCompanionApiClient Api { get; } = new();
+        public MobileBootstrapStore Bootstrap { get; } = new();
         public BuilderSetupViewModel ViewModel { get; private set; } = null!;
         private Shell PreviousShell { get; } = Shell.Current;
 
@@ -93,7 +141,7 @@ public sealed class BuilderSetupViewModelTests
             fixture.Api.FetchBuilderSetup = () => Task.FromResult<BuilderTripSetupDto?>(setup);
             var sync = new MobileSyncStateStore();
             var store = new BuilderTripStore(fixture.Api, fixture.Session, new(), sync, NullLogger<BuilderTripStore>.Instance);
-            fixture.ViewModel = new(fixture.Api, fixture.Session, new(), new(), new(), sync, store, new());
+            fixture.ViewModel = new(fixture.Api, fixture.Session, new(), fixture.Bootstrap, new(), sync, store, new());
             Shell.Current = new();
             return fixture;
         }

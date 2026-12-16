@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\Services\MobileSyncCacheEntry.cs" Link="MobileSyncCacheEntry.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\MobileRetryHandler.cs" Link="MobileRetryHandler.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\ReviewPerformancePolicy.cs" Link="ReviewPerformancePolicy.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\DayPlannerStore.cs" Link="DayPlannerStore.cs" />

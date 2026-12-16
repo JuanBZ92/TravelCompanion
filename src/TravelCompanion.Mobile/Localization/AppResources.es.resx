@@ -362,7 +362,7 @@ A tu manera.</value></data>
   <data name="PaywallHeroBody" xml:space="preserve"><value>Recomendaciones elegidas una por una, personalmente. Descubrí lugares con criterio y armá tu propio Japón.</value></data>
   <data name="PaywallIncluded" xml:space="preserve"><value>TU VIAJE, DE PRINCIPIO A FIN</value></data>
   <data name="PaywallCatalogTitle" xml:space="preserve"><value>Curaduría personal, lugar por lugar</value></data>
-  <data name="PaywallCatalogBody" xml:space="preserve"><value>Cada recomendación de YUKU está seleccionada personalmente. Explorá más de nuestra selección de cafés, restaurantes y lugares para descubrir, más allá de la zona gratuita.</value></data>
+  <data name="PaywallCatalogBody" xml:space="preserve"><value>Cada recomendación de YUKU está seleccionada personalmente. Explorá más de nuestra selección de cafés, restaurantes y lugares para descubrir.</value></data>
   <data name="PaywallPlannerTitle" xml:space="preserve"><value>Todos tus días, a tu manera</value></data>
   <data name="PaywallPlannerBody" xml:space="preserve"><value>Pasá de los 3 días de Free a organizar todos los días del viaje. Ajustá tus planes mientras el pase esté activo.</value></data>
   <data name="PaywallAssistantTitle" xml:space="preserve"><value>Ideas para seguir explorando</value></data>
@@ -687,13 +687,13 @@ A tu manera.</value></data>
   <data name="UxMapCurated" xml:space="preserve"><value>Mapa curado</value></data>
   <data name="UxMapExplore" xml:space="preserve"><value>EXPLORAR · YUKU JAPAN</value></data>
   <data name="UxChangePin" xml:space="preserve"><value>Cambiar PIN</value></data>
-  <data name="UxLockedPlace" xml:space="preserve"><value>Hay una recomendación YUKU en esta zona</value></data>
-  <data name="UxLockedPlaceHelp" xml:space="preserve"><value>Abrí el pase para descubrir este lugar y sus detalles.</value></data>
+  <data name="UxLockedPlace" xml:space="preserve"><value>Esta recomendación requiere un pase</value></data>
+  <data name="UxLockedPlaceHelp" xml:space="preserve"><value>Activá tu pase para ver el nombre y los detalles de este lugar.</value></data>
   <data name="UxRequestAccess" xml:space="preserve"><value>Solicitar acceso</value></data>
   <data name="UxHavePin" xml:space="preserve"><value>Ya tengo PIN</value></data>
   <data name="UxCreateTrip" xml:space="preserve"><value>Crear mi itinerario gratis</value></data>
   <data name="UxActivatePass" xml:space="preserve"><value>Activar pase</value></data>
-  <data name="UxFreeRadius" xml:space="preserve"><value>RADIO GRATUITO</value></data>
+  <data name="UxFreeSelection" xml:space="preserve"><value>SELECCIÓN GRATUITA</value></data>
   <data name="UxTapPin" xml:space="preserve"><value>Tocá un pin para explorar.</value></data>
   <data name="UxCreateTripTrial" xml:space="preserve"><value>Crear mi itinerario gratis · 30 min</value></data>
   <data name="UxHavePass" xml:space="preserve"><value>Ya compré el pase</value></data>
@@ -945,7 +945,7 @@ A tu manera.</value></data>
   <data name="MapOfflineSaved" xml:space="preserve"><value>Sin conexión · guardado {0:dd/MM HH:mm}</value></data>
   <data name="MapRating" xml:space="preserve"><value>Valoración {0:0.0}</value></data>
   <data name="MapDistanceFromCenter" xml:space="preserve"><value>{0:0.0} km del centro</value></data>
-  <data name="MapSummaryCounts" xml:space="preserve"><value>{0} lugares abiertos · {1} por descubrir</value></data>
+  <data name="MapSummaryCounts" xml:space="preserve"><value>{0} gratis · {1} con pase</value></data>
   <data name="MapLockedPinTitle" xml:space="preserve"><value>Contenido YUKU</value></data>
   <data name="MapSessionRequired" xml:space="preserve"><value>Tu sesión terminó. Vuelve a entrar para abrir el mapa.</value></data>
   <data name="MapOpenFailed" xml:space="preserve"><value>No se pudo abrir Google Maps.</value></data>

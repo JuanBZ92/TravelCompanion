@@ -62,9 +62,9 @@ public sealed class TravelerItineraryService(
         if (access.Session.AccessMode == SessionAccessMode.FreeMapPreview
             && (recommendation is null
                 || freeTrialAccessService is null
-                || !await freeTrialAccessService.IsRecommendationInFreeRadiusAsync(recommendation, cancellationToken)))
+                || !await freeTrialAccessService.IsFreeRecommendationAsync(recommendation, cancellationToken)))
         {
-            throw new InvalidOperationException("En la prueba gratuita solo puedes agregar recomendaciones dentro del radio abierto.");
+            throw new InvalidOperationException("En la prueba gratuita solo puedes agregar recomendaciones de la selección gratuita.");
         }
 
         var period = TripPlanPeriods.Find(periodKey)!;

@@ -64,9 +64,12 @@ public sealed class TodayRecommendationService(
             .Where(reservation => reservation.RecommendationId.HasValue)
             .Select(reservation => reservation.RecommendationId!.Value)
             .ToHashSet();
-        var unlockedRows = await dbContext.Recommendations
-            .AsNoTracking()
-            .UnlockedFor(trip.DestinationId, entitlements)
+        var trialGrant = freeTrialAccessService is null
+            ? null : await freeTrialAccessService.GetGrantAsync(user.Id, cancellationToken);
+        var catalog = dbContext.Recommendations.AsNoTracking().UnlockedFor(trip.DestinationId, entitlements);
+        if (trialGrant is not null)
+            catalog = catalog.ForFreePreview().Where(item => item.DestinationId == trialGrant.DestinationId);
+        var unlockedRows = await catalog
             .Select(recommendation => new RecommendationWithPackageIds(
                 new Recommendation
                 {
@@ -80,21 +83,10 @@ public sealed class TodayRecommendationService(
                 },
                 recommendation.Packages.Select(package => package.Id).ToList()))
             .ToListAsync(cancellationToken);
-        if (freeTrialAccessService is not null
-            && await freeTrialAccessService.GetGrantAsync(user.Id, cancellationToken) is { } trialGrant)
-        {
-            var allowed = (await freeTrialAccessService.FilterToFreeRadiusAsync(
-                    unlockedRows.Select(row => row.Recommendation),
-                    trialGrant.DestinationId,
-                    cancellationToken))
-                .Select(recommendation => recommendation.Id)
-                .ToHashSet();
-            unlockedRows = unlockedRows.Where(row => allowed.Contains(row.Recommendation.Id)).ToList();
-        }
         var loadedIds = unlockedRows.Select(row => row.Recommendation.Id).ToHashSet();
         var missingAssignedIds = tripRecommendationIds.Where(id => !loadedIds.Contains(id)).ToArray();
         operation.Rows = unlockedRows.Count;
-        var assignedCatalogRows = missingAssignedIds.Length == 0
+        var assignedCatalogRows = missingAssignedIds.Length == 0 || trialGrant is not null
             ? []
             : await dbContext.Recommendations
                 .AsNoTracking()
@@ -250,7 +242,8 @@ public sealed class TodayRecommendationService(
 
                 var reservations = periodItems
                     .Where(item => item.PlanningKind != ScheduleItemKind.Recommendation
-                        || !item.RecommendationId.HasValue || item.TimePrecision == ItineraryTimePrecision.Exact)
+                        || !item.RecommendationId.HasValue || item.TimePrecision == ItineraryTimePrecision.Exact
+                        || !recommendationsById.ContainsKey(item.RecommendationId.Value))
                     .Select(ToScheduleItemDto)
                     .ToList();
                 var assignedRecommendations = periodItems
@@ -347,7 +340,7 @@ public sealed class TodayRecommendationService(
         }
         if (freeTrialAccessService is not null
             && await freeTrialAccessService.GetGrantAsync(user.Id, cancellationToken) is not null
-            && !await freeTrialAccessService.IsRecommendationInFreeRadiusAsync(recommendation, cancellationToken))
+            && !await freeTrialAccessService.IsFreeRecommendationAsync(recommendation, cancellationToken))
         {
             return new RecommendationSignalResponse(false, "La recomendacion no esta disponible en la prueba gratuita.");
         }

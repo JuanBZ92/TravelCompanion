@@ -89,6 +89,17 @@ public sealed class MobileSyncStateStore(
             cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task AcknowledgeCatalogAsync(MobileSyncStateDto applied, long contextVersion, CancellationToken ct)
+    {
+        var context = CaptureContext();
+        if (context.ContextVersion != contextVersion) return;
+        var cached = await offlineCacheService.GetAsync<MobileSyncCacheEntry>(context.CacheKey, ct).ConfigureAwait(false);
+        if (!IsCurrent(context) || cached?.Value is not { CatalogRefreshPending: true } entry
+            || entry.State != applied) return;
+        await offlineCacheService.SaveAsync(context.CacheKey, entry with { CatalogRefreshPending = false },
+            CreateSyncMetadata(context, entry.State), ct).ConfigureAwait(false);
+    }
+
     public Task ClearAsync() => offlineCacheService.DeleteAsync(GetCacheKey());
 
     public async Task<MobileSyncStateDto?> GetCachedStateAsync(CancellationToken cancellationToken = default)
@@ -130,7 +141,7 @@ public sealed class MobileSyncStateStore(
             .ConfigureAwait(false);
         if (!force && cached is not null && DateTimeOffset.UtcNow - cached.Value.CheckedAtUtc < BackgroundCheckInterval)
         {
-            return new MobileSyncComparison(cached.Value.State, cached.Value.State, false, false, false, false, false, false);
+            return cached.Value.Compare(cached.Value.State);
         }
 
         var token = await sessionService.GetTokenAsync().ConfigureAwait(false);
@@ -159,27 +170,19 @@ public sealed class MobileSyncStateStore(
                 current,
                 CreateSyncMetadata(context, current.State),
                 cancellationToken).ConfigureAwait(false);
-            return new MobileSyncComparison(current.State, current.State, false, false, false, false, false, false);
+            return current.Compare(current.State);
         }
 
         if (result.State is not { } state || !IsCurrent(context)) return null;
         sessionService.ApplySyncState(state);
         var previous = cached?.Value.State;
-        var entry = new MobileSyncCacheEntry(state, result.ETag, DateTimeOffset.UtcNow);
+        var entry = MobileSyncCacheEntry.Observe(cached?.Value, state, result.ETag);
         await offlineCacheService.SaveAsync(
             context.CacheKey,
             entry,
             CreateSyncMetadata(context, state),
             cancellationToken).ConfigureAwait(false);
-        return new MobileSyncComparison(
-            previous,
-            state,
-            previous is not null && previous.CatalogVersion != state.CatalogVersion,
-            previous is not null && previous.ItineraryVersion != state.ItineraryVersion,
-            previous is not null && previous.DocumentsVersion != state.DocumentsVersion,
-            previous is not null && previous.TodayPersonalizationVersion != state.TodayPersonalizationVersion,
-            previous is not null && previous.FreeCatalogVersion != state.FreeCatalogVersion,
-            previous is null);
+        return entry.Compare(previous);
     }
 
     private SyncContext CaptureContext()
@@ -227,15 +230,3 @@ public sealed class MobileSyncStateStore(
 
     private sealed record SyncContext(Guid? UserId, Guid? TripId, long ContextVersion, string CacheKey, string Key);
 }
-
-public sealed record MobileSyncCacheEntry(MobileSyncStateDto State, string? ETag, DateTimeOffset CheckedAtUtc);
-
-public sealed record MobileSyncComparison(
-    MobileSyncStateDto? Previous,
-    MobileSyncStateDto Current,
-    bool CatalogChanged,
-    bool ItineraryChanged,
-    bool DocumentsChanged,
-    bool TodayChanged,
-    bool FreeCatalogChanged,
-    bool RequiresScopeRecovery);

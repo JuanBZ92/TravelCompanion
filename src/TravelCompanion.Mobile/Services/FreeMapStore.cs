@@ -9,7 +9,7 @@ public sealed class FreeMapStore(
     MobileSyncStateStore syncStateStore,
     AuthSessionService sessionService)
 {
-    private const string Prefix = "free-map-v2-";
+    private const string Prefix = "free-map-v3-";
     private readonly SemaphoreSlim _cacheGate = new(1, 1);
     private readonly object _requestLock = new();
     private readonly Dictionary<string, Task<object?>> _requests = [];
@@ -125,7 +125,7 @@ public sealed class FreeMapStore(
             _cities = null;
             _city = null;
             _memoryScope = null;
-            await offlineCacheService.DeleteByPrefixAsync(Prefix, "free-map-city-", "free-map-cities");
+            await offlineCacheService.DeleteByPrefixAsync(Prefix, "free-map-v2-", "free-map-city-", "free-map-cities");
         }
         finally { _cacheGate.Release(); }
     }

@@ -55,7 +55,7 @@ public sealed class FreeMapEndpointTests
     }
 
     [Fact]
-    public async Task Free_map_returns_full_inside_marker_and_redacted_stable_outside_marker()
+    public async Task Free_map_returns_exact_coordinates_and_only_the_selected_place_details()
     {
         await using var factory = new FreeMapApiFactory();
         var seed = await factory.SeedMapAsync();
@@ -89,12 +89,12 @@ public sealed class FreeMapEndpointTests
         var locked = Assert.Single(first.Markers, marker => marker.Access == FreeMapMarkerAccess.Locked);
         var lockedAgain = Assert.Single(second.Markers, marker => marker.Access == FreeMapMarkerAccess.Locked);
         Assert.Null(locked.Recommendation);
-        Assert.NotEqual(seed.LockedLatitude, locked.Latitude);
-        Assert.NotEqual(seed.LockedLongitude, locked.Longitude);
+        Assert.Equal(seed.LockedLatitude, locked.Latitude);
+        Assert.Equal(seed.LockedLongitude, locked.Longitude);
         Assert.Equal(locked.MarkerKey, lockedAgain.MarkerKey);
         Assert.Equal(locked.Latitude, lockedAgain.Latitude);
         Assert.Equal(locked.Longitude, lockedAgain.Longitude);
-        Assert.True(CalculateDistanceKm(35.681236m, 139.767125m, locked.Latitude, locked.Longitude) >= 2.15m);
+        Assert.Equal(0m, first.City.FreeRadiusKm);
         Assert.DoesNotContain(seed.LockedRecommendationId.ToString(), rawJson, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Secret bar", rawJson, StringComparison.Ordinal);
         Assert.DoesNotContain(first.Markers, marker => marker.Recommendation?.Title == "Kyoto cafe");
@@ -152,24 +152,6 @@ public sealed class FreeMapEndpointTests
         return (await login.Content.ReadFromJsonAsync<AuthSessionDto>(JsonOptions))!;
     }
 
-    private static decimal CalculateDistanceKm(
-        decimal originLatitude,
-        decimal originLongitude,
-        decimal targetLatitude,
-        decimal targetLongitude)
-    {
-        const double earthRadiusKm = 6371;
-        static double ToRadians(decimal degrees) => (double)degrees * Math.PI / 180;
-        var latitudeDelta = ToRadians(targetLatitude - originLatitude);
-        var longitudeDelta = ToRadians(targetLongitude - originLongitude);
-        var originLatitudeRadians = ToRadians(originLatitude);
-        var targetLatitudeRadians = ToRadians(targetLatitude);
-        var a = Math.Sin(latitudeDelta / 2) * Math.Sin(latitudeDelta / 2)
-            + Math.Cos(originLatitudeRadians) * Math.Cos(targetLatitudeRadians)
-            * Math.Sin(longitudeDelta / 2) * Math.Sin(longitudeDelta / 2);
-        return (decimal)(earthRadiusKm * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a)));
-    }
-
     private sealed class FreeMapApiFactory : WebApplicationFactory<Program>
     {
         private readonly string databaseName = $"free-map-tests-{Guid.NewGuid():N}";
@@ -216,11 +198,11 @@ public sealed class FreeMapEndpointTests
                 SortOrder = 1
             });
             dbContext.Recommendations.AddRange(
-                CreateRecommendation(insideId, destinationId, "Inside ramen", "tokyo", 35.686000m, 139.767125m),
-                CreateRecommendation(lockedId, destinationId, "Secret bar", "tokyo", 35.711236m, 139.767125m),
+                CreateRecommendation(insideId, destinationId, "Inside ramen", "tokyo", 35.750000m, 139.767125m, free: true),
+                CreateRecommendation(lockedId, destinationId, "Secret bar", "tokyo", 35.681236m, 139.767125m),
                 CreateRecommendation(Guid.NewGuid(), destinationId, "Kyoto cafe", "kyoto", 35.0037m, 135.7688m));
             await dbContext.SaveChangesAsync();
-            return new SeedResult(insideId, lockedId, 35.711236m, 139.767125m);
+            return new SeedResult(insideId, lockedId, 35.681236m, 139.767125m);
         }
 
         private static Recommendation CreateRecommendation(
@@ -229,12 +211,14 @@ public sealed class FreeMapEndpointTests
             string title,
             string citySlug,
             decimal latitude,
-            decimal longitude) => new()
+            decimal longitude,
+            bool free = false) => new()
         {
             Id = id,
             DestinationId = destinationId,
             ExternalId = $"test-{id:N}",
             Title = title,
+            IsFreePreview = free,
             Category = "Food",
             Neighborhood = $"{citySlug}, Japan",
             CitySlug = citySlug,

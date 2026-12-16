@@ -1,13 +1,13 @@
 @page "/admin/free-map"
 @model TravelCompanion.Api.Pages.Admin.FreeMapModel
 @{
-    ViewData["Title"] = "Zona gratuita";
+    ViewData["Title"] = "Mapa gratuito";
 }
 
 <div class="page-heading">
     <div>
-        <h1>Zona gratuita</h1>
-        <p class="lede">Centros fijos y radios visibles para el acceso promocional con PIN 0000.</p>
+        <h1>Mapa gratuito</h1>
+        <p class="lede">Yuku define qué lugares se publican y cuáles se pueden abrir gratis. El centro solo sirve para ubicar la ciudad.</p>
     </div>
     <span class="eyebrow">Conversion</span>
 </div>
@@ -52,11 +52,6 @@
                 <span asp-validation-for="Input.CenterLongitude"></span>
             </div>
             <div>
-                <label asp-for="Input.FreeRadiusKm" class="required">Radio gratuito (km)</label>
-                <input asp-for="Input.FreeRadiusKm" type="number" min="0.25" max="10" step="0.25" />
-                <span asp-validation-for="Input.FreeRadiusKm"></span>
-            </div>
-            <div>
                 <label asp-for="Input.CoverageRadiusKm" class="required">Cobertura urbana (km)</label>
                 <input asp-for="Input.CoverageRadiusKm" type="number" min="1" max="100" step="1" />
                 <span asp-validation-for="Input.CoverageRadiusKm"></span>
@@ -83,14 +78,14 @@
 <section class="panel" style="margin-top:18px">
     <div class="table-wrap">
         <table>
-            <thead><tr><th>Ciudad</th><th>Centro</th><th>Radios</th><th>Contenido</th><th></th></tr></thead>
+            <thead><tr><th>Ciudad</th><th>Centro</th><th>Cobertura</th><th>Contenido</th><th></th></tr></thead>
             <tbody>
             @foreach (var city in Model.Cities)
             {
                 <tr>
                     <td><strong>@city.DisplayName</strong><br /><span class="mono">@city.CitySlug</span><br /><span class="muted">@city.DestinationName</span></td>
                     <td class="mono">@city.CenterLatitude, @city.CenterLongitude</td>
-                    <td>@city.FreeRadiusKm km free<br /><span class="muted">@city.CoverageRadiusKm km cobertura</span></td>
+                    <td>@city.CoverageRadiusKm km</td>
                     <td>@city.RecommendationCount recomendacion(es)<br /><span class="badge">@(city.IsEnabled ? "Visible" : "Oculta")</span></td>
                     <td><div class="row-actions">
                         <a class="button secondary" asp-page="/Admin/FreeMap" asp-route-editId="@city.Id">Editar</a>

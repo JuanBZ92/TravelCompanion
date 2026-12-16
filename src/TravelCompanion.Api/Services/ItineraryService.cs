@@ -38,9 +38,9 @@ public sealed class ItineraryService(
         if (trialGrant is not null)
         {
             await freeTrialAccessService!.RequireEditingAsync(user.Id, startIfNeeded: false, cancellationToken);
-            if (!await freeTrialAccessService.IsRecommendationInFreeRadiusAsync(recommendation, cancellationToken))
+            if (!await freeTrialAccessService.IsFreeRecommendationAsync(recommendation, cancellationToken))
             {
-                return new SaveItineraryItemResponse(false, "En la prueba gratuita solo puedes guardar lugares dentro del radio abierto.", null);
+                return new SaveItineraryItemResponse(false, "En la prueba gratuita solo puedes guardar lugares de la selección gratuita.", null);
             }
         }
 

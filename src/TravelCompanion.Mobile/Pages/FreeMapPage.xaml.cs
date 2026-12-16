@@ -157,14 +157,6 @@ public partial class FreeMapPage : ContentPage
         var center = new Location(
             (double)preview.City.CenterLatitude,
             (double)preview.City.CenterLongitude);
-        _map.MapElements.Add(new Circle
-        {
-            Center = center,
-            Radius = Distance.FromKilometers((double)preview.City.FreeRadiusKm),
-            StrokeColor = Color.FromArgb("#8A6F3D"),
-            FillColor = Color.FromArgb("#268A6F3D"),
-            StrokeWidth = 4
-        });
 
         var pinsByKey = _pinHandlers.Keys.OfType<RecommendationMapPin>()
             .ToDictionary(pin => ((FreeMapMarkerDto)pin.BindingContext).MarkerKey, StringComparer.Ordinal);
@@ -191,21 +183,9 @@ public partial class FreeMapPage : ContentPage
             if (pin.Location is null || pin.Location.Latitude != (double)marker.Latitude || pin.Location.Longitude != (double)marker.Longitude)
                 pin.Location = new Location((double)marker.Latitude, (double)marker.Longitude);
             if (!_map.Pins.Contains(pin)) _map.Pins.Add(pin);
-
-            if (!isUnlocked)
-            {
-                _map.MapElements.Add(new Circle
-                {
-                    Center = pin.Location,
-                    Radius = Distance.FromMeters(45),
-                    StrokeColor = Color.FromArgb("#AD8A3A"),
-                    FillColor = Color.FromArgb("#35AD8A3A"),
-                    StrokeWidth = 1
-                });
-            }
         }
 
-        var radiusKm = Math.Max(4.5, (double)preview.City.FreeRadiusKm * 2.5);
+        var radiusKm = 4.5;
         foreach (var marker in preview.Markers)
             radiusKm = Math.Max(radiusKm, Location.CalculateDistance(center,
                 new Location((double)marker.Latitude, (double)marker.Longitude), DistanceUnits.Kilometers) * 1.15);

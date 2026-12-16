@@ -29,7 +29,7 @@ These endpoints should be covered by smoke tests and contract regression tests b
 - `GET /api/recommendations`: authenticated trip-session recommendation catalog.
 - `GET /api/recommendations/tags`: authenticated trip-session canonical tag catalog.
 - `GET /api/mobile/free-map/cities`: cities enabled for a `FreeMapPreview` session.
-- `GET /api/mobile/free-map/{citySlug}`: full markers inside the configured radius and redacted markers outside it.
+- `GET /api/mobile/free-map/{citySlug}`: exact catalog positions with details only for the free selection.
 - `GET /api/packages`: public/package-aware package catalog.
 - `GET /api/mobile/bootstrap`: authenticated mobile bootstrap payload.
 - `GET /api/mobile/discover`: authenticated discover payload.
@@ -375,9 +375,9 @@ Unsaved suggestions can request an alternative with `GuidedAction.Recommendation
 
 The response contains only the proposed replacement. Draft recommendations are excluded from alternatives. A pending replacement of a saved event retains its original `ReservationId` and `ReplacesRecommendationId` for save-time concurrency checks. Searching never writes itinerary reservations. The mobile app replaces the displayed card in place; the existing save endpoint commits it only when the user chooses **Save to Today** or **Save change to Today**. No alternative or a failed request preserves the current card.
 
-Morning visits and afternoon stops prioritize non-food candidates. If none remain after access, duplicate and explicit replacement filters, Food candidates are eligible as fallback. This uses the same authorized candidate pool: Free stays within its configured radius, while paid access retains its catalog permissions. Period-only morning visits at 10:30 remain morning visits even when their recommendation is Food.
+Morning visits and afternoon stops prioritize non-food candidates. If none remain after access, duplicate and explicit replacement filters, Food candidates are eligible as fallback. Free uses the curated free selection. Paid access retains its catalog permissions. Period-only morning visits at 10:30 remain morning visits even when their recommendation is Food.
 
-Free map previews include all catalog markers assigned to the selected city, including those beyond CoverageRadiusKm. Only markers inside FreeRadiusKm carry recommendation details; outside markers retain opaque keys and approximate coordinates. Free builder sessions use this preview map in the main Map tab and offer the pass for locked selections.
+Free map previews show eligible published markers in the selected enabled city. `FreeRadiusKm` is retained as zero for compatibility. A locked pin contains an opaque key, its stored coordinates and a locked state. Only `IsFreePreview` places include recommendation details. The app offers the pass when a locked pin is tapped. A withdrawal removes the pin for every access mode.
 
 
 ### Reservation reminders

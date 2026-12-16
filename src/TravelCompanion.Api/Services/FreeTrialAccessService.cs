@@ -105,34 +105,12 @@ public sealed class FreeTrialAccessService(
         return status;
     }
 
-    public async Task<IReadOnlyList<Recommendation>> FilterToFreeRadiusAsync(
-        IEnumerable<Recommendation> recommendations,
-        Guid destinationId,
-        CancellationToken cancellationToken = default)
-    {
-        var cities = await dbContext.FreeMapCities.AsNoTracking()
-            .Where(city => city.IsEnabled && city.DestinationId == destinationId)
-            .ToListAsync(cancellationToken);
-        if (cities.Count == 0)
-        {
-            return [];
-        }
-
-        return recommendations
-            .Where(recommendation => recommendation.AccessLevel == ContentAccessLevel.Free
-                && cities.Any(city =>
-                    FreeMapPreviewService.CalculateDistanceKm(
-                        city.CenterLatitude,
-                        city.CenterLongitude,
-                        recommendation.Latitude,
-                        recommendation.Longitude) <= city.FreeRadiusKm))
-            .ToList();
-    }
-
-    public async Task<bool> IsRecommendationInFreeRadiusAsync(
+    public Task<bool> IsFreeRecommendationAsync(
         Recommendation recommendation,
         CancellationToken cancellationToken = default) =>
-        (await FilterToFreeRadiusAsync([recommendation], recommendation.DestinationId, cancellationToken)).Count == 1;
+        dbContext.Recommendations.AsNoTracking().ForFreePreview()
+            .AnyAsync(item => item.Id == recommendation.Id && item.DestinationId == recommendation.DestinationId,
+                cancellationToken);
 }
 
 public sealed class TrialUpgradeRequiredException(TrialAccessStatusDto status)

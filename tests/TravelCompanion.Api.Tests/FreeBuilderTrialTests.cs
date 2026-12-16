@@ -26,7 +26,7 @@ public sealed partial class FreeBuilderTrialTests
     };
 
     [Fact]
-    public async Task Free_installations_receive_isolated_trials_and_radius_limited_search()
+    public async Task Free_installations_receive_isolated_trials_and_only_selected_recommendations()
     {
         await using var factory = new TrialApiFactory();
         var seed = await factory.SeedAsync();
@@ -48,6 +48,63 @@ public sealed partial class FreeBuilderTrialTests
         var result = Assert.Single(recommendations!);
         Assert.Equal(seed.InsideRecommendationId, result.Id);
         Assert.DoesNotContain(recommendations!, item => item.Id == seed.OutsideRecommendationId);
+        using var locked = await client.GetAsync($"/api/mobile/recommendations/{seed.OutsideRecommendationId}");
+        Assert.Equal(HttpStatusCode.NotFound, locked.StatusCode);
+        using var unlocked = await client.GetAsync($"/api/mobile/recommendations/{seed.InsideRecommendationId}");
+        unlocked.EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Free_google_results_cannot_reveal_hidden_or_locked_places()
+    {
+        await using var factory = new TrialApiFactory();
+        var seed = await factory.SeedAsync();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TravelCompanionDbContext>();
+        var locked = await db.Recommendations.SingleAsync(r => r.Id == seed.OutsideRecommendationId);
+        locked.ProviderPlaceId = "ChIJlocked";
+        db.YukuCatalogPlaceVersions.Add(new()
+        {
+            DestinationId = locked.DestinationId, PlaceId = "ChIJhidden", IsRemoved = true,
+            ContentHash = "test", SourceUpdatedAtUtc = DateTimeOffset.UtcNow
+        });
+        await db.SaveChangesAsync();
+        using var app = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddSingleton<IGooglePlacesService>(new CatalogGoogleResults())));
+        using var client = app.CreateClient();
+        var login = await LoginAsync(client, "lookup");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.Token);
+        var token = Guid.NewGuid().ToString();
+        var autocomplete = await client.PostAsJsonAsync("/api/mobile/places/autocomplete",
+            new PlaceAutocompleteRequest("match", "Tokyo", token));
+        autocomplete.EnsureSuccessStatusCode();
+        Assert.Equal("ChIJother", Assert.Single((await autocomplete.Content.ReadFromJsonAsync<List<PlaceSuggestionDto>>())!).PlaceId);
+        foreach (var id in new[] { "ChIJhidden", "ChIJlocked", "ChIJother" })
+        {
+            using var response = await client.PostAsJsonAsync("/api/mobile/places/details", new PlaceDetailsRequest(id, token));
+            Assert.Equal(id == "ChIJother" ? HttpStatusCode.OK : HttpStatusCode.NotFound, response.StatusCode);
+        }
+        var results = await client.PostAsJsonAsync("/api/mobile/places/search", new PlaceSearchRequest("match", IncludeGoogle: true));
+        results.EnsureSuccessStatusCode();
+        Assert.Equal("ChIJother", Assert.Single((await results.Content.ReadFromJsonAsync<List<RecommendationDto>>(JsonOptions))!).ProviderPlaceId);
+    }
+
+    private sealed class CatalogGoogleResults : IGooglePlacesService
+    {
+        private static readonly string[] Ids = ["ChIJhidden", "ChIJlocked", "ChIJother"];
+
+        public Task<IReadOnlyList<PlaceSuggestionDto>> AutocompleteAsync(PlaceAutocompleteRequest request, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<PlaceSuggestionDto>>(Ids.Select(id => new PlaceSuggestionDto(id, "Match", "Tokyo")).ToList());
+
+        public Task<RecommendationDto?> DetailsAsync(Guid destinationId, PlaceDetailsRequest request, CancellationToken ct) =>
+            Task.FromResult<RecommendationDto?>(Result(request.PlaceId, destinationId));
+
+        public Task<IReadOnlyList<RecommendationDto>> SearchAsync(Guid destinationId, PlaceSearchRequest request, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RecommendationDto>>(Ids.Select(id => Result(id, destinationId)).ToList());
+
+        private static RecommendationDto Result(string id, Guid destinationId) =>
+            new(Guid.Empty, destinationId, "Match", "Hotel", "Tokyo", "External", [], "unknown",
+                35.6m, 139.7m, 60, null, null, ContentAccessLevel.Free, [], null) { Provider = "Google", ProviderPlaceId = id };
     }
 
     [Fact]
@@ -133,7 +190,7 @@ public sealed partial class FreeBuilderTrialTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Free_full_day_never_returns_a_place_outside_the_free_radius(bool transferDay)
+    public async Task Free_full_day_never_returns_a_place_outside_the_free_selection(bool transferDay)
     {
         await using var factory = new TrialApiFactory();
         var seed = await factory.SeedAsync();
@@ -377,8 +434,9 @@ public sealed partial class FreeBuilderTrialTests
                 HeroImageUrl = string.Empty,
                 ShortDescription = string.Empty
             };
-            var inside = Recommendation(destination.Id, "Inside ramen", 35.6815m, 139.7671m);
-            var outside = Recommendation(destination.Id, "Outside ramen", 35.7500m, 139.7671m);
+            var inside = Recommendation(destination.Id, "Inside ramen", 35.7500m, 139.7671m);
+            inside.IsFreePreview = true;
+            var outside = Recommendation(destination.Id, "Outside ramen", 35.6815m, 139.7671m);
             var paidAccount = new AppUser
             {
                 Id = Guid.NewGuid(),

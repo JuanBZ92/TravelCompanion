@@ -14,6 +14,7 @@ namespace TravelCompanion.Api.Services;
 public sealed record YukuPreview(YukuExport Export, Guid? TripId, Guid? PreviousPublication, int Revision,
     bool Changed, int Added, int Removed, int Retained, IReadOnlyList<string> Changes);
 public sealed record YukuPublished(Guid TripId, int Revision, bool Changed);
+public sealed record YukuPublicationTarget(Guid? TripId, int ExpectedRevision);
 
 public sealed class YukuTripSyncService(TravelCompanionDbContext db, IPasswordHasher<Trip> pinHasher)
 {
@@ -29,6 +30,14 @@ public sealed class YukuTripSyncService(TravelCompanionDbContext db, IPasswordHa
     }
 
     public Task<YukuPublished> PublishAsync(YukuPreview preview, string? newPin, CancellationToken ct) =>
+        CommitAsync(preview.Export, newPin, preview, null, ct);
+
+    public Task<YukuPublished> PublishFromServerAsync(YukuExport export, YukuPublicationTarget target,
+        string? newPin, CancellationToken ct) =>
+        CommitAsync(export, newPin, null, target, ct);
+
+    private Task<YukuPublished> CommitAsync(YukuExport export, string? newPin, YukuPreview? preview,
+        YukuPublicationTarget? target, CancellationToken ct) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
@@ -37,19 +46,20 @@ public sealed class YukuTripSyncService(TravelCompanionDbContext db, IPasswordHa
             if (db.Database.IsNpgsql())
                 await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('yuku:publish', 0))", ct);
 
-            var export = preview.Export;
             var state = await LoadAsync(export, true, ct);
+            if (target is not null)
+                ValidateTarget(state, target, newPin);
             if (state.Previous?.SourceUpdatedAtUtc == export.UpdatedAtUtc)
-                return new YukuPublished(state.Previous.TripId, state.Previous.PlanRevision, false);
+                return new YukuPublished(state.Previous.TripId, state.Preview.Revision, false);
 
-            if (preview.TripId != state.Preview.TripId || preview.Revision != state.Preview.Revision ||
+            if (preview is not null && (preview.TripId != state.Preview.TripId || preview.Revision != state.Preview.Revision ||
                 preview.PreviousPublication != state.Preview.PreviousPublication || preview.Changed != state.Preview.Changed ||
-                !preview.Changes.SequenceEqual(state.Preview.Changes))
+                !preview.Changes.SequenceEqual(state.Preview.Changes)))
                 throw new ValidationException("El viaje cambió desde la vista previa. Volvé a revisar el archivo.");
 
             var now = DateTimeOffset.UtcNow;
             var trip = state.Trip ?? await CreateTripAsync(export, state.DestinationId, newPin, now, ct);
-            if (preview.Changed)
+            if (state.Preview.Changed)
             {
                 await ApplyPlanAsync(trip, export.Plan, state.Matches, ct);
                 trip.PlanRevision++;
@@ -72,8 +82,33 @@ public sealed class YukuTripSyncService(TravelCompanionDbContext db, IPasswordHa
             });
             await db.SaveChangesAsync(ct);
             if (tx is not null) await tx.CommitAsync(ct);
-            return new YukuPublished(trip.Id, trip.PlanRevision, preview.Changed);
+            return new YukuPublished(trip.Id, trip.PlanRevision, state.Preview.Changed);
         });
+
+    // Check the binding under the same lock as the write, including on an exact retry.
+    private void ValidateTarget(State state, YukuPublicationTarget target, string? newPin)
+    {
+        var retry = state.Previous?.SourceUpdatedAtUtc == state.Preview.Export.UpdatedAtUtc;
+        if (target.TripId is null)
+        {
+            if (target.ExpectedRevision != 0 || newPin is not { Length: 6 } || !newPin.All(char.IsAsciiDigit))
+                throw new ValidationException("El alta necesita un PIN nuevo y revisión cero.");
+            if (state.Trip is not null && (!retry || state.Trip.PlanRevision != 1 ||
+                state.Trip.AccessPinHash is not { } hash ||
+                pinHasher.VerifyHashedPassword(state.Trip, hash, newPin) == PasswordVerificationResult.Failed))
+                throw new ValidationException("El identificador de Yuku ya está vinculado.");
+            return;
+        }
+
+        if (state.Trip is not { } trip || trip.Id != target.TripId || newPin is not null || target.ExpectedRevision < 1)
+            throw new ValidationException("El vínculo no coincide con el viaje publicado.");
+        var retryOfLastChange = retry && trip.PlanRevision == state.Previous!.PlanRevision &&
+            trip.PlanRevision - 1 == target.ExpectedRevision;
+        if (trip.PlanRevision != target.ExpectedRevision && !retryOfLastChange)
+            throw new ValidationException("El vínculo o la revisión no coinciden con el viaje publicado.");
+        if (!retry && trip.Reservations.Any(r => r.SourceName == Source && r.ConfirmationCode.Length > 0))
+            throw new ValidationException("El viaje tiene códigos compartidos. Revisalo desde administración.");
+    }
 
     private sealed record State(YukuPreview Preview, Guid DestinationId, YukuTripPublication? Previous,
         Trip? Trip, string Hash, string Json, Matches Matches);

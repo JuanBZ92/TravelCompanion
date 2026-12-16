@@ -40,7 +40,7 @@ public sealed class DistancePolicyCharacterizationTests
         Assert.Null(Call(typeof(TodayRecommendationService), "CalculateDistanceKm", null, Place("No origin", 0)));
 
     [Fact]
-    public async Task Free_boundary_and_map_order_use_three_decimals()
+    public async Task Free_selection_ignores_distance_while_map_order_uses_three_decimals()
     {
         await using var db = new TravelCompanionDbContext(new DbContextOptionsBuilder<TravelCompanionDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
@@ -49,6 +49,7 @@ public sealed class DistancePolicyCharacterizationTests
         var boundaryB = Place("Boundary B", 0.01798643m);
         var boundaryA = Place("Boundary A", 0.01798643m);
         var outside = Place("Outside", 0.01799542m);
+        outside.IsFreePreview = boundaryA.IsFreePreview = boundaryB.IsFreePreview = true;
         Recommendation[] places = [outside, boundaryB, inside, boundaryA];
         foreach (var place in places) place.DestinationId = destinationId;
         db.FreeMapCities.Add(new FreeMapCity
@@ -62,14 +63,13 @@ public sealed class DistancePolicyCharacterizationTests
         Assert.Equal(2m, FreeMapPreviewService.CalculateDistanceKm(0, 0, 0, boundaryA.Longitude));
         Assert.Equal(2.001m, FreeMapPreviewService.CalculateDistanceKm(0, 0, 0, outside.Longitude));
         var options = Microsoft.Extensions.Options.Options.Create(new FreePreviewOptions { MarkerObfuscationKey = "test-only" });
-        var allowed = await new FreeTrialAccessService(db, options, NullLogger<FreeTrialAccessService>.Instance)
-            .FilterToFreeRadiusAsync(places, destinationId);
-        Assert.Equal(new[] { boundaryB.Id, inside.Id, boundaryA.Id }, allowed.Select(item => item.Id));
+        var allowed = await db.Recommendations.ForFreePreview().Select(item => item.Id).ToListAsync();
+        Assert.Equal(new[] { boundaryB.Id, outside.Id, boundaryA.Id }.Order(), allowed.Order());
         var map = await new FreeMapPreviewService(db, options, null!).GetCityAsync("tokyo");
         Assert.NotNull(map);
         Assert.Equal(3, map.UnlockedCount);
         Assert.Equal(1, map.LockedCount);
-        Assert.Equal(new[] { "Inside", "Boundary A", "Boundary B" },
+        Assert.Equal(new[] { "Boundary A", "Boundary B", "Outside" },
             map.Markers.Where(item => item.Access == FreeMapMarkerAccess.Unlocked).Select(item => item.Recommendation!.Title));
         Assert.Null(Assert.Single(map.Markers, item => item.Access == FreeMapMarkerAccess.Locked).Recommendation);
     }

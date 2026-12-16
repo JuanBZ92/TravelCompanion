@@ -13,6 +13,8 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
     public DbSet<Destination> Destinations => Set<Destination>();
     public DbSet<TravelPackage> TravelPackages => Set<TravelPackage>();
     public DbSet<Recommendation> Recommendations => Set<Recommendation>();
+    public DbSet<YukuCatalogVersion> YukuCatalogVersions => Set<YukuCatalogVersion>();
+    public DbSet<YukuCatalogPlaceVersion> YukuCatalogPlaceVersions => Set<YukuCatalogPlaceVersion>();
     public DbSet<FreeMapCity> FreeMapCities => Set<FreeMapCity>();
     public DbSet<Trip> Trips => Set<Trip>();
     public DbSet<TripDayPlan> TripDayPlans => Set<TripDayPlan>();
@@ -128,8 +130,27 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
             entity.Property(package => package.Price).HasPrecision(10, 2);
         });
 
+        modelBuilder.Entity<YukuCatalogVersion>(entity =>
+        {
+            entity.HasKey(item => item.DestinationId);
+            entity.HasOne<Destination>().WithMany().HasForeignKey(item => item.DestinationId);
+            entity.Property(item => item.ContentHash).HasMaxLength(64);
+        });
+
+        modelBuilder.Entity<YukuCatalogPlaceVersion>(entity =>
+        {
+            entity.HasKey(item => new { item.DestinationId, item.PlaceId });
+            entity.HasOne<Destination>().WithMany().HasForeignKey(item => item.DestinationId);
+            entity.Property(item => item.PlaceId).HasMaxLength(128);
+            entity.Property(item => item.ContentHash).HasMaxLength(64);
+        });
+
         modelBuilder.Entity<Recommendation>(entity =>
         {
+            entity.HasQueryFilter(item => !item.IsCatalogArchived);
+            entity.Property(item => item.ManagedByYukuCatalog).HasDefaultValue(false);
+            entity.Property(item => item.IsCatalogArchived).HasDefaultValue(false);
+            entity.Property(item => item.IsFreePreview).HasDefaultValue(false);
             entity.HasIndex(recommendation => new { recommendation.DestinationId, recommendation.ExternalId }).IsUnique();
             entity.HasIndex(recommendation => new { recommendation.DestinationId, recommendation.Title });
             entity.HasIndex(recommendation => new { recommendation.DestinationId, recommendation.Category, recommendation.Title });

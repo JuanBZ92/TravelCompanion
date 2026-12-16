@@ -65,11 +65,8 @@ public sealed partial class YukuJapanRecommendationImportService(
             };
         }
 
-        var externalIds = parseResult.Rows
-            .Select(row => row.ExternalId)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
         var existingRecommendations = await dbContext.Recommendations
+            .IgnoreQueryFilters()
             .Include(recommendation => recommendation.Packages)
             .Where(recommendation => recommendation.DestinationId == destination.Id)
             .ToListAsync(cancellationToken)
@@ -82,10 +79,24 @@ public sealed partial class YukuJapanRecommendationImportService(
 
         var created = 0;
         var updated = 0;
+        var skipped = 0;
+        var withdrawnIds = (await dbContext.YukuCatalogPlaceVersions.AsNoTracking()
+            .Where(item => item.DestinationId == destination.Id && item.IsRemoved)
+            .Select(item => item.PlaceId).ToListAsync(cancellationToken)).ToHashSet(StringComparer.Ordinal);
+        var managedAliases = existingRecommendations.Where(r => r.ManagedByYukuCatalog)
+            .Select(r => CreateExternalId(r.Neighborhood.Split(',')[0], r.Title))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var row in parseResult.Rows)
         {
             var found = row.ProviderPlaceId is not null && existingByPlaceId.TryGetValue(row.ProviderPlaceId, out _);
             var recommendation = found ? existingByPlaceId[row.ProviderPlaceId!] : existingByExternalId.GetValueOrDefault(row.ExternalId);
+            if ((row.ProviderPlaceId is not null && withdrawnIds.Contains(row.ProviderPlaceId)) ||
+                recommendation?.ManagedByYukuCatalog == true ||
+                (row.ProviderPlaceId is null && managedAliases.Contains(row.ExternalId)))
+            {
+                skipped++;
+                continue;
+            }
             if (recommendation is null)
             {
                 recommendation = new Recommendation
@@ -124,6 +135,7 @@ public sealed partial class YukuJapanRecommendationImportService(
             CreatedCount = created,
             UpdatedCount = updated,
             StatusMessage = $"Import completo. Creadas: {created}; actualizadas: {updated}; warnings: {result.WarningCount}."
+                + (skipped == 0 ? "" : $" Gestionadas por el catálogo de Yuku y omitidas: {skipped}.")
         };
     }
 
@@ -406,7 +418,7 @@ public sealed partial class YukuJapanRecommendationImportService(
         recommendation.Packages.Clear();
     }
 
-    private static string InferCategory(string foodType)
+    internal static string InferCategory(string foodType)
     {
         var normalized = NormalizeSearchText(foodType);
         if (ContainsAny(normalized, "museo", "templo", "santuario", "castillo", "villa imperial", "galeria", "arquitectura", "sumo", "acuario", "barrio")) return "Culture";
@@ -417,7 +429,7 @@ public sealed partial class YukuJapanRecommendationImportService(
         return "Food";
     }
 
-    private static int InferDurationMinutes(string foodType)
+    internal static int InferDurationMinutes(string foodType)
     {
         var normalized = NormalizeSearchText(foodType);
         if (InferCategory(foodType) == "Nature") return 90;
@@ -525,7 +537,7 @@ public sealed partial class YukuJapanRecommendationImportService(
         return tags;
     }
 
-    private static string InferPriceLevel(string approximatePrice, List<string> warnings)
+    internal static string InferPriceLevel(string approximatePrice, List<string> warnings)
     {
         if (ContainsAny(NormalizeSearchText(approximatePrice), "gratis", "free", "gratuit")) return "low";
         var values = NumberRegex()
@@ -600,7 +612,7 @@ public sealed partial class YukuJapanRecommendationImportService(
         }
     }
 
-    private static string CreateExternalId(string city, string title)
+    internal static string CreateExternalId(string city, string title)
     {
         return $"yuku-japan-{Slugify(city)}-{Slugify(title)}";
     }

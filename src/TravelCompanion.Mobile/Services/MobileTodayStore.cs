@@ -203,8 +203,8 @@ public sealed class MobileTodayStore(
             GetCacheKeySuffix(userId)).ConfigureAwait(false);
     }
 
-    private static string GetCacheKey(Guid? userId, Guid? tripId, DateOnly date) =>
-        $"mobile-today-v2-{date:yyyyMMdd}-trip-{tripId?.ToString() ?? "auto"}{GetCacheKeySuffix(userId)}";
+    private string GetCacheKey(Guid? userId, Guid? tripId, DateOnly date) =>
+        $"mobile-today-{sessionService.CatalogCachePrefix}v2-{date:yyyyMMdd}-trip-{tripId?.ToString() ?? "auto"}{GetCacheKeySuffix(userId)}";
 
     private static string GetCacheKeySuffix(Guid? userId) =>
         $"-{userId?.ToString() ?? "anonymous"}";

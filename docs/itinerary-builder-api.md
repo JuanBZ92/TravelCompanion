@@ -30,7 +30,7 @@ PIN `0000` now creates an isolated technical account per app installation. The c
 - The 30-minute editing window starts with the first successful `PUT /api/mobile/builder/setup`.
 - After editing expires, the draft is read-only and recoverable for seven days.
 - A periodic background process permanently removes expired drafts; it first detaches sessions and removes dependent notification rows.
-- Free place search, Today and Assistant candidates are restricted server-side to `Free` recommendations inside an enabled city's `FreeRadiusKm`. Google Places remains disabled.
+- Free place search, Today and Assistant candidates use the server-side free selection, subject to existing content permissions. Where Google Places is enabled, matching withdrawn or locked place IDs are excluded.
 - Three assistant requests that return recommendation cards are included. Validation questions, missing context and service failures do not consume quota.
 - `GET /api/mobile/pass/status` returns the authoritative trial state. `POST /api/mobile/pass/redeem` verifies an unused paid builder PIN, transfers the existing draft to that grant, revokes the trial and issues a new Builder session.
 

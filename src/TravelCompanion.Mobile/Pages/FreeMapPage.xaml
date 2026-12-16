@@ -149,9 +149,9 @@
                     </VerticalStackLayout>
 
                     <VerticalStackLayout Spacing="4" IsVisible="{Binding ShowMapSummary}">
-                        <Label Text="{Binding [UxFreeRadius], Source={x:Static services:LocalizationResourceManager.Instance}}" CharacterSpacing="3" FontSize="10" FontAttributes="Bold" TextColor="{StaticResource EditorialMuted}" />
+                        <Label Text="{Binding [UxFreeSelection], Source={x:Static services:LocalizationResourceManager.Instance}}" CharacterSpacing="3" FontSize="10" FontAttributes="Bold" TextColor="{StaticResource EditorialMuted}" />
                         <Label Text="{Binding MapSummary}" FontFamily="serif" FontSize="20" TextColor="#1A1714" />
-                        <Label Text="{Binding [UxTapPin], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="13" TextColor="#6E675F" />
+                        <Label IsVisible="{Binding HasMarkers}" Text="{Binding [UxTapPin], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="13" TextColor="#6E675F" />
                         <Button Text="{Binding [UxCreateTripTrial], Source={x:Static services:LocalizationResourceManager.Instance}}"
                                 Command="{Binding StartFreeBuilderCommand}"
                                 Margin="0,8,0,0"

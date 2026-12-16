@@ -79,8 +79,10 @@ public sealed class OfflineSyncCoordinator(
         bool force,
         CancellationToken cancellationToken = default)
     {
+        var context = sessionService.ContextVersion;
+        bool IsCurrent() => sessionService.ContextVersion == context && sessionService.HasKnownValidAccess;
         var comparison = await syncStateStore.CheckAsync(force, cancellationToken).ConfigureAwait(false);
-        if (comparison is null) return;
+        if (comparison is null || !IsCurrent()) return;
 
         if (comparison.RequiresScopeRecovery)
         {
@@ -119,13 +121,23 @@ public sealed class OfflineSyncCoordinator(
 
         if (comparison.CatalogChanged)
         {
+            // A cold start can have a persisted bootstrap without a corresponding memory entry.
+            var cached = await bootstrapStore.GetCachedAsync(comparison.Current.DestinationSlug, cancellationToken)
+                .ConfigureAwait(false);
+            if (!IsCurrent()) return;
             discoverStore.Invalidate();
             var discover = await discoverStore.RefreshAsync(token, comparison.Current.DestinationSlug, cancellationToken).ConfigureAwait(false);
-            if (discover is not null)
+            if (!IsCurrent()) return;
+            if (discover is not null && cached is not null)
             {
                 var packages = await apiClient.GetPackagesAsync(comparison.Current.DestinationSlug, token, cancellationToken).ConfigureAwait(false);
-                await bootstrapStore.ApplyCatalogAsync(discover, packages, cancellationToken).ConfigureAwait(false);
+                if (!IsCurrent()) return;
+                if (await bootstrapStore.ApplyCatalogAsync(discover, packages, cancellationToken).ConfigureAwait(false))
+                    await syncStateStore.AcknowledgeCatalogAsync(comparison.Current, context, cancellationToken).ConfigureAwait(false);
             }
+            else if (discover is not null)
+                await syncStateStore.AcknowledgeCatalogAsync(comparison.Current, context, cancellationToken).ConfigureAwait(false);
+            if (!IsCurrent()) return;
         }
 
         if (comparison.ItineraryChanged)

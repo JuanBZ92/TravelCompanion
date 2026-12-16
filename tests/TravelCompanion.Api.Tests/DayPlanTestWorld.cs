@@ -81,7 +81,7 @@ internal sealed record DayPlanTestWorld(AppUser User, Trip Trip, BuilderAccessGr
                 Tags = food ? ["food", "restaurant", "breakfast", "lunch", "dinner"] : ["culture", "museum"],
                 PriceLevel = "medium", Latitude = city == "Tokyo" ? 35.665m : 35.011m,
                 Longitude = city == "Tokyo" ? 139.77m : 135.768m, SuggestedDurationMinutes = 60,
-                OpeningHours = "08:00-23:00", Rating = 4.5, AccessLevel = ContentAccessLevel.Free
+                OpeningHours = "08:00-23:00", Rating = 4.5, IsFreePreview = true, AccessLevel = ContentAccessLevel.Free
             });
         }
         for (var i = 0; i < existing; i++)

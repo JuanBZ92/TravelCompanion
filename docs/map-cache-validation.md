@@ -22,7 +22,7 @@ Mobile suite: 89 passing tests. Android Debug build checked locally. These check
 - Free and paid: select a pin, pan and zoom, switch Map → Today → Map repeatedly. Check the same camera, gold pin and card, with no full pin redraw.
 - Refresh an unchanged catalog, then one with additions/removals or changed coordinates/access. Check only affected pins, preserved camera, and dismissal of a removed selection.
 - Switch city, trip, language and account; log out and back in. Verify old cards/pins never appear in the new context.
-- Return offline and resume after suspension/native handler recreation. Verify retained content, camera and free-radius overlay.
+- Return offline and resume after suspension/native handler recreation. Verify retained content, camera, exact pin locations and the locked-place prompt. Verify that caches from the previous radius-based policy are ignored.
 - Repeat native checks on iOS. No physical Android or iOS validation is claimed by this change.
 
 No backend contract, migration or new package is required. Camera restoration across a full process restart is outside this change.

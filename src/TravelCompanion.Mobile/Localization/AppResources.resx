@@ -362,7 +362,7 @@ Your way.</value></data>
   <data name="PaywallHeroBody" xml:space="preserve"><value>Recommendations personally selected, one by one. Discover thoughtfully chosen places and make Japan your own.</value></data>
   <data name="PaywallIncluded" xml:space="preserve"><value>YOUR TRIP, FROM START TO FINISH</value></data>
   <data name="PaywallCatalogTitle" xml:space="preserve"><value>Personally curated, place by place</value></data>
-  <data name="PaywallCatalogBody" xml:space="preserve"><value>Every YUKU recommendation is personally selected. Explore more of our collection of cafés, restaurants and places to discover, beyond the free area.</value></data>
+  <data name="PaywallCatalogBody" xml:space="preserve"><value>Every YUKU recommendation is personally selected. Explore more of our collection of cafés, restaurants and places to discover.</value></data>
   <data name="PaywallPlannerTitle" xml:space="preserve"><value>Every day, your way</value></data>
   <data name="PaywallPlannerBody" xml:space="preserve"><value>Go from 3 days on Free to planning every day of your trip. Adjust your plans while your pass is active.</value></data>
   <data name="PaywallAssistantTitle" xml:space="preserve"><value>Ideas to keep exploring</value></data>
@@ -687,13 +687,13 @@ Your way.</value></data>
   <data name="UxMapCurated" xml:space="preserve"><value>Curated map</value></data>
   <data name="UxMapExplore" xml:space="preserve"><value>EXPLORE · YUKU JAPAN</value></data>
   <data name="UxChangePin" xml:space="preserve"><value>Change PIN</value></data>
-  <data name="UxLockedPlace" xml:space="preserve"><value>There is a YUKU recommendation in this area</value></data>
-  <data name="UxLockedPlaceHelp" xml:space="preserve"><value>Open the pass to discover this place and its details.</value></data>
+  <data name="UxLockedPlace" xml:space="preserve"><value>This recommendation requires a pass</value></data>
+  <data name="UxLockedPlaceHelp" xml:space="preserve"><value>Activate your pass to see the name and details of this place.</value></data>
   <data name="UxRequestAccess" xml:space="preserve"><value>Request access</value></data>
   <data name="UxHavePin" xml:space="preserve"><value>I have a PIN</value></data>
   <data name="UxCreateTrip" xml:space="preserve"><value>Create my free itinerary</value></data>
   <data name="UxActivatePass" xml:space="preserve"><value>Activate pass</value></data>
-  <data name="UxFreeRadius" xml:space="preserve"><value>FREE AREA</value></data>
+  <data name="UxFreeSelection" xml:space="preserve"><value>FREE PREVIEW</value></data>
   <data name="UxTapPin" xml:space="preserve"><value>Tap a pin to explore.</value></data>
   <data name="UxCreateTripTrial" xml:space="preserve"><value>Create my free itinerary · 30 min</value></data>
   <data name="UxHavePass" xml:space="preserve"><value>I already bought the pass</value></data>
@@ -945,7 +945,7 @@ Your way.</value></data>
   <data name="MapOfflineSaved" xml:space="preserve"><value>Offline · saved {0:dd/MM HH:mm}</value></data>
   <data name="MapRating" xml:space="preserve"><value>Rating {0:0.0}</value></data>
   <data name="MapDistanceFromCenter" xml:space="preserve"><value>{0:0.0} km from the center</value></data>
-  <data name="MapSummaryCounts" xml:space="preserve"><value>{0} places unlocked · {1} to discover</value></data>
+  <data name="MapSummaryCounts" xml:space="preserve"><value>{0} free · {1} with a pass</value></data>
   <data name="MapLockedPinTitle" xml:space="preserve"><value>YUKU content</value></data>
   <data name="MapSessionRequired" xml:space="preserve"><value>Your session ended. Sign in again to open the map.</value></data>
   <data name="MapOpenFailed" xml:space="preserve"><value>Couldn’t open Google Maps.</value></data>

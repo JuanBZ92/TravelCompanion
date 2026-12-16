@@ -322,7 +322,7 @@ public sealed class MobileController(
             return NotFound();
         }
         if (IsRestrictedCatalog(await sessionService.GetSessionAccessModeAsync(HttpContext, cancellationToken))
-            && !await freeTrialAccessService.IsRecommendationInFreeRadiusAsync(recommendation, cancellationToken))
+            && !await freeTrialAccessService.IsFreeRecommendationAsync(recommendation, cancellationToken))
         {
             return NotFound();
         }
@@ -692,12 +692,12 @@ public sealed class MobileController(
     private async Task<IReadOnlyList<RecommendationDto>> GetUnlockedRecommendationsAsync(
         Guid destinationId,
         UserEntitlementsDto entitlements,
-        bool freeRadiusOnly,
+        bool freePreviewOnly,
         CancellationToken cancellationToken)
     {
-        var recommendations = await dbContext.Recommendations
-            .AsNoTracking()
-            .UnlockedFor(destinationId, entitlements)
+        var catalog = dbContext.Recommendations.AsNoTracking().UnlockedFor(destinationId, entitlements);
+        if (freePreviewOnly) catalog = catalog.ForFreePreview();
+        var recommendations = await catalog
             .OrderBy(recommendation => recommendation.Title)
             .ThenBy(recommendation => recommendation.Id)
             .Select(recommendation => new
@@ -707,16 +707,10 @@ public sealed class MobileController(
             })
             .ToListAsync(cancellationToken);
 
-        var visibleRecommendations = freeRadiusOnly
-            ? await freeTrialAccessService.FilterToFreeRadiusAsync(
-                recommendations.Select(result => result.Recommendation),
-                destinationId,
-                cancellationToken)
-            : recommendations.Select(result => result.Recommendation).ToList();
         var packageIdsByRecommendation = recommendations.ToDictionary(
             result => result.Recommendation.Id,
             result => (IReadOnlyList<Guid>)result.PackageIds);
-        return visibleRecommendations
+        return recommendations.Select(result => result.Recommendation)
             .Select(recommendation => ToRecommendationDto(recommendation, useSummaryDescription: false) with
             {
                 PackageIds = packageIdsByRecommendation.GetValueOrDefault(recommendation.Id, [])

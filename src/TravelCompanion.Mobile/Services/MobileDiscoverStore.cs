@@ -207,9 +207,9 @@ public sealed class MobileDiscoverStore(
             GetCacheKeySuffix(userId)).ConfigureAwait(false);
     }
 
-    private static string GetCacheKey(Guid? userId, Guid? tripId, string cacheScope)
+    private string GetCacheKey(Guid? userId, Guid? tripId, string cacheScope)
     {
-        return $"mobile-discover-{cacheScope}-trip-{tripId?.ToString() ?? "auto"}{GetCacheKeySuffix(userId)}";
+        return $"mobile-discover-{sessionService.CatalogCachePrefix}{cacheScope}-trip-{tripId?.ToString() ?? "auto"}{GetCacheKeySuffix(userId)}";
     }
 
     private static string GetCacheKeySuffix(Guid? userId) =>

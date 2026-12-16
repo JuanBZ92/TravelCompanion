@@ -56,6 +56,10 @@ public sealed class RecommendationsController(
                 && !recommendation.Packages.Any())
             .AsQueryable();
 
+        if (await sessionService.GetSessionAccessModeAsync(HttpContext, cancellationToken)
+            is SessionAccessMode.FreeMapPreview or SessionAccessMode.BuilderReadOnly)
+            query = query.ForFreePreview();
+
         if (!string.IsNullOrWhiteSpace(destinationSlug))
         {
             query = query.Where(recommendation => recommendation.Destination != null

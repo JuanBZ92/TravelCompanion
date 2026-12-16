@@ -257,24 +257,22 @@ public sealed class TravelRecommendationPlanningService(
                         || (item.AccessLevel == ContentAccessLevel.Subscription && subscriptions.Contains(item.DestinationId))));
         if (onlyRecommendationIds is not null)
             query = query.Where(item => onlyRecommendationIds.Contains(item.Id));
+        if (freeTrialAccessService is not null &&
+            await freeTrialAccessService.GetGrantAsync(user.Id, cancellationToken) is { } trialGrant)
+            query = query.ForFreePreview().Where(item => item.DestinationId == trialGrant.DestinationId);
         var candidates = await query.OrderBy(item => item.Title).ThenBy(item => item.Id).Select(item => new Recommendation
         {
             Id = item.Id, DestinationId = item.DestinationId, Title = item.Title,
             Category = item.Category, Neighborhood = item.Neighborhood, Description = item.Description,
             AccessLevel = item.AccessLevel, Latitude = item.Latitude, Longitude = item.Longitude
         }).ToListAsync(cancellationToken);
-        var trialGrant = freeTrialAccessService is null
-            ? null : await freeTrialAccessService.GetGrantAsync(user.Id, cancellationToken);
-        if (trialGrant is not null)
-            candidates = (await freeTrialAccessService!.FilterToFreeRadiusAsync(
-                candidates, trialGrant.DestinationId, cancellationToken)).ToList();
         var cityMatches = candidates.Where(item =>
             item.Neighborhood.Contains(city, StringComparison.OrdinalIgnoreCase)
             || item.Description.Contains(city, StringComparison.OrdinalIgnoreCase)).ToList();
         var selected = cityMatches.Count > 0 ? cityMatches : candidates;
         if (selected.Count == 0) return [];
         var ids = selected.Select(item => item.Id).ToArray();
-        var details = await dbContext.Recommendations.AsNoTracking().Include(item => item.Packages)
+        var details = await query.Include(item => item.Packages)
             .Where(item => ids.Contains(item.Id)).ToDictionaryAsync(item => item.Id, cancellationToken);
         // Preserve candidate ordering, including ties, across the detail query.
         return selected.Where(item => details.ContainsKey(item.Id)).Select(item => details[item.Id]).ToList();

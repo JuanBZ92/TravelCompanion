@@ -121,14 +121,9 @@ public sealed class FreeMapModel(TravelCompanionDbContext dbContext) : PageModel
             ModelState.AddModelError($"{nameof(Input)}.{nameof(Input.CenterLongitude)}", "La longitud debe estar entre -180 y 180.");
         }
 
-        if (Input.FreeRadiusKm is < 0.25m or > 10m)
+        if (Input.CoverageRadiusKm is < 1m or > 100m)
         {
-            ModelState.AddModelError($"{nameof(Input)}.{nameof(Input.FreeRadiusKm)}", "El radio gratuito debe estar entre 0.25 y 10 km.");
-        }
-
-        if (Input.CoverageRadiusKm < Input.FreeRadiusKm || Input.CoverageRadiusKm > 100m)
-        {
-            ModelState.AddModelError($"{nameof(Input)}.{nameof(Input.CoverageRadiusKm)}", "La cobertura debe ser mayor al radio gratuito y no superar 100 km.");
+            ModelState.AddModelError($"{nameof(Input)}.{nameof(Input.CoverageRadiusKm)}", "La cobertura debe estar entre 1 y 100 km.");
         }
 
         if (!string.IsNullOrWhiteSpace(Input.ContactUrl)
@@ -159,7 +154,6 @@ public sealed class FreeMapModel(TravelCompanionDbContext dbContext) : PageModel
                 city.Destination!.Name,
                 city.CenterLatitude,
                 city.CenterLongitude,
-                city.FreeRadiusKm,
                 city.CoverageRadiusKm,
                 city.IsEnabled,
                 dbContext.Recommendations.Count(recommendation =>
@@ -175,7 +169,6 @@ public sealed class FreeMapModel(TravelCompanionDbContext dbContext) : PageModel
         string DestinationName,
         decimal CenterLatitude,
         decimal CenterLongitude,
-        decimal FreeRadiusKm,
         decimal CoverageRadiusKm,
         bool IsEnabled,
         int RecommendationCount);
@@ -188,7 +181,6 @@ public sealed class FreeMapModel(TravelCompanionDbContext dbContext) : PageModel
         public string DisplayName { get; set; } = string.Empty;
         public decimal CenterLatitude { get; set; }
         public decimal CenterLongitude { get; set; }
-        public decimal FreeRadiusKm { get; set; } = 2m;
         public decimal CoverageRadiusKm { get; set; } = 25m;
         public int SortOrder { get; set; }
         public bool IsEnabled { get; set; } = true;
@@ -202,7 +194,6 @@ public sealed class FreeMapModel(TravelCompanionDbContext dbContext) : PageModel
             DisplayName = city.DisplayName,
             CenterLatitude = city.CenterLatitude,
             CenterLongitude = city.CenterLongitude,
-            FreeRadiusKm = city.FreeRadiusKm,
             CoverageRadiusKm = city.CoverageRadiusKm,
             SortOrder = city.SortOrder,
             IsEnabled = city.IsEnabled,
@@ -216,7 +207,6 @@ public sealed class FreeMapModel(TravelCompanionDbContext dbContext) : PageModel
             city.DisplayName = DisplayName.Trim();
             city.CenterLatitude = CenterLatitude;
             city.CenterLongitude = CenterLongitude;
-            city.FreeRadiusKm = FreeRadiusKm;
             city.CoverageRadiusKm = CoverageRadiusKm;
             city.SortOrder = SortOrder;
             city.IsEnabled = IsEnabled;

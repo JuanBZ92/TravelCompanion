@@ -101,6 +101,10 @@ builder.Services.AddRateLimiter(options =>
             CreateFixedWindowPartition(httpContext, "global", 240, TimeSpan.FromMinutes(1))));
     options.AddPolicy("ItineraryRoutes", httpContext =>
         CreateFixedWindowPartition(httpContext, "routes", 60, TimeSpan.FromMinutes(1)));
+    options.AddPolicy("YukuPublish", httpContext =>
+        CreateFixedWindowPartition(httpContext, "yuku-publish", 30, TimeSpan.FromMinutes(1)));
+    options.AddPolicy("YukuCatalog", httpContext =>
+        CreateFixedWindowPartition(httpContext, "yuku-catalog", 120, TimeSpan.FromMinutes(1)));
     options.AddPolicy("PinLogin", httpContext =>
         CreateFixedWindowPartition(httpContext, "pin", 8, TimeSpan.FromMinutes(1)));
     options.AddPolicy("PasswordLogin", httpContext =>
@@ -112,6 +116,8 @@ builder.Services.AddRateLimiter(options =>
 });
 builder.Services.Configure<AdminAuthOptions>(
     builder.Configuration.GetSection(AdminAuthOptions.SectionName));
+builder.Services.Configure<YukuPublishingOptions>(
+    builder.Configuration.GetSection(YukuPublishingOptions.SectionName));
 builder.Services.Configure<ObservabilityOptions>(
     builder.Configuration.GetSection(ObservabilityOptions.SectionName));
 builder.Services.Configure<OpenAiTravelOptions>(
@@ -204,6 +210,7 @@ builder.Services.AddScoped<ITodayRecommendationService, TodayRecommendationServi
 builder.Services.AddScoped<YukuJapanRecommendationImportService>();
 builder.Services.AddScoped<TripWorkbookImportService>();
 builder.Services.AddScoped<YukuTripSyncService>();
+builder.Services.AddScoped<YukuCatalogSyncService>();
 builder.Services.AddScoped<TripPlanEditorService>();
 builder.Services.AddScoped<ExternalPlaceInsightsService>();
 builder.Services.AddSingleton<TravelAssistantTelemetry>();

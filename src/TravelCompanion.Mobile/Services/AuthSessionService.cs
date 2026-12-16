@@ -53,6 +53,8 @@ public sealed class AuthSessionService
         }
     }
 
+    internal string CatalogCachePrefix => AccessMode is SessionAccessMode.FreeMapPreview or SessionAccessMode.BuilderReadOnly
+        ? "free-selection-" : string.Empty;
     public bool IsFreeMapPreview => AccessMode == SessionAccessMode.FreeMapPreview;
     public ExperienceMode ExperienceMode
     {

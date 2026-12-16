@@ -307,7 +307,7 @@ public sealed class DayPlanServiceTests
     }
 
     [Fact]
-    public async Task Saved_dietary_rules_free_radius_and_content_permissions_are_applied_to_every_day()
+    public async Task Saved_dietary_rules_free_selection_and_content_permissions_are_applied_to_every_day()
     {
         await using var db = CreateDb();
         var world = await DayPlanTestWorld.SeedAsync(db, trial: true);
@@ -315,8 +315,7 @@ public sealed class DayPlanServiceTests
         var catalog = await db.Recommendations.ToListAsync();
         foreach (var food in catalog.Where(item => item.Category == "Food")) food.Tags.Add("vegan");
         var outside = catalog.First(item => item.Category == "Food");
-        outside.Latitude = 0;
-        outside.Longitude = 0;
+        outside.IsFreePreview = false;
         var denied = catalog.First(item => item.Category == "Culture");
         denied.AccessLevel = ContentAccessLevel.AdminOnly;
         var unproven = catalog.Last(item => item.Category == "Food");

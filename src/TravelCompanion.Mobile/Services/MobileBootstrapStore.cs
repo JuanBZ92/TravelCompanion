@@ -195,7 +195,9 @@ public sealed class MobileBootstrapStore(
 
     public async Task<bool> ApplyDiscoverAsync(MobileDiscoverDto discover, CancellationToken cancellationToken = default)
     {
-        if (_current is null || _current.Destination.Id != discover.Destination.Id) return false;
+        if (_current is null || _current.Destination.Id != discover.Destination.Id
+            || _currentUserId != sessionService.CurrentUserId || _currentTripId != sessionService.CurrentTripId
+            || _currentLocale != Locale || !sessionService.HasKnownValidAccess) return false;
         CancelActiveRefresh();
         Interlocked.Increment(ref _generation);
         await SaveCurrentAsync(_current with
@@ -271,9 +273,11 @@ public sealed class MobileBootstrapStore(
         _currentSavedAt = savedAt;
         _invalidated = false;
         var scope = NormalizeCacheScope(updated.Destination.Slug);
+        var userId = _currentUserId;
+        var tripId = _currentTripId;
         var metadata = await CreateMetadataAsync(updated, cancellationToken).ConfigureAwait(false);
-        await offlineCacheService.SaveAsync(GetCacheKey(_currentUserId, _currentTripId, "auto"), updated, metadata, cancellationToken).ConfigureAwait(false);
-        await offlineCacheService.SaveAsync(GetCacheKey(_currentUserId, _currentTripId, scope), updated, metadata, cancellationToken).ConfigureAwait(false);
+        await offlineCacheService.SaveAsync(GetCacheKey(userId, tripId, "auto"), updated, metadata, cancellationToken).ConfigureAwait(false);
+        await offlineCacheService.SaveAsync(GetCacheKey(userId, tripId, scope), updated, metadata, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<bool> UpsertScheduleItemAsync(
@@ -368,9 +372,9 @@ public sealed class MobileBootstrapStore(
             GetCacheKeySuffix(userId)).ConfigureAwait(false);
     }
 
-    private static string GetCacheKey(Guid? userId, Guid? tripId, string cacheScope)
+    private string GetCacheKey(Guid? userId, Guid? tripId, string cacheScope)
     {
-        return $"mobile-bootstrap-{cacheScope}-trip-{tripId?.ToString() ?? "auto"}{GetCacheKeySuffix(userId)}";
+        return $"mobile-bootstrap-{sessionService.CatalogCachePrefix}{cacheScope}-trip-{tripId?.ToString() ?? "auto"}{GetCacheKeySuffix(userId)}";
     }
 
     private static string GetCacheKeySuffix(Guid? userId) =>

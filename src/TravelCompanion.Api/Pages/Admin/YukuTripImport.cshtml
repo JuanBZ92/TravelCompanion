@@ -37,6 +37,10 @@
     <section class="panel">
         <h2>@plan.Title</h2>
         <p>@export.SourceKey · Versión de Yuku del @export.UpdatedAtUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC</p>
+        @if (preview.TripId is { } tripId)
+        {
+            <p class="form-hint">Vínculo con Yuku · ID de TravelCompanion <code>@tripId</code> · Revisión @preview.Revision</p>
+        }
         <p><strong>@(preview.TripId is null ? "Crear viaje Premium" :
                 preview.Changed ? $"Actualizar viaje Premium desde la revisión {preview.Revision}" : "Sin cambios para el viajero")</strong></p>
         <p>@plan.Days.Length días · @visits.Count selecciones · @visits.Count(v => v.Booked) reservas confirmadas · @visits.Count(v => v.Code.Length > 0) códigos compartidos</p>
