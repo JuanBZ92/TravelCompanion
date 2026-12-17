@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TravelCompanion.Api.Data;
@@ -29,13 +31,11 @@ public sealed class MobileController(
             return Unauthorized();
         }
 
-        var trialAccess = access.Session.AccessMode == SessionAccessMode.FreeMapPreview
-            ? await freeTrialAccessService.GetStatusAsync(access.User.Id, cancellationToken)
-            : null;
-        var visibleTripId = trialAccess?.State == TrialAccessState.Expired ? null : access.TripId;
+        var trialAccess = access.TrialAccess;
+        var visibleTripId = VisibleTripId(access);
         var trip = visibleTripId.HasValue
             ? await dbContext.Trips.AsNoTracking()
-                .Where(item => item.Id == visibleTripId.Value && item.AppUserId == access.User.Id)
+                .Where(item => item.Id == visibleTripId.Value && item.AppUserId == access.User.Id && !item.IsArchived)
                 .Select(item => new { item.Id, item.DestinationId, item.PlanRevision, DestinationSlug = item.Destination!.Slug })
                 .SingleOrDefaultAsync(cancellationToken)
             : null;
@@ -43,7 +43,7 @@ public sealed class MobileController(
         var destination = trip is not null
             ? new { Id = trip.DestinationId, Slug = trip.DestinationSlug }
             : await dbContext.BuilderAccessGrants.AsNoTracking()
-                .Where(grant => grant.AppUserId == access.User.Id
+                .Where(grant => grant.AppUserId == access.User.Id && grant.TripId == access.TripId
                     && grant.Status == BuilderAccessStatus.Active
                     && grant.RevokedAtUtc == null
                     && (!grant.ExpiresAtUtc.HasValue || grant.ExpiresAtUtc > DateTimeOffset.UtcNow))
@@ -108,7 +108,7 @@ public sealed class MobileController(
             TrialAccess: trialAccess,
             AccessMode: access.Session.AccessMode,
             CatalogAvailable: catalogAvailable);
-        var etag = $"\"m2-{state.CatalogAvailable}-{state.TripId:N}-{state.DestinationId:N}-{state.CatalogVersion}-{state.ItineraryVersion}-{state.DocumentsVersion}-{state.TodayPersonalizationVersion}-{state.FreeCatalogVersion}-{state.Capabilities.CanViewFullMap}-{state.Capabilities.CanSearchGooglePlaces}-{state.Capabilities.CanEditItinerary}-{state.Capabilities.HasCuratedDocs}-{state.Capabilities.RequiresTripSetup}-{state.Capabilities.CanCalculateRoutes}-{state.AccessExpiresAtUtc.UtcTicks}\"";
+        var etag = CreateSyncETag(access.User.Id, state);
         Response.Headers.ETag = etag;
         if (Request.Headers.IfNoneMatch.Any(value => string.Equals(value, etag, StringComparison.Ordinal)))
         {
@@ -116,6 +116,12 @@ public sealed class MobileController(
         }
 
         return Ok(state);
+    }
+
+    internal static string CreateSyncETag(Guid userId, MobileSyncStateDto state)
+    {
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new { userId, state });
+        return $"\"m3-{Convert.ToHexString(SHA256.HashData(payload))}\"";
     }
 
     [HttpGet("discover")]
@@ -147,7 +153,7 @@ public sealed class MobileController(
 
         var entitlements = ToEntitlementsDto(user);
         var recommendationsStopwatch = Stopwatch.StartNew();
-        var isFreePreview = IsRestrictedCatalog(await sessionService.GetSessionAccessModeAsync(HttpContext, cancellationToken));
+        var isFreePreview = RecommendationAccessQuery.IsRestrictedCatalog(await sessionService.GetSessionAccessModeAsync(HttpContext, cancellationToken));
         var recommendations = await GetUnlockedRecommendationsAsync(destination.Id, entitlements, isFreePreview, cancellationToken);
         recommendationsStopwatch.Stop();
         operation.Rows = recommendations.Count;
@@ -178,8 +184,8 @@ public sealed class MobileController(
         [FromQuery] decimal? longitude = null,
         CancellationToken cancellationToken = default)
     {
-        var user = await sessionService.GetUserAsync(HttpContext, cancellationToken);
-        if (user is null)
+        var access = await accessService.GetAsync(HttpContext, cancellationToken);
+        if (access is null)
         {
             return Unauthorized();
         }
@@ -187,18 +193,13 @@ public sealed class MobileController(
         var currentLocation = latitude.HasValue && longitude.HasValue
             ? new GeoPointDto(latitude.Value, longitude.Value)
             : null;
-        var sessionTripId = await sessionService.GetSessionTripIdAsync(HttpContext, cancellationToken);
-        if (await sessionService.GetSessionAccessModeAsync(HttpContext, cancellationToken) == SessionAccessMode.FreeMapPreview
-            && (await freeTrialAccessService.GetStatusAsync(user.Id, cancellationToken)).State == TrialAccessState.Expired)
-        {
-            sessionTripId = null;
-        }
         var today = await todayRecommendationService.GetTodayAsync(
-            user,
-            sessionTripId,
+            access.User,
+            VisibleTripId(access),
             date,
             currentLocation,
-            cancellationToken);
+            cancellationToken,
+            access.Session.AccessMode);
 
         return today is null ? NotFound() : Ok(today);
     }
@@ -209,24 +210,19 @@ public sealed class MobileController(
         [FromBody] RecommendationSignalRequest request,
         CancellationToken cancellationToken = default)
     {
-        var user = await sessionService.GetUserAsync(HttpContext, cancellationToken);
-        if (user is null)
+        var access = await accessService.GetAsync(HttpContext, cancellationToken);
+        if (access is null)
         {
             return Unauthorized();
         }
 
-        var sessionTripId = await sessionService.GetSessionTripIdAsync(HttpContext, cancellationToken);
-        if (await sessionService.GetSessionAccessModeAsync(HttpContext, cancellationToken) == SessionAccessMode.FreeMapPreview
-            && (await freeTrialAccessService.GetStatusAsync(user.Id, cancellationToken)).State == TrialAccessState.Expired)
-        {
-            sessionTripId = null;
-        }
         var response = await todayRecommendationService.RecordSignalAsync(
-            user,
+            access.User,
             id,
-            sessionTripId,
+            VisibleTripId(access),
             request,
-            cancellationToken);
+            cancellationToken,
+            access.Session.AccessMode);
 
         return response.Accepted ? Ok(response) : BadRequest(response);
     }
@@ -240,19 +236,15 @@ public sealed class MobileController(
         var totalStopwatch = Stopwatch.StartNew();
 
         var userStopwatch = Stopwatch.StartNew();
-        var user = await sessionService.GetUserAsync(HttpContext, cancellationToken);
+        var access = await accessService.GetAsync(HttpContext, cancellationToken);
         userStopwatch.Stop();
-        if (user is null)
+        if (access is null)
         {
             return Unauthorized();
         }
 
-        var sessionTripId = await sessionService.GetSessionTripIdAsync(HttpContext, cancellationToken);
-        if (await sessionService.GetSessionAccessModeAsync(HttpContext, cancellationToken) == SessionAccessMode.FreeMapPreview
-            && (await freeTrialAccessService.GetStatusAsync(user.Id, cancellationToken)).State == TrialAccessState.Expired)
-        {
-            sessionTripId = null;
-        }
+        var user = access.User;
+        var sessionTripId = VisibleTripId(access);
         var destinationStopwatch = Stopwatch.StartNew();
         var destination = string.IsNullOrWhiteSpace(destinationSlug) && sessionTripId.HasValue
             ? await FindDestinationForTripAsync(user.Id, sessionTripId.Value, cancellationToken)
@@ -266,7 +258,7 @@ public sealed class MobileController(
 
         var entitlements = ToEntitlementsDto(user);
         var recommendationsStopwatch = Stopwatch.StartNew();
-        var isFreePreview = IsRestrictedCatalog(await sessionService.GetSessionAccessModeAsync(HttpContext, cancellationToken));
+        var isFreePreview = RecommendationAccessQuery.IsRestrictedCatalog(access.Session.AccessMode);
         var catalogAvailable = true;
         IReadOnlyList<RecommendationDto> unlockedRecommendations;
         try
@@ -290,7 +282,8 @@ public sealed class MobileController(
         packagesStopwatch.Stop();
 
         var scheduleStopwatch = Stopwatch.StartNew();
-        var schedule = await FindScheduleAsync(user.Id, sessionTripId, cancellationToken);
+        var schedule = sessionTripId.HasValue || access.Session.AccessMode == SessionAccessMode.Trip
+            ? await FindScheduleAsync(user.Id, sessionTripId, cancellationToken) : null;
         scheduleStopwatch.Stop();
         totalStopwatch.Stop();
 
@@ -376,7 +369,7 @@ public sealed class MobileController(
     {
         var place = (await PlaceCatalog.ReadAsync(dbContext, placeSource, ct)).Places.FirstOrDefault(item => item.Id == id);
         if (place is null || !IsRecommendationUnlocked(place, ToEntitlementsDto(user))) return null;
-        if (IsRestrictedCatalog(await sessionService.GetSessionAccessModeAsync(HttpContext, ct))
+        if (RecommendationAccessQuery.IsRestrictedCatalog(await sessionService.GetSessionAccessModeAsync(HttpContext, ct))
             && !await freeTrialAccessService.IsFreeRecommendationAsync(place, ct)) return null;
         return place;
     }
@@ -459,7 +452,7 @@ public sealed class MobileController(
             .Include(existingTrip => existingTrip.Reservations)
             .Include(existingTrip => existingTrip.Reservations).ThenInclude(reservation => reservation.TripDayBlock)
             .Where(existingTrip => existingTrip.PublicationStatus == TripPublicationStatus.Published
-                && existingTrip.AppUserId == userId);
+                && existingTrip.AppUserId == userId && !existingTrip.IsArchived);
 
         if (sessionTripId.HasValue)
         {
@@ -788,8 +781,10 @@ public sealed class MobileController(
             recommendation.Packages.Select(package => package.Id).ToList());
     }
 
-    private static bool IsRestrictedCatalog(SessionAccessMode? mode) =>
-        mode is SessionAccessMode.FreeMapPreview or SessionAccessMode.BuilderReadOnly;
+    private static Guid? VisibleTripId(TravelerAccessContext access) =>
+        access.Session.AccessMode == SessionAccessMode.FreeMapPreview
+            && access.TrialAccess?.State is not (TrialAccessState.NotStarted or TrialAccessState.Editing or TrialAccessState.ReadOnly)
+            ? null : access.TripId;
 
     private static string FormatServerTiming(params (string Name, double DurationMs)[] timings)
     {

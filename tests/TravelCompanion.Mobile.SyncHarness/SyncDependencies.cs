@@ -1,0 +1,181 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using TravelCompanion.Shared;
+using TravelCompanion.Shared.Dtos;
+
+namespace TravelCompanion.Mobile.Services;
+
+public sealed class AuthSessionService
+{
+    public Guid? CurrentUserId { get; set; } = Guid.NewGuid();
+    public bool HasSession => CurrentUserId.HasValue;
+    public Guid? CurrentTripId { get; set; } = Guid.NewGuid();
+    public long ContextVersion { get; set; } = 1;
+    public bool HasKnownValidAccess { get; set; } = true;
+    public SessionAccessMode AccessMode { get; set; } = SessionAccessMode.Builder;
+    public bool IsFreeMapPreview => AccessMode == SessionAccessMode.FreeMapPreview;
+    public string CatalogCachePrefix => AccessMode is SessionAccessMode.FreeMapPreview or SessionAccessMode.BuilderReadOnly
+        ? "free-selection-" : string.Empty;
+    public string Token { get; set; } = "synthetic-a";
+    public Task<string?> GetTokenAsync() => Task.FromResult<string?>(Token);
+    internal void ExpireIfCurrent(long expectedVersion)
+    {
+        if (ContextVersion == expectedVersion) HasKnownValidAccess = false;
+    }
+    public void ApplySyncState(MobileSyncStateDto state)
+    {
+        AccessMode = state.AccessMode ?? AccessMode;
+        HasKnownValidAccess = state.AccessExpiresAtUtc > DateTimeOffset.UtcNow;
+        if (state.TrialAccess?.IsTrial == true) ContextVersion++;
+    }
+}
+
+public sealed record MobileSyncCheckResult(ApiCallStatus Status, MobileSyncStateDto? State, string? ETag, bool NotModified);
+
+public sealed class TravelCompanionApiClient
+{
+    public required MobileSyncStateDto State { get; set; }
+    public required MobileBootstrapDto Bootstrap { get; set; }
+    public int ScheduleRequests { get; private set; }
+    public int BootstrapRequests { get; private set; }
+    public bool ScheduleUnavailable { get; set; }
+    public Func<Task>? BeforeScheduleResponse { get; set; }
+    public Func<Task>? BeforeSyncResponse { get; set; }
+    public ApiCallStatus SyncStatus { get; set; } = ApiCallStatus.Success;
+    public ApiCallStatus BootstrapStatus { get; set; } = ApiCallStatus.Success;
+    public string? LastSyncETag { get; private set; }
+    public List<int> Responses { get; } = [];
+    public List<SaveItineraryItemRequest> Saves { get; } = [];
+    public Func<SaveItineraryItemRequest, CancellationToken, Task<SaveItineraryItemResponse?>>? SaveHandler { get; set; }
+
+    public Task<SaveItineraryItemResponse?> SaveItineraryItemAsync(
+        string token, SaveItineraryItemRequest request, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Saves.Add(request);
+        return SaveHandler?.Invoke(request, cancellationToken)
+            ?? throw new InvalidOperationException("Unexpected itinerary write");
+    }
+
+    public async Task<MobileSyncCheckResult> GetMobileSyncStateAsync(string token, string? etag, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        LastSyncETag = etag;
+        var state = State;
+        var current = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(state)));
+        var unchanged = current == etag;
+        Responses.Add(unchanged ? 304 : 200);
+        if (BeforeSyncResponse is { } wait) await wait();
+        if (SyncStatus != ApiCallStatus.Success) return new(SyncStatus, null, null, false);
+        return new MobileSyncCheckResult(ApiCallStatus.Success, unchanged ? null : state, current, unchanged);
+    }
+    public async Task<TripScheduleDto?> GetScheduleAsync(string token, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ScheduleRequests++;
+        var result = ScheduleUnavailable ? null : Bootstrap.Schedule;
+        if (BeforeScheduleResponse is { } wait) await wait();
+        return result;
+    }
+    public Task<ApiCallResult<MobileBootstrapDto>> GetMobileBootstrapResultAsync(
+        string token, string? destinationSlug = null, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        BootstrapRequests++;
+        if (BootstrapStatus != ApiCallStatus.Success)
+            return Task.FromResult(new ApiCallResult<MobileBootstrapDto>(BootstrapStatus));
+        return Task.FromResult(ApiCallResult<MobileBootstrapDto>.Success(Bootstrap));
+    }
+    public Task<IReadOnlyList<TravelPackageDto>> GetPackagesAsync(string? slug, string? token, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<TravelPackageDto>>([]);
+}
+
+public sealed record OfflineCacheMetadata(Guid? UserId, Guid? TripId, Guid? DestinationId, string? DestinationSlug,
+    string Language, string DataScope, string DataVersion, int CacheFormatVersion = 2);
+public sealed record OfflineCacheResult<T>(T Value, DateTimeOffset SavedAt, OfflineCacheMetadata? Metadata = null);
+
+// Keeping only JSON between restarts prevents in-memory record identity from masking incomplete writes.
+public sealed class OfflineCacheService
+{
+    private readonly ConcurrentDictionary<string, byte[]> entries = new();
+    private Func<int, Task>? BeforeSnapshotWrite { get; set; }
+    private int _writes;
+    public void OnWrite(Func<int, Task> hook)
+    {
+        _writes = 0;
+        BeforeSnapshotWrite = hook;
+    }
+
+    public MobileBootstrapDto[] Snapshots => entries
+        .Where(x => x.Key.StartsWith("mobile-bootstrap-", StringComparison.Ordinal)
+            && !x.Key.StartsWith("mobile-bootstrap-pending-", StringComparison.Ordinal))
+        .Select(x => JsonSerializer.Deserialize<OfflineCacheResult<MobileBootstrapDto>>(x.Value)!.Value)
+        .ToArray();
+
+    public Task<OfflineCacheResult<T>?> GetAsync<T>(string key, TimeSpan? maxAge = null, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(entries.TryGetValue(key, out var bytes)
+            ? JsonSerializer.Deserialize<OfflineCacheResult<T>>(bytes) : null);
+    }
+    public Task<OfflineCacheResult<T>?> GetAsync<T>(string key, CancellationToken cancellationToken) =>
+        GetAsync<T>(key, null, cancellationToken);
+    public Task SaveAsync<T>(string key, T value, CancellationToken cancellationToken = default) =>
+        SaveAsync(key, value, null, cancellationToken);
+
+    public async Task SaveAsync<T>(string key, T value, OfflineCacheMetadata? metadata, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (value is MobileBootstrapDto && BeforeSnapshotWrite is { } hook)
+            await hook(Interlocked.Increment(ref _writes));
+        cancellationToken.ThrowIfCancellationRequested();
+        entries[key] = JsonSerializer.SerializeToUtf8Bytes(new OfflineCacheResult<T>(value, DateTimeOffset.UtcNow, metadata));
+    }
+
+    public Task DeleteAsync(string key)
+    {
+        entries.TryRemove(key, out _);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteByPrefixAndSuffixAsync(string prefix, string suffix)
+    {
+        foreach (var key in entries.Keys.Where(k => k.StartsWith(prefix) && k.EndsWith(suffix)))
+            entries.TryRemove(key, out _);
+        return Task.CompletedTask;
+    }
+}
+
+public static class MainThread
+{
+    public static AsyncLocal<Action<Action>?> Dispatch { get; } = new();
+    public static void BeginInvokeOnMainThread(Action action)
+    {
+        if (Dispatch.Value is { } dispatch) dispatch(action);
+        else action();
+    }
+}
+
+public enum NetworkAccess { Internet }
+public sealed class ConnectivityChangedEventArgs : EventArgs { public NetworkAccess NetworkAccess => NetworkAccess.Internet; }
+public sealed class Connectivity
+{
+    public static Connectivity Current { get; } = new();
+    public NetworkAccess NetworkAccess => NetworkAccess.Internet;
+    public event EventHandler<ConnectivityChangedEventArgs> ConnectivityChanged { add { } remove { } }
+}
+public sealed class MobileDiscoverStore
+{
+    public void Invalidate() { }
+    public Task<MobileDiscoverDto?> RefreshAsync(string token, string? slug, CancellationToken ct) => Task.FromResult<MobileDiscoverDto?>(null);
+}
+public sealed class MobileTodayStore { public Task InvalidateAllAsync() => Task.CompletedTask; }
+public sealed class FreeMapStore
+{
+    public Task ClearAsync() => Task.CompletedTask;
+    public Task<OfflineCacheResult<IReadOnlyList<FreeMapCityDto>>?> GetCachedCitiesAsync(CancellationToken ct) =>
+        Task.FromResult<OfflineCacheResult<IReadOnlyList<FreeMapCityDto>>?>(null);
+}
+public sealed class FavoritesService { public Task ReplayAsync(CancellationToken ct) => Task.CompletedTask; }
+public sealed class JournalStore { public Task ReplayPendingAsync(CancellationToken ct) => Task.CompletedTask; }
+public sealed class ExpenseStore { public Task ReplayPendingAsync(CancellationToken ct) => Task.CompletedTask; }

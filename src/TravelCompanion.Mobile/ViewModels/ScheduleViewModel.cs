@@ -27,28 +27,10 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     private readonly TripDocumentStore _documents;
     private readonly ReservationDocumentLinkStore _documentLinks;
     private readonly PendingItineraryActionStore _pendingActions;
-    private string _offlineStatus = string.Empty;
-    public string OfflineStatus { get => _offlineStatus; private set => SetProperty(ref _offlineStatus, value); }
-    public string OfflineScope => LocalizationResourceManager.Instance["OfflineScope"];
     public string ReviewTripText => LocalizationResourceManager.Instance["ReviewTrip"];
-    public bool ShowOfflineStatus => !_sessionService.IsFreeMapPreview && _tripId.HasValue;
     [RelayCommand] private Task ReviewTripAsync() => Shell.Current.GoToAsync(nameof(TripReviewPage));
     [RelayCommand] private Task PrepareTripAsync() => Shell.Current.GoToAsync(nameof(TripPreparationPage));
     public Task SelectInitialDateAsync(DateOnly date) => SelectDayAsync(DayFilters.FirstOrDefault(item => item.Date == date));
-    public async Task UpdateOfflineStatusAsync()
-    {
-        OnPropertyChanged(nameof(ShowOfflineStatus));
-        var manifest = await _offlinePreparation.GetAsync();
-        var cached = await _bootstrapStore.GetCachedAsync();
-        var versions = await _syncStateStore.GetCachedStateAsync();
-        var key = manifest is null ? "OfflineNotPrepared" : !manifest.IsComplete || cached is null ? "OfflineIncomplete"
-            : manifest.HasUpdate(cached.Value.Schedule?.Revision ?? -1, versions?.CatalogVersion,
-                _sessionService.HasCuratedDocs ? versions?.DocumentsVersion : null) ? "OfflineUpdate" : "OfflineReady";
-        OfflineStatus = LocalizationResourceManager.Instance[key];
-        if (manifest?.DownloadedAt is { } at) OfflineStatus += $" · {at.ToLocalTime():g}";
-        var pending = manifest?.Resources.Where(item => item.State == "pending").Select(item => item.Title).ToList();
-        if (pending is { Count: > 0 }) OfflineStatus += " · " + string.Format(LocalizationResourceManager.Instance["OfflinePendingResources"], string.Join(", ", pending));
-    }
 
     private readonly ILogger<ScheduleViewModel> _logger;
     private readonly List<ScheduleItemDto> _allItems = [];
@@ -214,6 +196,10 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         && _tripStartsOn.HasValue;
     public void RefreshAccessState()
     {
+        if (_offlineStatus.Length > 0 && !CanShowOfflineStatus) OfflineStatus = string.Empty;
+        var active = ActiveCatalogGrants();
+        if (TodaySections.Any(section => section.Locations.Any(location => !CatalogAccess.Allows(active, location.Recommendation))))
+            RebuildSelectedDay();
         OnPropertyChanged(nameof(CanManageItinerary));
         var today = TripToday;
         if (_lastTripToday is { } previous && previous != today)
@@ -487,6 +473,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         _tripStartsOn = null;
         _tripEndsOn = null;
         _tripId = null;
+        OfflineStatus = string.Empty;
         _overviewSchedule = null;
         _overviewUserId = null;
         _dayContext = TripDayContext.Empty;
@@ -550,6 +537,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             await _syncCoordinator.SynchronizeVersionsAsync(token, force: true, ct);
             await LoadScheduleLocalFirstAsync(token, forceRefresh: false, ct);
             await RefreshBuilderSetupVersionAsync(token, ct);
+            await UpdateOfflineStatusAsync();
         });
     }
 
@@ -678,22 +666,6 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             ? BuilderSetupNavigation.OpenAsync()
             : Task.CompletedTask;
     }
-
-    [RelayCommand]
-    private Task DownloadOfflineAsync() => LoadAsync(async ct =>
-    {
-        if (_sessionService.IsFreeMapPreview)
-        { await PaywallNavigation.OpenAsync(PaywallEntryPoint.Offline, limitReached: true); return; }
-        try
-        {
-            await _offlinePreparation.PrepareAsync(ct);
-            var cached = await _bootstrapStore.GetCachedAsync(cancellationToken: ct);
-            if (cached is not null) ApplyBootstrapSchedule(cached.Value);
-        }
-        catch (Exception exception) when (exception is IOException or HttpRequestException)
-        { ErrorMessage = LocalizationResourceManager.Instance["OfflineIncomplete"]; }
-        finally { await UpdateOfflineStatusAsync(); }
-    });
 
     [RelayCommand]
     private async Task ShareItineraryAsync()
@@ -831,6 +803,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
 
     private async Task DeleteTravelerItemAsync(ScheduleItemDto item)
     {
+        var version = _sessionService.ContextVersion;
         if (!CanEditSelectedDay) { await RedeemPassAsync(); return; }
         var confirmed = await Shell.Current.DisplayAlertAsync("Quitar plan", $"¿Quitar {item.Title} del itinerario?", "Quitar", "Cancelar");
         if (!confirmed) return;
@@ -842,8 +815,9 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             var setup = await _builderTripStore.GetAsync(token);
             revision = setup?.Revision;
         }
-        if (!revision.HasValue) return;
+        if (!revision.HasValue || version != _sessionService.ContextVersion) return;
         var result = await _apiClient.DeleteItineraryItemAsync(token, item.Id, revision.Value);
+        if (version != _sessionService.ContextVersion) return;
         if (result?.Success != true)
         {
             ErrorMessage = result?.Message ?? "No se pudo eliminar el plan.";
@@ -852,9 +826,12 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         _builderRevision = result.Revision;
         try { await _documentLinks.RemoveReservationAsync(item.Id); }
         catch (Exception exception) { _logger.LogWarning(exception, "Could not clear document link for deleted reservation {ReservationId}", item.Id); }
-        await _todayStore.InvalidateAllAsync();
-        await _bootstrapStore.RemoveScheduleItemAsync(item.Id, result.Revision);
-        await _syncStateStore.AcknowledgeItineraryVersionAsync(result.Revision);
+        await _bootstrapStore.ApplyConfirmedAsync(version, result.Revision, async () =>
+        {
+            await _todayStore.InvalidateAllAsync();
+            return version == _sessionService.ContextVersion
+                && await _bootstrapStore.RemoveScheduleItemAsync(item.Id, result.Revision);
+        });
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
@@ -1021,18 +998,19 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             return;
         }
 
+        var version = _sessionService.ContextVersion;
         try
         {
             var setup = await _builderTripStore.GetAsync(token, cancellationToken: cancellationToken);
-            _builderRevision = setup?.TripId == _tripId ? setup.Revision : null;
-            if (setup?.TripId == _tripId)
+            if (version == _sessionService.ContextVersion && setup is not null && setup.TripId == _tripId)
             {
+                _builderRevision = Math.Max(_builderRevision ?? 0, setup.Revision);
                 ApplyBuilderDayMetadata(setup);
             }
         }
         catch (Exception ex) when (IsConnectionError(ex))
         {
-            _builderRevision = null;
+            // The loaded schedule still carries a usable revision offline.
         }
     }
 
@@ -1218,6 +1196,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         _lastTripToday = TripToday;
         _tripStartsOn = schedule.StartsOn;
         _tripEndsOn = schedule.EndsOn;
+        if (_tripId != schedule.TripId) OfflineStatus = string.Empty;
         _tripId = schedule.TripId;
         if (_sessionService.IsBuilder)
         {
@@ -1284,6 +1263,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         _tripStartsOn = null;
         _tripEndsOn = null;
         _tripId = null;
+        OfflineStatus = string.Empty;
         _builderRevision = null;
         _destinationName = "Tu viaje";
         _tripTimeZoneId = "Asia/Tokyo";
@@ -1393,10 +1373,13 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         NotifySelectedDayChanged();
     }
 
+    private UserEntitlementsDto? ActiveCatalogGrants() =>
+        CatalogAccess.Active(_sessionService, _bootstrapStore.CurrentEntitlements, DateTimeOffset.UtcNow);
+
     [RelayCommand]
     private async Task OpenRecommendationAsync(RecommendationDto? recommendation)
     {
-        if (recommendation is null)
+        if (recommendation is null || !CatalogAccess.Allows(ActiveCatalogGrants(), recommendation))
         {
             return;
         }
@@ -1413,7 +1396,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     [RelayCommand]
     private async Task MarkLocationVisitedAsync(TodayLocationViewModel? location)
     {
-        if (location is null)
+        if (location is null || !CatalogAccess.Allows(ActiveCatalogGrants(), location.Recommendation))
         {
             return;
         }
@@ -1454,7 +1437,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         string source)
     {
         var token = await _sessionService.GetTokenAsync();
-        if (string.IsNullOrWhiteSpace(token))
+        if (string.IsNullOrWhiteSpace(token) || !CatalogAccess.Allows(ActiveCatalogGrants(), location.Recommendation))
         {
             return;
         }
@@ -1491,8 +1474,10 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             return;
         }
 
+        var active = ActiveCatalogGrants();
         var nearby = _today.Sections
             .SelectMany(section => section.Recommendations)
+            .Where(item => CatalogAccess.Allows(active, item.Recommendation))
             .Where(recommendation => !recommendation.IsVisited)
             .Where(recommendation => recommendation.DistanceKm is <= 0.1m)
             .OrderBy(recommendation => recommendation.DistanceKm)
@@ -1507,7 +1492,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             $"Parece que estas cerca de {nearby.Recommendation.Title}. Lo marcamos como visitado?",
             "Si",
             "No");
-        if (!confirmed)
+        if (!confirmed || !CatalogAccess.Allows(ActiveCatalogGrants(), nearby.Recommendation))
         {
             return;
         }
@@ -1531,21 +1516,26 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         TodayDto today,
         int dayNumber)
     {
+        var active = ActiveCatalogGrants();
         return today.Sections
             .Select(section => new ScheduleTodaySectionViewModel(
                 dayNumber,
                 today.Date,
                 section.PeriodKey,
                 section.Title,
-                section.Description,
+                section.Recommendations.All(r => CatalogAccess.Allows(active, r.Recommendation)) ? section.Description : string.Empty,
                 section.Recommendations
-                    .Select(recommendation => new TodayLocationViewModel(
-                        recommendation,
-                        FindAssignedItem(
-                            today.Date,
-                            section.PeriodKey,
-                            recommendation.Recommendation.Id),
-                        CalculateDistanceKm(_currentLocation, recommendation.Recommendation)))
+                    .Select(recommendation =>
+                    {
+                        var assigned = FindAssignedItem(today.Date, section.PeriodKey, recommendation.Recommendation.Id);
+                        var place = ScheduleRecommendationFallback.Project(recommendation.Recommendation, assigned, active);
+                        if (place is null) return null;
+                        var distance = CalculateDistanceKm(_currentLocation, place);
+                        return ReferenceEquals(place, recommendation.Recommendation)
+                            ? new TodayLocationViewModel(recommendation, assigned, distance)
+                            : new TodayLocationViewModel(place, distance, true, assigned);
+                    })
+                    .OfType<TodayLocationViewModel>()
                     .ToList(),
                 section.Reservations
                     .OrderBy(reservation => reservation.StartsAt)
@@ -1570,6 +1560,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         int dayNumber,
         IReadOnlyList<ScheduleItemDto> selectedReservations)
     {
+        var active = ActiveCatalogGrants();
         return TodayPeriod.All
             .Select(period =>
             {
@@ -1589,18 +1580,21 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
                     .Select(item => new
                     {
                         Item = item,
-                        Recommendation = _recommendations.FirstOrDefault(recommendation => recommendation.Id == item.RecommendationId)
-                            ?? ScheduleRecommendationFallback.Create(item)
+                        Recommendation = ScheduleRecommendationFallback.Project(
+                            _recommendations.FirstOrDefault(recommendation => recommendation.Id == item.RecommendationId), item, active)
                     })
+                    .Where(entry => entry.Recommendation is not null)
                     .Select(entry => new TodayLocationViewModel(
-                        entry.Recommendation,
-                        CalculateDistanceKm(_currentLocation, entry.Recommendation),
+                        entry.Recommendation!,
+                        CalculateDistanceKm(_currentLocation, entry.Recommendation!),
                         isAssigned: true,
                         assignedItem: entry.Item))
                     .ToList();
                 var locations = assignedLocations;
                 var curatedDescription = periodItems
                     .Where(item => item.PlanningKind == ScheduleItemKind.Recommendation)
+                    .Where(item => item.RecommendationId is null || _recommendations.Any(place =>
+                        place.Id == item.RecommendationId && CatalogAccess.Allows(active, place)))
                     .Select(item => ExtractCuratedDescription(item.Notes))
                     .FirstOrDefault(description => !string.IsNullOrWhiteSpace(description));
 
@@ -2112,6 +2106,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         RebuildSelectedDay();
         MarkLastUpdated(e.SavedAt);
         StatusMessage = null;
+        _ = UpdateOfflineStatusAsync();
         _ = RefreshTodayAfterScheduleUpdateAsync();
     }
 

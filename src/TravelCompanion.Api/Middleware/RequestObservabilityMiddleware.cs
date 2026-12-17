@@ -26,13 +26,13 @@ public sealed class RequestObservabilityMiddleware(
 
         using var scope = logger.BeginScope(new Dictionary<string, object?>
         {
-            ["CorrelationId"] = correlationId,
+            ["CorrelationId"] = Guid.TryParse(correlationId, out var id) ? id.ToString() : context.TraceIdentifier,
             ["TraceId"] = Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier
         });
 
         var stopwatch = Stopwatch.StartNew();
         var method = context.Request.Method;
-        var path = context.Request.Path.HasValue ? context.Request.Path.Value! : "/";
+        var path = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "unmatched";
 
         try
         {
@@ -42,8 +42,8 @@ public sealed class RequestObservabilityMiddleware(
         {
             stopwatch.Stop();
             logger.LogError(
-                exception,
-                "Unhandled exception on request {Method} {Path} after {ElapsedMs}ms.",
+                "Unhandled {ExceptionType} on request {Method} {Path} after {ElapsedMs}ms.",
+                exception.GetType().Name,
                 method,
                 path,
                 stopwatch.Elapsed.TotalMilliseconds);

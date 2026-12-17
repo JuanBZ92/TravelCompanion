@@ -1,10 +1,12 @@
 .terraform/
-terraform.tfvars
+*.tfvars
+*.tfvars.json
+*.tfplan.*
 *.tfstate
 *.tfstate.*
 crash.log
 crash.*.log
-tfplan
+tfplan*
 *.tfplan
 travelcomp
 travelcomp1

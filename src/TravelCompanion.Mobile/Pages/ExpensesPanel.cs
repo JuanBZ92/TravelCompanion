@@ -196,12 +196,14 @@ public sealed class ExpensesPanel : ContentView
         {
             var label = previous != x.Value.Date ? x.Value.Date.ToString("d MMMM") : ""; previous = x.Value.Date;
             return new ExpenseRow(x, label, x.Value.Concept, Money(x.Value.Amount, x.Value.Currency), Icon(x.Value.Category),
+                sessions.IsFreeMapPreview ? T("Solo en este dispositivo", "Only on this device") :
                 x.NeedsEdit ? T("Revisá el gasto o su actividad para sincronizar", "Review expense or linked activity to sync") :
                 x.Conflict ? T("Hay otra versión · revisar", "Another version exists · review") : x.Pending is not null ? T("Pendiente de sincronizar", "Pending sync") :
                 x.Value.Rate is null || x.Value.BaseCurrency != current.Settings.Currency ? T("Conversión pendiente", "Conversion pending") : x.Value.Currency == current.Settings.Currency ? Category(x.Value.Category)
                 : $"≈ {Money(ExpensePolicy.Converted(x.Value)!.Value, current.Settings.Currency)} · {x.Value.RateDate:d}");
         }).ToArray();
-        status.Text = book.Items.Any(x => x.Pending is not null) || book.PendingSettings is not null
+        status.Text = sessions.IsFreeMapPreview ? T("En la demo, los gastos se guardan solo en este dispositivo.", "Demo expenses are saved only on this device.")
+            : book.Items.Any(x => x.Pending is not null) || book.PendingSettings is not null
             ? T("Guardado en este dispositivo · pendiente de sincronizar", "Saved on this device · pending sync") : "";
     }
     private async Task OpenAsync(LocalExpense? entry)
@@ -262,14 +264,20 @@ public sealed class ExpensesPanel : ContentView
         {
             if (action == "export")
             {
-                var bytes = await api.ExportExpensesAsync(token, current.TripId, default); if (!store.IsCurrent(current)) return;
-                var path = Path.Combine(FileSystem.CacheDirectory, "yuku-gastos.csv"); await File.WriteAllBytesAsync(path, bytes);
-                if (!store.IsCurrent(current)) return;
-                await Share.Default.RequestAsync(new ShareFileRequest(T("Gastos del viaje", "Trip expenses"), new ShareFile(path)));
+                var bytes = await api.ExportExpensesAsync(token, current.TripId, default);
+                await ExpenseCsvExport.ShareAsync(bytes, () => active && book is not null && store.CanUsePremiumOffline(current, book),
+                    path => Share.Default.RequestAsync(new ShareFileRequest(T("Gastos del viaje", "Trip expenses"), new ShareFile(path))));
             }
         }
-        catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.Forbidden)
-        { if (!active || !store.IsCurrent(current)) return; book = book with { HasPremium = false }; await PremiumAsync(action); }
+        catch (HttpRequestException error) when (error.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized)
+        {
+            store.DenyPremium(current);
+            if (!active || !store.IsCurrent(current)) return;
+            book = book with { HasPremium = false };
+            if (error.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                throw new InvalidOperationException(T("Sesión no disponible.", "Session unavailable."));
+            await PremiumAsync(action);
+        }
     }
     private async Task SyncAfterLocalSaveAsync(JournalScope current)
     {

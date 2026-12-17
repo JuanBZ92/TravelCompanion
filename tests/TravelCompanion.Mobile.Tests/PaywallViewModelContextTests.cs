@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json.Serialization;
 using TravelCompanion.Mobile.Services;
 using TravelCompanion.Mobile.ViewModels;
@@ -9,6 +10,116 @@ namespace TravelCompanion.Mobile.Tests;
 [Collection("Free map session")]
 public sealed class PaywallViewModelContextTests
 {
+    [Fact]
+    public async Task Verified_account_does_not_prompt_for_a_replacement_address()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Session.SaveAsync(fixture.Initial with { EmailVerified = true });
+        var prompts = 0;
+        Shell.Current.Prompt = _ => { prompts++; return Task.FromResult<string?>(null); };
+        var account = fixture.CreateAccount();
+
+        await account.VerifyEmailCommand.ExecuteAsync(null);
+
+        Assert.False(account.CanVerifyEmail);
+        Assert.Equal(0, prompts);
+        Assert.Empty(Shell.Current.Navigations);
+        Assert.True(fixture.Session.EmailVerified);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Expiration_during_verification_requires_sign_in_before_continuing(bool payment)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Session.SaveAsync(fixture.Initial with { EmailVerified = false });
+        var prompts = new Queue<string?>([fixture.Initial.Email, "123456"]);
+        Shell.Current.Prompt = _ => Task.FromResult(prompts.Dequeue());
+        var message = LocalizationResourceManager.Instance["SetupSessionExpired"];
+        var attempts = 0;
+        fixture.Api.VerifyEmail = _ =>
+        {
+            attempts++;
+            throw new InvalidOperationException(message);
+        };
+        if (payment)
+        {
+            await fixture.ViewModel.LoadOfferCommand.ExecuteAsync(null);
+            await fixture.ViewModel.BuyCommand.ExecuteAsync(null);
+            Assert.Equal(message, fixture.ViewModel.ErrorMessage);
+        }
+        else
+        {
+            var account = fixture.CreateAccount();
+            await account.VerifyEmailCommand.ExecuteAsync(null);
+            Assert.Equal(message, account.ErrorMessage);
+        }
+        Assert.Equal(1, attempts);
+        Assert.Equal(0, fixture.Api.PurchaseIntentRequests);
+        Assert.False(fixture.Session.EmailVerified);
+        Assert.Empty(Shell.Current.Navigations);
+    }
+
+    [Theory]
+    [InlineData("payment", false)]
+    [InlineData("payment", true)]
+    [InlineData("account", false)]
+    [InlineData("account", true)]
+    [InlineData("login", false)]
+    [InlineData("login", true)]
+    public async Task Email_verification_redirects_before_continuing_when_a_password_change_is_required(
+        string entry, bool cancelPrompt)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Session.SaveAsync(fixture.Initial with { EmailVerified = false });
+        var previous = MauiProgram.Services;
+        using var services = new ServiceCollection()
+            .AddSingleton(new JournalStore(new(), fixture.Session, fixture.Api))
+            .AddSingleton(new ExpenseStore(new(), fixture.Session, fixture.Api))
+            .AddSingleton(new DayPlannerStore(new(), fixture.Session))
+            .BuildServiceProvider();
+        try
+        {
+            MauiProgram.Services = services;
+            var prompts = new Queue<string?>([fixture.Initial.Email, cancelPrompt ? null : "123456"]);
+            Shell.Current.Prompt = _ => Task.FromResult(prompts.Dequeue());
+            fixture.Api.VerifyEmail = _ => Task.FromResult<AuthSessionDto?>(
+                fixture.Initial with { MustChangePassword = true, EmailVerified = true });
+            if (entry == "payment")
+            {
+                await fixture.ViewModel.LoadOfferCommand.ExecuteAsync(null);
+                await fixture.ViewModel.BuyCommand.ExecuteAsync(null);
+            }
+            else if (entry == "login")
+            {
+                fixture.Session.Clear();
+                var login = new LoginViewModel(fixture.Api, fixture.Session, new());
+                await login.RecoverWithEmailCommand.ExecuteAsync(null);
+                Assert.False(login.HasError);
+            }
+            else
+            {
+                var account = fixture.CreateAccount();
+                Assert.True(account.CanVerifyEmail);
+                await account.VerifyEmailCommand.ExecuteAsync(null);
+                Assert.False(account.HasError);
+            }
+            Assert.Empty(prompts);
+            Assert.False(fixture.ViewModel.HasError);
+            Assert.Equal(0, fixture.Api.PurchaseIntentRequests);
+            if (cancelPrompt) Assert.Empty(Shell.Current.Navigations);
+            else
+            {
+                Assert.Equal("//change-password", Assert.Single(Shell.Current.Navigations).Route);
+                Assert.Equal("//change-password", LocalUnlockRouting.StartupRoute(new(), "//main/schedule"));
+                if (entry == "payment") await fixture.ViewModel.BuyCommand.ExecuteAsync(null);
+                Assert.Equal(0, fixture.Api.PurchaseIntentRequests);
+            }
+        }
+        finally { MauiProgram.Services = previous; }
+    }
+
     [Theory]
     [InlineData("token", false)] [InlineData("token", true)]
     [InlineData("offer", false)] [InlineData("offer", true)]
@@ -240,6 +351,13 @@ public sealed class PaywallViewModelContextTests
         public PendingStorePurchaseStore Pending { get; } = new();
         public PaywallViewModel ViewModel { get; }
         private readonly List<Guid> owners = [];
+        public AccountViewModel CreateAccount()
+        {
+            var consent = new AnalyticsConsentService(Session);
+            return new(Api, Session, new(), consent, new(Api, Session, new(), consent),
+                new(new(), Session, Api, new(new(), Session)), new(), Pending);
+        }
+
         public Fixture()
         {
             Api.FetchOffer = (trip, entry) => Task.FromResult<PaywallOfferDto?>(Offer(trip, entry));

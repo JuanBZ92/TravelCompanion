@@ -6,6 +6,7 @@ public static class LaunchConfigurationReport
     public static object Create(IConfiguration configuration, string environment) => new
     {
         Environment = environment,
+        InternalTestingEnabled = configuration.GetValue<bool>("InternalTesting:Enabled"),
         NewPurchasesEnabled = configuration.GetValue<bool>("StorePurchases:NewPurchasesEnabled"),
         PersistentFreePercent = configuration.GetValue<int>("FreePreview:PersistentFreePercent"),
         EmailProvider = configuration["TransactionalEmail:Provider"] ?? "Smtp",

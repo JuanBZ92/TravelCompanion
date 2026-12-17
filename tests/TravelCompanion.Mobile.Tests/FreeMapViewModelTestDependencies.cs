@@ -1,16 +1,9 @@
 global using Microsoft.Extensions.DependencyInjection;
-using CommunityToolkit.Mvvm.Input;
 using TravelCompanion.Shared.Dtos;
 
-namespace TravelCompanion.Mobile.ViewModels
+public interface IQueryAttributable
 {
-    // The paid-map navigation is outside these tests. All FreeMap loading,
-    // cancellation and session checks execute the production ViewModel/store.
-    public sealed class MapViewModel
-    {
-        public IAsyncRelayCommand<RecommendationDto> AddToItineraryCommand { get; } =
-            new AsyncRelayCommand<RecommendationDto>(_ => Task.CompletedTask);
-    }
+    void ApplyQueryAttributes(IDictionary<string, object> query);
 }
 
 namespace TravelCompanion.Mobile.Services

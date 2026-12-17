@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Collections.Concurrent;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
@@ -26,16 +25,14 @@ public sealed class GooglePlacesService(
     private const double JapanNorthLatitude = 46.5;
     private const double JapanEastLongitude = 154.5;
     private long _backoffUntilUtcTicks;
-    private readonly ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<RecommendationDto>>>> _pendingSearches = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<PlaceSuggestionDto>>>> _pendingAutocomplete = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, Lazy<Task<RecommendationDto?>>> _pendingDetails = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PendingRequest<IReadOnlyList<RecommendationDto>>> _pendingSearches = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PendingRequest<IReadOnlyList<PlaceSuggestionDto>>> _pendingAutocomplete = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PendingRequest<RecommendationDto?>> _pendingDetails = new(StringComparer.Ordinal);
 
     public async Task<IReadOnlyList<PlaceSuggestionDto>> AutocompleteAsync(PlaceAutocompleteRequest request, CancellationToken cancellationToken)
     {
         var key = $"{request.Mode}:{Language(request.Locale)}:{NormalizeSearchText(request.Query)}:{NormalizeSearchText(request.City ?? string.Empty)}:{request.SessionToken}";
-        var pending = _pendingAutocomplete.GetOrAdd(key,
-            _ => new Lazy<Task<IReadOnlyList<PlaceSuggestionDto>>>(() => AutocompleteCoreAsync(request, cancellationToken)));
-        return await AwaitSharedAsync(_pendingAutocomplete, key, pending, cancellationToken);
+        return await AwaitSharedAsync(_pendingAutocomplete, key, ct => AutocompleteCoreAsync(request, ct), cancellationToken);
     }
 
     private async Task<IReadOnlyList<PlaceSuggestionDto>> AutocompleteCoreAsync(PlaceAutocompleteRequest request, CancellationToken cancellationToken)
@@ -76,9 +73,7 @@ public sealed class GooglePlacesService(
     public async Task<RecommendationDto?> DetailsAsync(Guid destinationId, PlaceDetailsRequest request, CancellationToken cancellationToken)
     {
         var key = $"{destinationId:N}:{Language(request.Locale)}:{request.PlaceId}:{request.SessionToken}";
-        var pending = _pendingDetails.GetOrAdd(key,
-            _ => new Lazy<Task<RecommendationDto?>>(() => DetailsCoreAsync(destinationId, request, cancellationToken)));
-        return await AwaitSharedAsync(_pendingDetails, key, pending, cancellationToken);
+        return await AwaitSharedAsync(_pendingDetails, key, ct => DetailsCoreAsync(destinationId, request, ct), cancellationToken);
     }
 
     private async Task<RecommendationDto?> DetailsCoreAsync(Guid destinationId, PlaceDetailsRequest request, CancellationToken cancellationToken)
@@ -147,9 +142,7 @@ public sealed class GooglePlacesService(
         }
 
         var key = $"{destinationId:N}:{Language(null)}:{NormalizeSearchText(request.Query)}:{NormalizeSearchText(request.City ?? string.Empty)}";
-        var pending = _pendingSearches.GetOrAdd(key,
-            _ => new Lazy<Task<IReadOnlyList<RecommendationDto>>>(() => SearchCoreAsync(destinationId, request, cancellationToken)));
-        return await AwaitSharedAsync(_pendingSearches, key, pending, cancellationToken);
+        return await AwaitSharedAsync(_pendingSearches, key, ct => SearchCoreAsync(destinationId, request, ct), cancellationToken);
     }
 
     private async Task<IReadOnlyList<RecommendationDto>> SearchCoreAsync(Guid destinationId, PlaceSearchRequest request, CancellationToken cancellationToken)
@@ -219,25 +212,46 @@ public sealed class GooglePlacesService(
 
     private bool IsBackedOff() => DateTimeOffset.UtcNow.UtcTicks < Interlocked.Read(ref _backoffUntilUtcTicks);
 
-    private static async Task<T> AwaitSharedAsync<T>(
-        ConcurrentDictionary<string, Lazy<Task<T>>> requests,
-        string key,
-        Lazy<Task<T>> pending,
-        CancellationToken cancellationToken)
+    private sealed class PendingRequest<T>
     {
-        var task = pending.Value;
-        _ = task.ContinueWith(
-            completedTask =>
+        public readonly CancellationTokenSource Transport = new();
+        public readonly Lazy<Task<T>> Work;
+        public int Waiters;
+
+        public PendingRequest(Func<CancellationToken, Task<T>> start) => Work = new(() => start(Transport.Token));
+    }
+
+    private static async Task<T> AwaitSharedAsync<T>(Dictionary<string, PendingRequest<T>> requests,
+        string key, Func<CancellationToken, Task<T>> start, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        PendingRequest<T> pending;
+        lock (requests)
+        {
+            if (!requests.TryGetValue(key, out pending!) || pending.Work.IsValueCreated && pending.Work.Value.IsCompleted)
+                requests[key] = pending = new(start);
+            pending.Waiters++;
+        }
+
+        try
+        {
+            return await pending.Work.Value.WaitAsync(cancellationToken);
+        }
+        finally
+        {
+            bool last;
+            lock (requests)
             {
-                if (requests.TryGetValue(key, out var current) && ReferenceEquals(current, pending))
-                {
-                    requests.TryRemove(key, out _);
-                }
-            },
-            CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
-        return await task.WaitAsync(cancellationToken);
+                last = --pending.Waiters == 0;
+                if (last && ReferenceEquals(requests.GetValueOrDefault(key), pending)) requests.Remove(key);
+            }
+            // Detach before cancellation. A new caller can start a replacement immediately.
+            if (last)
+            {
+                using var transport = pending.Transport;
+                if (pending.Work.IsValueCreated && !pending.Work.Value.IsCompleted) transport.Cancel();
+            }
+        }
     }
 
     private void RegisterBackoff(HttpResponseMessage response)

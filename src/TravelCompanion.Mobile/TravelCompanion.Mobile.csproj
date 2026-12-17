@@ -26,6 +26,9 @@
 
 		<!-- App Identifier -->
 		<ApplicationId>com.yuku.travelcompanion.app</ApplicationId>
+		<ApplicationId Condition="'$(TravelCompanionInternalTesting)' == 'true'">com.yuku.travelcompanion.review</ApplicationId>
+		<DefineConstants Condition="'$(TravelCompanionInternalTesting)' == 'true'">$(DefineConstants);INTERNAL_TESTING</DefineConstants>
+		<TravelCompanionApiBaseUrl Condition="'$(TravelCompanionInternalTesting)' == 'true'">http://127.0.0.1:5289</TravelCompanionApiBaseUrl>
 
 		<!-- Versions -->
 		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
@@ -124,6 +127,13 @@
 			<Frameworks>StoreKit UIKit</Frameworks>
 		</NativeReference>
 	</ItemGroup>
+
+	<!-- MAUI includes a single platform folder by default. Share MapKit code across both Apple targets. -->
+	<Target Name="IncludeAppleMapPins" AfterTargets="_MauiRemovePlatformCompileItems" Condition="'$(TargetPlatformIdentifier)' == 'ios' or '$(TargetPlatformIdentifier)' == 'maccatalyst'">
+		<ItemGroup>
+			<Compile Include="Platforms/Apple/FreeMapPinIcons.cs" />
+		</ItemGroup>
+	</Target>
 
 	<Target Name="ValidateStoreKitBridge" BeforeTargets="PrepareForBuild" Condition="'$(TargetFramework)' == 'net10.0-ios' and '$(DesignTimeBuild)' != 'true'">
 		<Error Condition="!$([MSBuild]::IsOSPlatform('osx')) and '$(StoreKitBridgeFramework)' == ''" Text="Falta StoreKitBridge.xcframework. En el Mac ejecutá bash scripts/build-ios-storekit.sh y extraé el ZIP generado en artifacts/storekit de este repositorio Windows. Luego volvé a publicar. Ver docs/ios-storekit-build.md." />

@@ -21,34 +21,15 @@ public sealed class SessionLogoutService(
 
     public async Task LogoutAsync(Func<Task>? leaveAuthenticatedScreen = null)
     {
+        var expectedContextVersion = sessionService.ContextVersion;
         await _logoutLock.WaitAsync();
         try
         {
-            var userId = sessionService.CurrentUserId;
-            var tokenTask = sessionService.GetTokenAsync();
-            sessionService.BeginLogout();
-            try
+            await sessionService.LogoutAsync(expectedContextVersion, async userId =>
             {
                 if (leaveAuthenticatedScreen is not null) await leaveAuthenticatedScreen();
                 await ResetContentCoreAsync(userId, preservePendingItineraryAction: false);
-            }
-            finally
-            {
-                sessionService.Clear();
-            }
-            var token = await tokenTask;
-            if (!string.IsNullOrWhiteSpace(token))
-            {
-                try
-                {
-                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-                    await apiClient.LogoutAsync(token, timeout.Token);
-                }
-                catch
-                {
-                    // Local logout must remain available while the API is offline.
-                }
-            }
+            }, apiClient.LogoutAsync);
 
             await TryClearAsync(() => syncCoordinator.PublishPendingCountAsync());
         }
@@ -60,12 +41,14 @@ public sealed class SessionLogoutService(
 
     public async Task ResetContentAsync(
         Guid? userId,
-        bool preservePendingItineraryAction = false)
+        bool preservePendingItineraryAction = false,
+        long? expectedContextVersion = null,
+        CancellationToken cancellationToken = default)
     {
-        await _logoutLock.WaitAsync();
+        await _logoutLock.WaitAsync(cancellationToken);
         try
         {
-            await ResetContentCoreAsync(userId, preservePendingItineraryAction);
+            await ResetContentCoreAsync(userId, preservePendingItineraryAction, expectedContextVersion, cancellationToken);
         }
         finally
         {
@@ -75,22 +58,33 @@ public sealed class SessionLogoutService(
 
     private async Task ResetContentCoreAsync(
         Guid? userId,
-        bool preservePendingItineraryAction)
+        bool preservePendingItineraryAction,
+        long? expectedContextVersion = null,
+        CancellationToken cancellationToken = default)
     {
-        await TryClearAsync(TripDocumentStore.ClearPreviewsAsync);
-        await TryClearAsync(JournalPdfExporter.ClearAsync);
-        await TryClearAsync(() => serviceProvider.GetRequiredService<ReservationReminderService>().ClearAsync());
-        await TryClearAsync(() => bootstrapStore.ClearUserCacheAsync(userId));
-        await TryClearAsync(() => discoverStore.ClearUserCacheAsync(userId));
-        await TryClearAsync(() => todayStore.ClearUserCacheAsync(userId));
-        await TryClearAsync(syncStateStore.ClearAsync);
-        await TryClearAsync(builderTripStore.ClearAsync);
-        await TryClearAsync(freeMapStore.ClearAsync);
-        await TryClearAsync(() => offlineCacheService.DeleteByPrefixAndSuffixAsync(
+        // A reset queued by Account can outlive the session that requested it.
+        bool Current() => !cancellationToken.IsCancellationRequested
+            && (!expectedContextVersion.HasValue || sessionService.ContextVersion == expectedContextVersion);
+        Task ClearIfCurrentAsync(Func<Task> clear) => Current() ? TryClearAsync(clear) : Task.CompletedTask;
+        if (!Current()) return;
+        await ClearIfCurrentAsync(TripDocumentStore.ClearPreviewsAsync);
+        await ClearIfCurrentAsync(JournalPdfExporter.ClearAsync);
+        await ClearIfCurrentAsync(ExpenseCsvExport.ClearAsync);
+        await ClearIfCurrentAsync(() => serviceProvider.GetRequiredService<ReservationReminderService>().ClearAsync());
+        if (!Current()) return;
+        freeMapStore.CancelPendingCacheAccess();
+        await ClearIfCurrentAsync(() => bootstrapStore.ClearUserCacheAsync(userId));
+        await ClearIfCurrentAsync(() => discoverStore.ClearUserCacheAsync(userId));
+        await ClearIfCurrentAsync(() => todayStore.ClearUserCacheAsync(userId));
+        await ClearIfCurrentAsync(syncStateStore.ClearAsync);
+        await ClearIfCurrentAsync(builderTripStore.ClearAsync);
+        await ClearIfCurrentAsync(freeMapStore.ClearAsync);
+        await ClearIfCurrentAsync(() => offlineCacheService.DeleteByPrefixAndSuffixAsync(
             "mobile-docs-",
             $"-{userId?.ToString() ?? "anonymous"}"));
-        await TryClearAsync(() => syncCoordinator.PublishPendingCountAsync());
+        await ClearIfCurrentAsync(() => syncCoordinator.PublishPendingCountAsync());
 
+        if (!Current()) return;
         if (!preservePendingItineraryAction)
         {
             pendingItineraryActionStore.Clear();
@@ -98,7 +92,7 @@ public sealed class SessionLogoutService(
 
         foreach (var resettable in serviceProvider.GetServices<ISessionStateResettable>())
         {
-            await TryClearAsync(() =>
+            await ClearIfCurrentAsync(() =>
             {
                 resettable.ResetForNewSession();
                 return Task.CompletedTask;

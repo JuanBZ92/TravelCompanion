@@ -49,14 +49,17 @@ public sealed class TripPreparationOrganizerStore(OfflineCacheService cache, Aut
         finally { gate.Release(); }
     }
 
-    public async Task SetManualStateAsync(string key, PreparationManualState state, CancellationToken ct = default)
+    public async Task SetManualStateAsync(string key, PreparationManualState state, CancellationToken ct = default,
+        long? expectedVersion = null)
     {
         if (!TripPreparationKeys.All.Contains(key)) throw new ArgumentOutOfRangeException(nameof(key));
         var scope = Scope();
         await gate.WaitAsync(ct);
         try
         {
+            if (expectedVersion.HasValue && sessions.ContextVersion != expectedVersion) throw new OperationCanceledException();
             var current = await ReadStateAsync(scope, ct);
+            if (expectedVersion.HasValue && sessions.ContextVersion != expectedVersion) throw new OperationCanceledException();
             var changed = current.Categories.Select(item => item.Key == key
                 ? item with { ManualState = state, ManualChangedAtUtc = DateTimeOffset.UtcNow }
                 : item).ToList();

@@ -86,31 +86,45 @@ public sealed class ReservationReminderService(AuthSessionService session, Trave
 
     private async Task<int?> RefreshAndCountAsync()
     {
-        var generation = Interlocked.Read(ref _generation);
+        var generation = Interlocked.Increment(ref _generation);
+        var context = session.ContextVersion;
         var user = session.CurrentUserId;
         var trip = session.CurrentTripId;
-        await _gate.WaitAsync();
+        bool IsCurrent() => generation == Interlocked.Read(ref _generation) && context == session.ContextVersion
+            && user == session.CurrentUserId && trip == session.CurrentTripId;
         try
         {
-            if (generation != Interlocked.Read(ref _generation) || user != session.CurrentUserId || trip != session.CurrentTripId) return null;
-            var scope = $"{user}:{trip}";
-            if (Preferences.Default.Get("reminder-scope", "") != scope || !session.HasSession)
+            // Only changes to the native schedule need to serialize with ClearAsync.
+            await _gate.WaitAsync();
+            try
             {
-                await notifications.ReplaceAsync([]);
-                Preferences.Default.Set("reminder-scope", scope);
+                if (!IsCurrent()) return null;
+                var scope = $"{user}:{trip}";
+                if (Preferences.Default.Get("reminder-scope", "") != scope || !session.HasSession)
+                {
+                    await notifications.ReplaceAsync([]);
+                    if (!IsCurrent()) return null;
+                    Preferences.Default.Set("reminder-scope", scope);
+                }
             }
-            if (!session.HasSession || !trip.HasValue) return null;
+            finally { _gate.Release(); }
+            if (!IsCurrent() || !session.HasSession || !trip.HasValue) return null;
             if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet) return null;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            var token = await session.GetTokenAsync();
-            if (string.IsNullOrEmpty(token)) return null;
+            var token = await session.GetTokenAsync().WaitAsync(timeout.Token);
+            if (string.IsNullOrEmpty(token) || !IsCurrent()) return null;
             var reminders = await api.GetReservationRemindersAsync(token, timeout.Token);
+            if (!IsCurrent()) return null;
             var upcoming = reminders.Where(item => item.NotifyAtUtc > DateTimeOffset.UtcNow).Take(60).ToList();
-            if (generation != Interlocked.Read(ref _generation) || user != session.CurrentUserId || trip != session.CurrentTripId) return null;
             if (upcoming.Count > 0 && !await MainThread.InvokeOnMainThreadAsync(notifications.RequestPermissionAsync)) return null;
-            if (generation != Interlocked.Read(ref _generation) || user != session.CurrentUserId || trip != session.CurrentTripId) return null;
-            await notifications.ReplaceAsync(upcoming);
-            return upcoming.Count;
+            await _gate.WaitAsync();
+            try
+            {
+                if (!IsCurrent() || !session.HasSession) return null;
+                await notifications.ReplaceAsync(upcoming);
+                return upcoming.Count;
+            }
+            finally { _gate.Release(); }
         }
         catch (Exception exception)
         {
@@ -118,7 +132,6 @@ public sealed class ReservationReminderService(AuthSessionService session, Trave
             logger.LogWarning(exception, "Unable to synchronize reservation reminders.");
             return null;
         }
-        finally { _gate.Release(); }
     }
 }
 

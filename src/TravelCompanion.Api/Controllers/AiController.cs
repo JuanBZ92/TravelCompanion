@@ -182,24 +182,25 @@ public sealed class AiController(
         }
 
         var access = await accessService.GetAsync(HttpContext, cancellationToken);
-        if (access?.Session.AccessMode == TravelCompanion.Shared.SessionAccessMode.FreeMapPreview)
-        {
-            try
-            {
-                await freeTrialAccessService.RequireEditingAsync(user.Id, startIfNeeded: false, cancellationToken);
-            }
-            catch (TrialUpgradeRequiredException exception)
-            {
-                return StatusCode(StatusCodes.Status402PaymentRequired,
-                    new SaveItineraryItemResponse(false, exception.Message, null));
-            }
-        }
-        if (access is null || !access.Capabilities.CanEditItinerary || access.Capabilities.RequiresTripSetup)
+        if (access?.TrialAccess is { CanEdit: false })
+            return StatusCode(StatusCodes.Status402PaymentRequired,
+                new SaveItineraryItemResponse(false, TrialUpgradeRequiredException.UpgradeMessage, null));
+        if (access is null || !access.Capabilities.CanEditItinerary || access.Capabilities.RequiresTripSetup
+            || access.TripId is not { } tripId)
         {
             return StatusCode(StatusCodes.Status403Forbidden, new SaveItineraryItemResponse(false, "Este tipo de viaje no permite editar el itinerario desde la app.", null));
         }
 
-        var response = await itineraryService.SaveItineraryItemAsync(user, request, cancellationToken);
+        if (request.ExpectedTripId is { } expected && expected != tripId)
+            return BadRequest(new SaveItineraryItemResponse(false, "El viaje cambió. Actualiza el día y genera otra propuesta.", null));
+
+        // Older clients omit the trip. Only the authenticated session selects the write scope.
+        var response = await itineraryService.SaveItineraryItemAsync(user, request with { ExpectedTripId = tripId },
+            cancellationToken, ct =>
+            {
+                sessionService.InvalidateRequestCache(HttpContext);
+                return accessService.GetAsync(HttpContext, ct);
+            });
         return response.Saved ? Ok(response) : BadRequest(response);
     }
 
@@ -218,13 +219,13 @@ public sealed class AiController(
             return this.ValidationError(nameof(request.RecommendationId), "RecommendationId is required.");
         }
 
-        var user = await sessionService.GetUserAsync(HttpContext, cancellationToken);
-        if (user is null)
+        var session = await sessionService.GetSessionContextAsync(HttpContext, cancellationToken);
+        if (session is null)
         {
             return Unauthorized();
         }
 
-        var response = await feedbackService.RecordAsync(user, request, cancellationToken);
+        var response = await feedbackService.RecordAsync(session, request, cancellationToken);
         return response.Accepted ? Ok(response) : BadRequest(response);
     }
 }

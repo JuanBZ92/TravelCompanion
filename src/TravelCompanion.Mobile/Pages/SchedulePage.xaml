@@ -307,6 +307,8 @@
                     <CollectionView.Header>
                         <VerticalStackLayout Padding="0,12,0,16" Spacing="16">
                             <Label Text="{Binding PreviewMessage}" IsVisible="{Binding HasPreviewMessage}" FontSize="13" TextColor="#6A625B" />
+                            <Label Text="{Binding OfflineStatus}" IsVisible="{Binding ShowOfflineStatus}"
+                                   Style="{StaticResource EditorialCaption}" LineBreakMode="WordWrap" />
                             <Border Padding="14,12" Style="{StaticResource EditorialCard}" IsVisible="{Binding HasDailyOverview}">
                                 <Border.Triggers>
                                     <DataTrigger TargetType="Border" Binding="{Binding HasTomorrowOverview}" Value="True">

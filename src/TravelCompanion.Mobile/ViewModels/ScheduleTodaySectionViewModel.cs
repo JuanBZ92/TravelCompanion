@@ -24,6 +24,14 @@ internal static class ItineraryNotePreview
 
 internal static class ScheduleRecommendationFallback
 {
+    public static RecommendationDto? Project(RecommendationDto? place, ScheduleItemDto? item, UserEntitlementsDto? active)
+    {
+        if (place is not null && CatalogAccess.Allows(active, place)) return place;
+        // Keep the traveler's activity, never the editorial text of a withdrawn place.
+        return item is { IsTravelerOwned: true } or { IsConfirmedReservation: true }
+            ? Create(item with { CuratedNotes = null }) : null;
+    }
+
     public static RecommendationDto Create(ScheduleItemDto item) => new(
         item.RecommendationId ?? item.Id,
         Guid.Empty,

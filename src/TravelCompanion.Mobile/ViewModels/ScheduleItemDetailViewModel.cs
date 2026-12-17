@@ -155,7 +155,8 @@ public sealed partial class ScheduleItemDetailViewModel(
         if (query.TryGetValue("ScheduleItem", out var value) && value is ScheduleItemDto item)
         {
             ScheduleItem = item;
-            CuratedNotes = item.IsTravelerOwned ? item.CuratedNotes ?? string.Empty : item.Notes;
+            CuratedNotes = item.RecommendationId.HasValue && !item.IsConfirmedReservation
+                ? string.Empty : item.IsTravelerOwned ? item.CuratedNotes ?? string.Empty : item.Notes;
             _ = LoadCuratedNotesAsync(item);
             _ = RefreshLinkedDocumentAsync();
         }
@@ -248,6 +249,18 @@ public sealed partial class ScheduleItemDetailViewModel(
         }
     }
 
+    private bool CanShowEditorial(RecommendationDto place) =>
+        sessionService.HasSession && sessionService.HasKnownValidAccess && CatalogAccess.Allows(
+            CatalogAccess.Active(sessionService, bootstrapStore.CurrentEntitlements, DateTimeOffset.UtcNow), place);
+
+    public void CheckEditorialAccess()
+    {
+        if (editorialRecommendation is not { } place || CanShowEditorial(place)) return;
+        SetEditorialRecommendation(null);
+        CuratedNotes = ScheduleItem is { IsConfirmedReservation: true, IsTravelerOwned: false } booking
+            ? booking.Notes : string.Empty;
+    }
+
     private async Task LoadCuratedNotesAsync(ScheduleItemDto item)
     {
         if (item.RecommendationId is not { } recommendationId) return;
@@ -259,13 +272,17 @@ public sealed partial class ScheduleItemDetailViewModel(
             var cached = await bootstrapStore.GetCachedAsync();
             if (!IsCurrent()) return;
             var cachedRecommendation = cached?.Value.Recommendations.FirstOrDefault(recommendation => recommendation.Id == recommendationId);
-            SetEditorialRecommendation(cachedRecommendation);
-            if (string.IsNullOrWhiteSpace(CuratedNotes)) CuratedNotes = cachedRecommendation?.DisplayDescription ?? string.Empty;
+            if (cachedRecommendation is not null && CanShowEditorial(cachedRecommendation))
+            {
+                SetEditorialRecommendation(cachedRecommendation);
+                CuratedNotes = item.IsTravelerOwned ? item.CuratedNotes ?? string.Empty : item.Notes;
+                if (string.IsNullOrWhiteSpace(CuratedNotes)) CuratedNotes = cachedRecommendation.DisplayDescription;
+            }
             if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet) return;
             var token = await sessionService.GetTokenAsync();
             if (string.IsNullOrWhiteSpace(token) || !IsCurrent()) return;
             var recommendation = await apiClient.GetMobileRecommendationDetailAsync(token, recommendationId);
-            if (IsCurrent() && recommendation is not null)
+            if (IsCurrent() && recommendation is not null && CanShowEditorial(recommendation))
             {
                 SetEditorialRecommendation(recommendation);
                 if (string.IsNullOrWhiteSpace(CuratedNotes)) CuratedNotes = recommendation.DisplayDescription;

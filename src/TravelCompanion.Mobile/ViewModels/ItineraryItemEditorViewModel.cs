@@ -13,9 +13,9 @@ public sealed partial class ItineraryItemEditorViewModel(
     AuthSessionService sessionService,
     MobileBootstrapStore bootstrapStore,
     MobileTodayStore todayStore,
-    MobileSyncStateStore syncStateStore,
     MapViewModel mapViewModel,
     BuilderTripStore builderTripStore,
+    DayPlannerStore drafts,
     ILocalReservationNotifications notifications) : ViewModelBase
 {
     private RecommendationDto? _recommendation;
@@ -532,9 +532,10 @@ public sealed partial class ItineraryItemEditorViewModel(
             ErrorMessage = "Escribe un nombre para el plan.";
             return;
         }
+        var version = sessionService.ContextVersion;
         var token = await sessionService.GetTokenAsync();
-        if (string.IsNullOrWhiteSpace(token)) return;
-        if (!_editorContext.IsCurrent(sessionService.ContextVersion))
+        if (string.IsNullOrWhiteSpace(token) || version != sessionService.ContextVersion) return;
+        if (!_editorContext.IsCurrent(version))
         {
             ErrorMessage = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "es"
                 ? "Vuelve a abrir el editor para cargar el itinerario actualizado. Tus datos siguen en el formulario."
@@ -564,49 +565,64 @@ public sealed partial class ItineraryItemEditorViewModel(
             _selectedPlaceCity ?? (recommendationId.HasValue ? _recommendation?.Neighborhood.Split(',')[0] ?? CurrentCity : CurrentCity),
             LocationName, Address,
             Notes, _recommendation?.Latitude ?? _selectedLatitude, _recommendation?.Longitude ?? _selectedLongitude,
-            _revision, Guid.NewGuid().ToString("N"), Flexibility: _flexibility, DurationMinutes: duration,
+            _revision, _existingItem is null ? string.Empty : Guid.NewGuid().ToString("N"),
+            Flexibility: _flexibility, DurationMinutes: duration,
             ReminderEnabled: UseExactTime && ReminderEnabled, TimeZoneId: UseExactTime ? ReservationTimeZone : null,
             PreservePersonalNotes: _existingItem is not null);
-        var result = await SaveMutationAsync(mutation);
-        if (!_editorContext.IsCurrent(sessionService.ContextVersion)) return;
-        if (result?.HasOverlap == true)
+        var editing = _existingItem?.Id;
+        ItineraryItemMutationResponse? result;
+        try
         {
-            var confirmed = await Shell.Current.DisplayAlertAsync(
-                "Ya hay un plan en este momento",
-                "¿Quieres agregar este plan igualmente? Los dos quedarán visibles en el mismo bloque.",
-                "Agregar igualmente",
-                "Cancelar");
-            if (!confirmed)
-            {
-                ErrorMessage = null;
-                return;
-            }
-
-            if (!_editorContext.IsCurrent(sessionService.ContextVersion)) return;
-            result = await SaveMutationAsync(mutation with { ConfirmOverlap = true });
-            if (!_editorContext.IsCurrent(sessionService.ContextVersion)) return;
+            result = await _editorContext.SubmitAsync(mutation, editing is null, sessionService, drafts,
+                SaveMutationAsync, () => Shell.Current.DisplayAlertAsync(
+                    LocalizationResourceManager.Instance["CalendarOverlapTitle"],
+                    string.Format(CultureInfo.CurrentUICulture,
+                        LocalizationResourceManager.Instance["CalendarOverlapMessage"], mutation.Title),
+                    LocalizationResourceManager.Instance["CommonSave"],
+                    LocalizationResourceManager.Instance["CommonCancel"]), ct);
         }
+        catch (DayPlannerStorageException)
+        {
+            if (version == sessionService.ContextVersion && !ct.IsCancellationRequested)
+                ErrorMessage = LocalizationResourceManager.Instance["ItemCreationStorageFailed"];
+            return;
+        }
+        if (version != sessionService.ContextVersion || !_editorContext.IsCurrent(version) || result?.HasOverlap == true) return;
 
         if (result is null || !result.Success)
         {
             if (result is not null && result.Revision != _revision)
             {
                 var currentSchedule = await apiClient.GetScheduleAsync(token, ct);
+                if (!_editorContext.IsCurrent(sessionService.ContextVersion)) return;
                 if (currentSchedule is not null)
                 {
-                    await bootstrapStore.ReplaceScheduleAsync(currentSchedule, ct);
+                    await bootstrapStore.ApplyConfirmedAsync(sessionService.ContextVersion, currentSchedule.Revision, async () =>
+                    {
+                        if (!await bootstrapStore.ReplaceScheduleAsync(currentSchedule, ct)
+                            || !_editorContext.IsCurrent(sessionService.ContextVersion)) return false;
+                        await builderTripStore.UpdateRevisionAsync(currentSchedule.Revision, ct);
+                        return _editorContext.IsCurrent(sessionService.ContextVersion);
+                    });
+                    if (!_editorContext.IsCurrent(sessionService.ContextVersion)) return;
                 }
-                _revision = result.Revision;
-                await builderTripStore.UpdateRevisionAsync(result.Revision, ct);
+                _revision = currentSchedule?.Revision ?? result.Revision;
             }
             ErrorMessage = result?.Message ?? "No se pudo guardar. Comprueba tu conexión.";
             return;
         }
         _revision = result.Revision;
-        await builderTripStore.UpdateRevisionAsync(result.Revision, ct);
-        await todayStore.InvalidateAllAsync();
-        if (result.Item is not null) await bootstrapStore.UpsertScheduleItemAsync(result.Item, result.Revision, ct);
-        await syncStateStore.AcknowledgeItineraryVersionAsync(result.Revision, ct);
+        var savedVersion = sessionService.ContextVersion;
+        await bootstrapStore.ApplyConfirmedAsync(savedVersion, result.Revision, async () =>
+        {
+            await todayStore.InvalidateAllAsync();
+            if (savedVersion != sessionService.ContextVersion || result.Item is null
+                || !await bootstrapStore.UpsertScheduleItemAsync(result.Item, result.Revision, ct)
+                || savedVersion != sessionService.ContextVersion) return false;
+            await builderTripStore.UpdateRevisionAsync(result.Revision, ct);
+            return savedVersion == sessionService.ContextVersion;
+        });
+        if (!_editorContext.IsCurrent(sessionService.ContextVersion) || ct.IsCancellationRequested) return;
         mapViewModel.ResetSelection();
         if (ReturnToDayReview && Shell.Current.Navigation.NavigationStack.Reverse().Skip(1).FirstOrDefault() is DayConflictPage)
         {
@@ -617,14 +633,15 @@ public sealed partial class ItineraryItemEditorViewModel(
         await Shell.Current.GoToAsync("//main/schedule");
 
         Task<ItineraryItemMutationResponse?> SaveMutationAsync(ItineraryItemMutationRequest request) =>
-            _existingItem is null
-                ? apiClient.CreateItineraryItemAsync(token, request, ct)
-                : apiClient.UpdateItineraryItemAsync(token, _existingItem.Id, request, ct);
+            editing is { } id
+                ? apiClient.UpdateItineraryItemAsync(token, id, request, ct)
+                : apiClient.CreateItineraryItemAsync(token, request, ct);
     });
 
     [RelayCommand]
     private async Task CancelAsync()
     {
+        CancelLoading();
         CancelPlaceSearch();
         if (ReturnToDayReview && Shell.Current.Navigation.NavigationStack.Reverse().Skip(1).FirstOrDefault() is DayConflictPage)
         {

@@ -40,9 +40,11 @@ public sealed class OfflineTripPreparationService(AuthSessionService sessions, M
             var result = await bootstrap.RefreshResultAsync(token, cancellationToken: ct);
             if (!result.IsSuccess || result.Value?.Schedule is not { } schedule || schedule.TripId != trip)
                 throw new IOException("Could not download the complete itinerary.");
+            EnsureScope(user, trip);
             var resources = new List<OfflineTripResource>
             {
-                new("itinerary", "itinerary", "available"), new("places", "places", "available")
+                new("itinerary", "itinerary", "available"),
+                new("places", "places", result.Value.CatalogAvailable ? "available" : "pending")
             };
             if (sessions.HasCuratedDocs)
             {
@@ -69,9 +71,11 @@ public sealed class OfflineTripPreparationService(AuthSessionService sessions, M
                     }
                 }
             }
+            ct.ThrowIfCancellationRequested();
             EnsureScope(user, trip);
             var manifest = new OfflineTripManifest(trip, schedule.Revision, DateTimeOffset.UtcNow, resources,
-                CatalogVersion: versions?.CatalogVersion, DocumentsVersion: sessions.HasCuratedDocs ? versions?.DocumentsVersion : null);
+                CatalogVersion: result.Value.CatalogAvailable ? versions?.CatalogVersion : null,
+                DocumentsVersion: sessions.HasCuratedDocs ? versions?.DocumentsVersion : null);
             await cache.SaveAsync(Key(user, trip), manifest, ct);
             await analytics.TrackAsync(manifest.IsComplete ? "offline_download_completed" : "offline_download_failed", "itinerary", tripId: trip, cancellationToken: ct);
             return manifest;

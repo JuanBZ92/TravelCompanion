@@ -48,9 +48,10 @@
                             <Label Text="{Binding [AccountVerified], Source={x:Static services:LocalizationResourceManager.Instance}}"
                                    IsVisible="{Binding EmailVerified}" FontSize="12" TextColor="#8A6F49" />
                             <Label Text="{Binding [AccountVerifyEmail], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                   FontSize="12" TextColor="{StaticResource InkSoft}" />
+                                   IsVisible="{Binding CanVerifyEmail}" FontSize="12" TextColor="{StaticResource InkSoft}" />
                         </VerticalStackLayout>
                         <ImageButton Grid.Column="2" Source="action_edit.svg" Command="{Binding VerifyEmailCommand}" BackgroundColor="Transparent"
+                                     IsVisible="{Binding CanVerifyEmail}"
                                      WidthRequest="48" HeightRequest="48" Padding="13" VerticalOptions="Center"
                                      SemanticProperties.Description="{Binding [AccountVerifyEmail], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                     </Grid>

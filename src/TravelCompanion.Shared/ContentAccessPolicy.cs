@@ -2,6 +2,25 @@ namespace TravelCompanion.Shared;
 
 public static class ContentAccessPolicy
 {
+    // Cached aggregate IDs describe the grants at download time. Rebuild them
+    // when an individual grant expires, without dropping other active passes.
+    public static Dtos.UserEntitlementsDto ActiveAt(Dtos.UserEntitlementsDto source, DateTimeOffset now)
+    {
+        if (source.Entitlements.Count > 0 && !source.Entitlements.Any(grant => grant.ExpiresAt <= now))
+            return source;
+        if (source.Entitlements.Count == 0 && source.PackageIds.Count == 0
+            && source.DestinationIds.Count == 0 && source.AccessLevels.Count == 0) return source;
+
+        var active = source.Entitlements.Where(grant => grant.ExpiresAt is null || grant.ExpiresAt > now).ToArray();
+        return source with
+        {
+            Entitlements = active,
+            PackageIds = active.Where(grant => grant.PackageId.HasValue).Select(grant => grant.PackageId!.Value).Distinct().ToArray(),
+            DestinationIds = active.Where(grant => grant.DestinationId.HasValue).Select(grant => grant.DestinationId!.Value).Distinct().ToArray(),
+            AccessLevels = active.Select(grant => grant.AccessLevel).Distinct().ToArray()
+        };
+    }
+
     public static bool HasDestinationSubscription(
         Dtos.UserEntitlementsDto? entitlements,
         Guid destinationId)

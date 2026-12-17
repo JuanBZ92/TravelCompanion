@@ -36,11 +36,13 @@ public sealed class TripDocumentStore(OfflineCacheService cache, AuthSessionServ
     }
 
     public async Task<LocalTripDocument> AttachAsync(Stream source, string name,
-        LocalDocumentCategory category = LocalDocumentCategory.Other, CancellationToken ct = default)
+        LocalDocumentCategory category = LocalDocumentCategory.Other, CancellationToken ct = default, long? expectedVersion = null)
     {
         if (!CanAttach) throw new UnauthorizedAccessException();
         var scope = Scope();
+        if (expectedVersion.HasValue && sessions.ContextVersion != expectedVersion) throw new OperationCanceledException();
         var bytes = await LocalDocumentPolicy.ReadAsync(source, name, ct);
+        if (expectedVersion.HasValue && sessions.ContextVersion != expectedVersion) throw new OperationCanceledException();
         return await SaveAsync(scope, name, bytes, null, category, ct);
     }
 
@@ -101,17 +103,19 @@ public sealed class TripDocumentStore(OfflineCacheService cache, AuthSessionServ
         finally { _gate.Release(); }
     }
 
-    public async Task DeleteAsync(Guid id, CancellationToken ct = default)
+    public async Task DeleteAsync(Guid id, CancellationToken ct = default, long? expectedVersion = null)
     {
         var scope = Scope();
         await _gate.WaitAsync(ct);
         try
         {
-            var index = await ListAsync(ct);
+            var index = (await cache.GetAsync<List<LocalTripDocument>>(IndexKey(scope), cancellationToken: ct))?.Value ?? [];
             EnsureScope(scope);
+            if (expectedVersion.HasValue && sessions.ContextVersion != expectedVersion) throw new OperationCanceledException();
+            if (!index.Any(item => item.Id == id)) return;
             await cache.SaveAsync(IndexKey(scope), index.Where(item => item.Id != id).ToList(), ct);
             await cache.DeleteAsync(FileKey(scope, id));
-            await links.RemoveDocumentAsync(id, ct);
+            await links.RemoveDocumentAsync(id, ct, scope);
         }
         finally { _gate.Release(); }
     }

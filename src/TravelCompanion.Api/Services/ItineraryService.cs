@@ -15,54 +15,85 @@ public sealed class ItineraryService(
     public async Task<SaveItineraryItemResponse> SaveItineraryItemAsync(
         AppUser user,
         SaveItineraryItemRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<CancellationToken, Task<TravelerAccessContext?>>? refreshAccess = null)
     {
         if (DbExecutionStrategy.ShouldExecute(dbContext))
             return await DbExecutionStrategy.ExecuteAsync(dbContext,
-                () => SaveItineraryItemAsync(user, request, cancellationToken), cancellationToken);
-        await using var transaction = request.ReplaceReservationId.HasValue && dbContext.Database.IsRelational()
-            ? await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken) : null;
-        var recommendation = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken))
-            .Places.FirstOrDefault(item => item.Id == request.RecommendationId);
+                () => SaveItineraryItemAsync(user, request, cancellationToken, refreshAccess), cancellationToken);
+        var catalog = await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken);
+        var recommendation = catalog.Places.FirstOrDefault(item => item.Id == request.RecommendationId);
 
         if (recommendation is null || recommendation.Destination is null)
         {
             return new SaveItineraryItemResponse(false, "No encontre esa recomendacion para guardarla.", null);
         }
 
-        var trialGrant = freeTrialAccessService is null
-            ? null
-            : await freeTrialAccessService.GetGrantAsync(user.Id, cancellationToken);
-        if (trialGrant is not null)
+        const string unavailable = "No encontre un viaje propio para esa fecha y destino.";
+        if (request.ExpectedTripId is not { } tripId) return new(false, unavailable, null);
+
+        // Take the same trip lock as the editor before reading the revision. Under READ COMMITTED
+        // the queries after the wait see the winning writer's reservation and revision together.
+        await using var transaction = dbContext.Database.IsRelational()
+            ? await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken) : null;
+        try { await TripConcurrencyLock.LockAsync(dbContext, tripId, cancellationToken); }
+        catch (KeyNotFoundException) { return new(false, unavailable, null); }
+
+        // A context without execution-strategy retries can still track the pre-lock trip graph.
+        if (transaction is not null) dbContext.ChangeTracker.Clear();
+        bool isTrial;
+        if (refreshAccess is not null)
         {
-            await freeTrialAccessService!.RequireEditingAsync(user.Id, startIfNeeded: false, cancellationToken);
-            if (!await freeTrialAccessService.IsFreeRecommendationAsync(recommendation, cancellationToken))
+            // Reuse the same authenticated trip and permissions revalidated after waiting.
+            var access = await refreshAccess(cancellationToken);
+            if (access is null || access.User.Id != user.Id || access.User.DeletedAtUtc.HasValue
+                || access.TripId != tripId || !access.Capabilities.CanEditItinerary
+                || access.Capabilities.RequiresTripSetup) return new(false, unavailable, null);
+            user = access.User;
+            isTrial = access.Session.AccessMode == SessionAccessMode.FreeMapPreview;
+        }
+        else
+        {
+            if (transaction is not null)
             {
-                return new SaveItineraryItemResponse(false, "En la prueba gratuita solo puedes guardar lugares de la selección gratuita.", null);
+                var currentUser = await dbContext.AppUsers.AsNoTracking().Include(item => item.Entitlements)
+                    .SingleOrDefaultAsync(item => item.Id == user.Id && item.DeletedAtUtc == null, cancellationToken);
+                if (currentUser is null) return new(false, unavailable, null);
+                user = currentUser;
             }
+            var grant = freeTrialAccessService is null
+                ? null : await freeTrialAccessService.GetTripGrantAsync(user.Id, tripId, cancellationToken);
+            if (grant is not null && !freeTrialAccessService!.ToStatus(grant).CanEdit) return new(false, unavailable, null);
+            isTrial = grant is not null;
+        }
+        if (isTrial)
+        {
+            // Apply the same preview filter to the catalog already fetched outside the trip lock.
+            if (!catalog.Places.AsQueryable().ForFreePreview().Any(item =>
+                    item.Id == recommendation.Id && item.DestinationId == recommendation.DestinationId))
+                return new(false, "En la prueba gratuita solo puedes guardar lugares de la selección gratuita.", null);
         }
 
-        var trip = await dbContext.Trips
+        var selectedTrip = dbContext.Trips.Where(existing =>
+            existing.Id == tripId
+            && existing.AppUserId == user.Id
+            && !existing.IsArchived
+            && existing.PublicationStatus == TripPublicationStatus.Published
+            && existing.DestinationId == recommendation.DestinationId
+            && existing.StartsOn <= request.Date
+            && existing.EndsOn >= request.Date);
+        var trip = await selectedTrip
             .AsSplitQuery()
             .Include(existing => existing.Destination)
             .Include(existing => existing.Reservations)
             .Include(existing => existing.Reservations).ThenInclude(item => item.TripDayBlock)
             .Include(existing => existing.DayPlans)
                 .ThenInclude(day => day.Blocks)
-            .Where(existing =>
-                existing.PublicationStatus == TripPublicationStatus.Published
-                && existing.AppUserId == user.Id
-                && existing.DestinationId == recommendation.DestinationId
-                && existing.StartsOn <= request.Date
-                && existing.EndsOn >= request.Date)
-            .FirstOrDefaultAsync(cancellationToken);
+            .SingleOrDefaultAsync(cancellationToken);
 
-        if (trip is null)
-        {
-            return new SaveItineraryItemResponse(false, "No encontre un viaje propio para esa fecha y destino.", null);
-        }
+        if (trip is null) return new(false, unavailable, null);
 
-        if (trialGrant is not null && !FreePlanningPolicy.CanPlanDate(trip.StartsOn, request.Date))
+        if (isTrial && !FreePlanningPolicy.CanPlanDate(trip.StartsOn, request.Date))
             return new(false, "Activa el pase para planear más de tres días y completar tu viaje.", null);
 
         if (!CanAccessRecommendation(user, recommendation))
@@ -79,9 +110,6 @@ public sealed class ItineraryService(
                 return AlreadySaved(replayedReservation, trip.PlanRevision);
             }
         }
-
-        if (request.ExpectedTripId is { } expectedTripId && trip.Id != expectedTripId)
-            return new(false, "El viaje cambió. Actualiza el día y genera otra propuesta.", null, trip.PlanRevision);
 
         if (request.ExpectedRevision is { } expectedRevision && trip.PlanRevision != expectedRevision)
             return new(false, "El itinerario cambió mientras preparábamos la propuesta. Actualiza el día y genera otra.", null, trip.PlanRevision);
@@ -194,8 +222,9 @@ public sealed class ItineraryService(
             // A retry may race the original request. The unique database index is the
             // authority; reload the first committed result instead of creating a duplicate.
             dbContext.ChangeTracker.Clear();
-            var committedReservation = await dbContext.Reservations
+            var committedReservation = await selectedTrip
                 .AsNoTracking()
+                .SelectMany(existing => existing.Reservations)
                 .Include(existing => existing.Trip)
                 .FirstOrDefaultAsync(existing =>
                     existing.TripId == trip.Id
@@ -229,31 +258,7 @@ public sealed class ItineraryService(
             .Where(entitlement => entitlement.ExpiresAt is null || entitlement.ExpiresAt > now)
             .ToList();
 
-        var entitlements = new UserEntitlementsDto(
-            user.Id,
-            user.Email,
-            user.DisplayName,
-            activeEntitlements.Select(entitlement => entitlement.AccessLevel).Distinct().ToList(),
-            activeEntitlements
-                .Where(entitlement => entitlement.DestinationId.HasValue)
-                .Select(entitlement => entitlement.DestinationId!.Value)
-                .Distinct()
-                .ToList(),
-            activeEntitlements
-                .Where(entitlement => entitlement.TravelPackageId.HasValue)
-                .Select(entitlement => entitlement.TravelPackageId!.Value)
-                .Distinct()
-                .ToList(),
-            activeEntitlements
-                .Select(entitlement => new UserEntitlementDto(
-                    entitlement.Id,
-                    entitlement.AccessLevel,
-                    entitlement.DestinationId,
-                    entitlement.TravelPackageId,
-                    entitlement.GrantedAt,
-                    entitlement.ExpiresAt,
-                    entitlement.Source))
-                .ToList());
+        var entitlements = UserEntitlementProjection.Map(user, activeEntitlements);
 
         return ContentAccessPolicy.IsRecommendationUnlocked(
             entitlements,

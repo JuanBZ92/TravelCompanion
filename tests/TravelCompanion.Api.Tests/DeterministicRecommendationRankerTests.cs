@@ -1,3 +1,4 @@
+using System.Globalization;
 using TravelCompanion.Api.Models;
 using TravelCompanion.Api.Services;
 using TravelCompanion.Shared;
@@ -242,6 +243,43 @@ public sealed class DeterministicRecommendationRankerTests
         Assert.Equal(neutral.Id, ranked[0].Recommendation.Id);
         var penalized = Assert.Single(ranked, scored => scored.Recommendation.Id == shoppingTagged.Id);
         Assert.Contains(penalized.NegativeReasons, reason => reason.Contains("evitar", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Theory]
+    [InlineData("es-ES")]
+    [InlineData("en-US")]
+    public void Opening_hours_preserve_scores_and_order_in_both_cultures(string language)
+    {
+        var original = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(language);
+            var ranker = new DeterministicRecommendationRanker();
+            var profile = new TravelPreferenceProfile { UserId = Guid.NewGuid() };
+            var cases = new (string? Hours, int Hour, int Minute, int Delta)[]
+            {
+                (null, 9, 0, 0), ("  ", 9, 0, 0), ("broken-x", 9, 0, -24),
+                ("09:00-10:00", 9, 0, 8), ("09:01-11:00", 9, 0, -24),
+                ("08:00-09:59", 9, 0, -24), ("08:00-09:00", 9, 0, -24),
+                ("bad|07:00-08:00; 12:00-13:00/16:00-18:00", 16, 30, 8),
+                ("22:00-02:00", 23, 30, 8), ("22:00-02:00", 1, 0, 8),
+                ("22:00-02:00", 12, 0, -24)
+            };
+            foreach (var (hours, hour, minute, delta) in cases)
+            {
+                var start = new TimeOnly(hour, minute);
+                var context = new TravelPlanningContext("Tokyo", new DateOnly(2026, 10, 6), start, start.AddHours(1), 60, null);
+                var baseline = CreateRecommendation("A", "Culture", "Tokyo", 60, 0, 0);
+                var item = CreateRecommendation("B", "Culture", "Tokyo", 60, 0, 0, openingHours: hours);
+                var ranked = ranker.Rank(profile, [], [item, baseline], context);
+                var score = ranked.Single(result => result.Recommendation.Id == item.Id);
+                var reference = ranked.Single(result => result.Recommendation.Id == baseline.Id);
+                Assert.Equal(delta, score.Score - reference.Score);
+                Assert.Same(delta > 0 ? item : baseline, ranked[0].Recommendation);
+                Assert.Equal(delta < 0, score.NegativeReasons.Any(reason => reason.Contains("abierto")));
+            }
+        }
+        finally { CultureInfo.CurrentCulture = original; }
     }
 
     private static Recommendation CreateRecommendation(

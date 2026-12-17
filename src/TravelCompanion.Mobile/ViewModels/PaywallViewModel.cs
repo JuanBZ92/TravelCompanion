@@ -167,7 +167,7 @@ public sealed partial class PaywallViewModel(
     [RelayCommand]
     private Task BuyAsync() => ScopedLoadAsync(async (context, ct) =>
     {
-        if (!_canBuy || _offer is not { } offer || _offerContext?.IsCurrent(sessions, ct) != true) return;
+        if (sessions.MustChangePassword || !_canBuy || _offer is not { } offer || _offerContext?.IsCurrent(sessions, ct) != true) return;
         var tripId = context.TripId;
         var token = await sessions.GetTokenAsync();
         if (!context.IsCurrent(sessions, ct) || string.IsNullOrWhiteSpace(token)) return;
@@ -196,6 +196,12 @@ public sealed partial class PaywallViewModel(
             await logout.ResetContentAsync(context.UserId, preservePendingItineraryAction: true);
             if (!context.IsCurrent(sessions, ct)) return;
             if (!await sessions.SaveIfCurrentAsync(verified, context.Version)) return;
+            if (sessions.MustChangePassword)
+            {
+                CanBuy = false;
+                await Shell.Current.GoToAsync(LocalUnlockRouting.ChangePasswordRoute);
+                return;
+            }
             token = verified.Token;
             if (!context.AdoptSession(sessions, verified, ct)) return;
             _offerContext = context;

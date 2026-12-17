@@ -176,6 +176,12 @@ public sealed partial class TravelChatViewModel
                 IsBusy = false;
             }
             if (replacementTarget is not null) replacementTarget.IsSearchingAlternative = false;
+            if (_adaptationCards.Count > 0 || _personalizedCards.Count > 0)
+            {
+                var active = ActiveCards();
+                _adaptationCards.RemoveWhere(card => !active.Contains(card));
+                _personalizedCards.RemoveWhere(card => !active.Contains(card));
+            }
             scope.Dispose();
             if (completeDay is not null && scope.CanPublish)
             {

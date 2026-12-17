@@ -30,26 +30,29 @@ public sealed class NotificationWorker(
         }
     }
 
-    private async Task RunOnceAsync(CancellationToken cancellationToken)
+    internal async Task RunOnceAsync(CancellationToken cancellationToken)
     {
-        try
+        var now = DateTimeOffset.UtcNow;
+        await RunStepAsync("enqueue", scheduler => scheduler.EnqueueUpcomingScheduleRemindersAsync(now, cancellationToken));
+        await RunStepAsync("dispatch", scheduler => scheduler.DispatchDueNotificationsAsync(now, cancellationToken));
+
+        async Task RunStepAsync(string step, Func<TravelNotificationScheduler, Task<int>> run)
         {
-            using var scope = scopeFactory.CreateScope();
-            var scheduler = scope.ServiceProvider.GetRequiredService<TravelNotificationScheduler>();
-            var now = DateTimeOffset.UtcNow;
-            var enqueued = await scheduler.EnqueueUpcomingScheduleRemindersAsync(now, cancellationToken);
-            var dispatched = await scheduler.DispatchDueNotificationsAsync(now, cancellationToken);
-            logger.LogInformation(
-                "Notification worker tick complete. Enqueued={Enqueued}; Dispatched={Dispatched}.",
-                enqueued,
-                dispatched);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "Notification worker tick failed.");
+            if (cancellationToken.IsCancellationRequested) return;
+            try
+            {
+                // A failed enqueue must not leave tracked inserts in the dispatch context.
+                using var scope = scopeFactory.CreateScope();
+                var count = await run(scope.ServiceProvider.GetRequiredService<TravelNotificationScheduler>());
+                logger.LogInformation("Notification worker {Step} complete. Count={Count}.", step, count);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+            }
+            catch (Exception ex)
+            {
+                logger.LogError("Notification worker {Step} failed. Error={ErrorType}.", step, ex.GetType().Name);
+            }
         }
     }
 }

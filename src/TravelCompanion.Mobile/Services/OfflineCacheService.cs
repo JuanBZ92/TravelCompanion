@@ -50,77 +50,33 @@ public sealed class OfflineCacheService
         TimeSpan? maxAge = null,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var path = GetPath(key);
-        if (!File.Exists(path))
-        {
-            return null;
-        }
-
         try
         {
-            var json = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
-#if ANDROID || IOS
-            MobileOperationMeasurement.Read(Encoding.UTF8.GetByteCount(json));
-#endif
-
-            var encryptedEntry = await TryReadEncryptedEntryAsync<T>(json, cancellationToken).ConfigureAwait(false);
-            if (encryptedEntry is not null && encryptedEntry.FormatVersion == CurrentCacheFormatVersion)
+            var entry = await ReadEntryAsync<T>(path, cancellationToken).ConfigureAwait(false);
+            if (IsExpired(entry.SavedAt, maxAge))
             {
-                if (IsExpired(encryptedEntry.SavedAt, maxAge))
-                {
-                    await DeleteAsync(key).ConfigureAwait(false);
-                    return null;
-                }
-
-                return new OfflineCacheResult<T>(encryptedEntry.Value, encryptedEntry.SavedAt, encryptedEntry.Metadata);
-            }
-
-            if (encryptedEntry is not null && encryptedEntry.FormatVersion == 1)
-            {
-                if (IsExpired(encryptedEntry.SavedAt, maxAge))
-                {
-                    await DeleteAsync(key).ConfigureAwait(false);
-                    return null;
-                }
-
-                var upgradedMetadata = OfflineCacheMetadata.Unscoped() with
-                {
-                    DataScope = "legacy",
-                    DataVersion = $"legacy:{encryptedEntry.SavedAt.UtcTicks}"
-                };
-                var upgradedEntry = new OfflineCacheEntry<T>(
-                    encryptedEntry.SavedAt,
-                    encryptedEntry.Value,
-                    CurrentCacheFormatVersion,
-                    upgradedMetadata);
-                await SaveEntryEncryptedAsync(key, upgradedEntry, cancellationToken).ConfigureAwait(false);
-                return new OfflineCacheResult<T>(
-                    upgradedEntry.Value,
-                    upgradedEntry.SavedAt,
-                    upgradedEntry.Metadata);
-            }
-
-            // Compatibilidad con caches legacy en texto plano; se migran automaticamente a cifrado.
-            var legacyEntry = JsonSerializer.Deserialize<OfflineCacheEntry<T>>(json, JsonOptions);
-            if (legacyEntry is null || legacyEntry.FormatVersion != CurrentCacheFormatVersion)
-            {
+                if (!IsPersonal(key)) await DeleteAsync(key).ConfigureAwait(false);
                 return null;
             }
 
-            if (IsExpired(legacyEntry.SavedAt, maxAge))
-            {
-                await DeleteAsync(key).ConfigureAwait(false);
-                return null;
-            }
-
-            await SaveEntryEncryptedAsync(key, legacyEntry, cancellationToken).ConfigureAwait(false);
-            return new OfflineCacheResult<T>(legacyEntry.Value, legacyEntry.SavedAt, legacyEntry.Metadata);
+            return entry;
         }
-        catch
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+        catch (Exception error) when (!IsPersonal(key) && error is IOException or UnauthorizedAccessException)
         {
+            // Only a regenerable snapshot can safely be replaced after a failed read.
             return null;
         }
     }
+
+    private static bool IsPersonal(string key) =>
+        key.StartsWith("personal-", StringComparison.Ordinal)
+        || key.StartsWith("offline-mutation-", StringComparison.Ordinal)
+        || key.StartsWith("document-links-", StringComparison.Ordinal)
+        || key.StartsWith("preparation-organizer-", StringComparison.Ordinal);
 
     public Task<OfflineCacheResult<T>?> GetAsync<T>(
         string key,
@@ -133,31 +89,27 @@ public sealed class OfflineCacheService
         string key, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var fileName = SanitizeKey(key) + ".json";
         var copies = new List<OfflineCacheResult<T>>();
-        foreach (var path in GetKnownCachePaths().Where(path =>
-                     Path.GetFileName(path) == fileName
-                     && Path.GetFileName(Path.GetDirectoryName(path)) != "neutral")
-                 .Order(StringComparer.Ordinal))
+        foreach (var path in LocalizedPaths(key))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!File.Exists(path)) continue;
             try
             {
-                var json = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
-                var entry = await TryReadEncryptedEntryAsync<T>(json, cancellationToken).ConfigureAwait(false)
-                    ?? JsonSerializer.Deserialize<OfflineCacheEntry<T>>(json, JsonOptions);
-                cancellationToken.ThrowIfCancellationRequested();
-                if (entry is not null && entry.Value is not null && entry.FormatVersion is 1 or CurrentCacheFormatVersion)
-                    copies.Add(new(entry.Value, entry.SavedAt, entry.Metadata));
+                copies.Add(await ReadEntryAsync<T>(path, cancellationToken).ConfigureAwait(false));
             }
-            catch (OperationCanceledException) { throw; }
-            catch
-            {
-                // A missing or unreadable copy must not hide another valid language.
-            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+            // Never consolidate an incomplete set of personal copies into the neutral file.
         }
         return copies;
+    }
+
+    private static IEnumerable<string> LocalizedPaths(string key)
+    {
+        var fileName = SanitizeKey(key) + ".json";
+        return GetKnownCachePaths().Where(path => Path.GetFileName(path) == fileName
+                && Path.GetFileName(Path.GetDirectoryName(path)) != "neutral" && File.Exists(path))
+            .Order(StringComparer.Ordinal);
     }
 
     public Task DeleteAsync(string key)
@@ -209,6 +161,7 @@ public sealed class OfflineCacheService
         // User attachments are not translated catalog entries. Changing the UI
         // language must not hide their index or create another copy of a file.
         var locale = key.StartsWith("offline-mutation-", StringComparison.Ordinal)
+            || key.StartsWith("product-analytics-queue-", StringComparison.Ordinal)
             || key.StartsWith("personal-planner-", StringComparison.Ordinal)
             || key.StartsWith("personal-journal-", StringComparison.Ordinal)
             || key.StartsWith("personal-expenses-", StringComparison.Ordinal)
@@ -282,7 +235,17 @@ public sealed class OfflineCacheService
 
         try
         {
-            var key = await GetOrCreateEncryptionKeyAsync().ConfigureAwait(false);
+            // Some stores save a new draft without reading first. Authenticate the
+            // destination under the write lock, with the same key used to replace it.
+            var personal = IsPersonal(cacheKey);
+            var replacing = File.Exists(path);
+            var key = await LoadKeyAsync(!personal || !replacing, cancellationToken).ConfigureAwait(false);
+            if (personal && replacing)
+                await ReadEntryAsync<T>(path, cancellationToken, key).ConfigureAwait(false);
+            else if (cacheKey.StartsWith("preparation-organizer-", StringComparison.Ordinal))
+                foreach (var copy in LocalizedPaths(cacheKey))
+                    await ReadEntryAsync<T>(copy, cancellationToken, key).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             var nonce = RandomNumberGenerator.GetBytes(12);
             plaintext = JsonSerializer.SerializeToUtf8Bytes(entry, JsonOptions);
             ciphertext = new byte[plaintext.Length];
@@ -300,7 +263,8 @@ public sealed class OfflineCacheService
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
             await File.WriteAllTextAsync(temporaryPath, json, cancellationToken).ConfigureAwait(false);
-            File.Move(temporaryPath, path, overwrite: true);
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporaryPath, path, overwrite: !personal || replacing);
             temporaryPath = null;
         }
         finally
@@ -316,75 +280,78 @@ public sealed class OfflineCacheService
         }
     }
 
-    private async Task<OfflineCacheEntry<T>?> TryReadEncryptedEntryAsync<T>(
-        string json,
-        CancellationToken cancellationToken)
+    private static async Task<OfflineCacheResult<T>> ReadEntryAsync<T>(
+        string path, CancellationToken ct, byte[]? key = null)
     {
-        var envelope = JsonSerializer.Deserialize<OfflineCacheEnvelope>(json, JsonOptions);
-        if (envelope is null || !string.Equals(envelope.Version, EncryptionVersion, StringComparison.Ordinal))
-        {
-            return null;
-        }
-
+        var json = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+#if ANDROID || IOS
+        MobileOperationMeasurement.Read(Encoding.UTF8.GetByteCount(json));
+#endif
         byte[]? plaintext = null;
         try
         {
+            // A damaged encrypted envelope must never be deserialized as a plaintext entry.
+            var envelope = JsonSerializer.Deserialize<OfflineCacheEnvelope>(json, JsonOptions);
+            if (envelope?.Version != EncryptionVersion) throw new JsonException();
             var nonce = Convert.FromBase64String(envelope.Nonce);
             var tag = Convert.FromBase64String(envelope.Tag);
             var ciphertext = Convert.FromBase64String(envelope.Ciphertext);
-
-            var key = await GetOrCreateEncryptionKeyAsync().ConfigureAwait(false);
+            if (nonce.Length != 12 || tag.Length != 16) throw new JsonException();
+            key ??= await LoadKeyAsync(false, ct).ConfigureAwait(false);
             plaintext = new byte[ciphertext.Length];
-
             using var aes = new AesGcm(key, tag.Length);
             aes.Decrypt(nonce, ciphertext, tag, plaintext, EncryptionContext);
 
             var entry = JsonSerializer.Deserialize<OfflineCacheEntry<T>>(plaintext, JsonOptions);
-            return entry;
+            if (entry is null || entry.Value is null || entry.SavedAt == default
+                || entry.FormatVersion is not (1 or CurrentCacheFormatVersion)) throw new JsonException();
+            ct.ThrowIfCancellationRequested();
+            return new(entry.Value, entry.SavedAt, entry.Metadata);
         }
-        catch
+        catch (Exception error) when (error is JsonException or CryptographicException or FormatException or ArgumentException)
         {
-            return null;
+            throw new IOException("The stored file could not be authenticated or decoded.", error);
         }
         finally
         {
-            if (plaintext is not null)
-            {
-                CryptographicOperations.ZeroMemory(plaintext);
-            }
+            if (plaintext is not null) CryptographicOperations.ZeroMemory(plaintext);
         }
     }
 
-    private static async Task<byte[]> GetOrCreateEncryptionKeyAsync()
+    // A native key write cannot be interrupted. Keep its exclusive lock until it
+    // settles, but release the cancelled caller's file lock without writing a file.
+    private static Task<byte[]> LoadKeyAsync(bool allowCreation, CancellationToken ct) =>
+        LoadEncryptionKeyAsync(allowCreation, ct).WaitAsync(ct);
+
+    private static async Task<byte[]> LoadEncryptionKeyAsync(bool allowCreation, CancellationToken ct)
     {
-        await EncryptionKeyLock.WaitAsync().ConfigureAwait(false);
+        await EncryptionKeyLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var encodedKey = await SecureStorage.Default.GetAsync(EncryptionKeyStorageKey).ConfigureAwait(false);
-            if (!string.IsNullOrWhiteSpace(encodedKey))
+            var encoded = await SecureStorage.Default.GetAsync(EncryptionKeyStorageKey).WaitAsync(ct).ConfigureAwait(false);
+            if (encoded is not null)
             {
-                try
-                {
-                    var existingKey = Convert.FromBase64String(encodedKey);
-                    if (existingKey.Length == 32)
-                    {
-                        return existingKey;
-                    }
-                }
-                catch
-                {
-                    // Si el valor almacenado esta corrupto, regeneramos.
-                }
+                var key = Convert.FromBase64String(encoded);
+                if (key.Length == 32) return key;
+                throw new CryptographicException();
             }
 
+            // Even a catalog refresh must not replace a temporarily inaccessible personal key.
+            if (!allowCreation || GetKnownCachePaths().Any(path =>
+                IsPersonal(Path.GetFileNameWithoutExtension(path)) && File.Exists(path)))
+                throw new CryptographicException();
+
+            ct.ThrowIfCancellationRequested();
             var newKey = RandomNumberGenerator.GetBytes(32);
             await SecureStorage.Default.SetAsync(EncryptionKeyStorageKey, Convert.ToBase64String(newKey)).ConfigureAwait(false);
             return newKey;
         }
-        finally
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception error)
         {
-            EncryptionKeyLock.Release();
+            throw new OfflineCacheKeyUnavailableException(error);
         }
+        finally { EncryptionKeyLock.Release(); }
     }
 
     private sealed record OfflineCacheEntry<T>(
@@ -394,6 +361,9 @@ public sealed class OfflineCacheService
         OfflineCacheMetadata? Metadata = null);
     private sealed record OfflineCacheEnvelope(string Version, string Nonce, string Tag, string Ciphertext);
 }
+
+public sealed class OfflineCacheKeyUnavailableException(Exception inner)
+    : IOException("The encrypted cache key is unavailable.", inner);
 
 public sealed record OfflineCacheResult<T>(
     T Value,

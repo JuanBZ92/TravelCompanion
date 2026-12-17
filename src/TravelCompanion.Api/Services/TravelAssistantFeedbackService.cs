@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using TravelCompanion.Api.Data;
 using TravelCompanion.Api.Models;
 using TravelCompanion.Shared;
@@ -9,7 +8,7 @@ namespace TravelCompanion.Api.Services;
 public interface ITravelAssistantFeedbackService
 {
     Task<TravelAssistantFeedbackResponse> RecordAsync(
-        AppUser user,
+        UserSessionContext session,
         TravelAssistantFeedbackRequest request,
         CancellationToken cancellationToken);
 }
@@ -22,7 +21,7 @@ public sealed class TravelAssistantFeedbackService(
     IPlaceSource? placeSource = null) : ITravelAssistantFeedbackService
 {
     public async Task<TravelAssistantFeedbackResponse> RecordAsync(
-        AppUser user,
+        UserSessionContext session,
         TravelAssistantFeedbackRequest request,
         CancellationToken cancellationToken)
     {
@@ -38,12 +37,11 @@ public sealed class TravelAssistantFeedbackService(
             return new TravelAssistantFeedbackResponse(false, "RecommendationId is required.");
         }
 
-        var recommendation = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places
-            .FirstOrDefault(item => item.Id == request.RecommendationId);
-        if (recommendation is null || !CanAccessRecommendation(user, recommendation)
-            || (!recommendation.IsFreePreview && await dbContext.BuilderAccessGrants.AsNoTracking()
-                .AnyAsync(g => g.AppUserId == user.Id && g.IsTrial && g.RevokedAtUtc == null
-                    && g.Status == BuilderAccessStatus.Active, cancellationToken)))
+        var user = session.User;
+        var catalog = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places.AsQueryable();
+        if (RecommendationAccessQuery.IsRestrictedCatalog(session.AccessMode)) catalog = catalog.ForFreePreview();
+        var recommendation = catalog.FirstOrDefault(item => item.Id == request.RecommendationId);
+        if (recommendation is null || !CanAccessRecommendation(user, recommendation))
         {
             telemetry.RecordFeedback(request.Signal, accepted: false, request.Locale, request.Intent, request.ResponseMode);
             logger.LogWarning(
@@ -95,38 +93,10 @@ public sealed class TravelAssistantFeedbackService(
     private static bool CanAccessRecommendation(AppUser user, Recommendation recommendation)
     {
         var now = DateTimeOffset.UtcNow;
-        var entitlements = new UserEntitlementsDto(
-            user.Id,
-            user.Email,
-            user.DisplayName,
-            user.Entitlements
-                .Where(entitlement => entitlement.ExpiresAt is null || entitlement.ExpiresAt > now)
-                .Select(entitlement => entitlement.AccessLevel)
-                .Distinct()
-                .ToList(),
-            user.Entitlements
-                .Where(entitlement => entitlement.DestinationId.HasValue
-                    && (entitlement.ExpiresAt is null || entitlement.ExpiresAt > now))
-                .Select(entitlement => entitlement.DestinationId!.Value)
-                .Distinct()
-                .ToList(),
-            user.Entitlements
-                .Where(entitlement => entitlement.TravelPackageId.HasValue
-                    && (entitlement.ExpiresAt is null || entitlement.ExpiresAt > now))
-                .Select(entitlement => entitlement.TravelPackageId!.Value)
-                .Distinct()
-                .ToList(),
-            user.Entitlements
-                .Where(entitlement => entitlement.ExpiresAt is null || entitlement.ExpiresAt > now)
-                .Select(entitlement => new UserEntitlementDto(
-                    entitlement.Id,
-                    entitlement.AccessLevel,
-                    entitlement.DestinationId,
-                    entitlement.TravelPackageId,
-                    entitlement.GrantedAt,
-                    entitlement.ExpiresAt,
-                    entitlement.Source))
-                .ToList());
+        var activeEntitlements = user.Entitlements
+            .Where(entitlement => entitlement.ExpiresAt is null || entitlement.ExpiresAt > now)
+            .ToList();
+        var entitlements = UserEntitlementProjection.Map(user, activeEntitlements);
 
         return ContentAccessPolicy.IsRecommendationUnlocked(
             entitlements,

@@ -18,7 +18,7 @@ public sealed class TripPreparationController(TravelCompanionDbContext db, UserS
         return session is not null && session.TripId == tripId && session.User.DeletedAtUtc is null
             && await db.Trips.AnyAsync(t => t.Id == tripId && t.AppUserId == session.User.Id
                 && t.AppUser != null && t.AppUser.DeletedAtUtc == null
-                && t.PublicationStatus == TripPublicationStatus.Published, ct);
+                && !t.IsArchived && t.PublicationStatus == TripPublicationStatus.Published, ct);
     }
 
     [HttpGet]
@@ -42,6 +42,7 @@ public sealed class TripPreparationController(TravelCompanionDbContext db, UserS
         catch (KeyNotFoundException) { return NotFound(); }
         // Linking and deletion also lock the trip; reauthorize after acquiring the lock.
         db.ChangeTracker.Clear();
+        sessions.InvalidateRequestCache(HttpContext);
         if (!await CanAccessAsync(tripId, ct)) return Unauthorized();
         var item = await db.TripPreparationItems.SingleOrDefaultAsync(x => x.TripId == tripId && x.Key == key, ct);
         if (item is not null && item.Completed == request.Completed) return Ok(ToDto(item));

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using TravelCompanion.Api.Data;
@@ -158,6 +159,7 @@ public sealed class TravelNotificationScheduler(
                 continue;
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 await sender.SendAsync(notification, userDevices, cancellationToken);
@@ -167,17 +169,20 @@ public sealed class TravelNotificationScheduler(
                 notification.LastError = null;
                 sentOrSkipped++;
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 notification.Status = NotificationOutboxStatuses.Failed;
                 notification.FailedAtUtc = now;
                 notification.AttemptCount++;
-                notification.LastError = ex.Message;
+                notification.LastError = ex.GetType().Name;
                 logger.LogWarning(
-                    ex,
-                    "Notification dispatch failed. NotificationId={NotificationId}; UserId={UserId}; AttemptCount={AttemptCount}.",
+                    "Notification dispatch failed. NotificationId={NotificationId}; Error={ErrorType}; AttemptCount={AttemptCount}.",
                     notification.Id,
-                    notification.UserId,
+                    ex.GetType().Name,
                     notification.AttemptCount);
             }
         }
@@ -258,9 +263,14 @@ public sealed class TravelNotificationScheduler(
 
     private static string CreateTitle(Reservation reservation, int leadMinutes)
     {
-        return leadMinutes >= 1440
+        const int maxLength = 160;
+        var title = leadMinutes >= 1440
             ? $"Manana: {reservation.Title}"
             : $"Proximo plan: {reservation.Title}";
+        if (title.Length <= maxLength) return title;
+
+        var end = StringInfo.ParseCombiningCharacters(title).Last(start => start <= maxLength);
+        return title[..end];
     }
 
     private static string CreateBody(Reservation reservation, int leadMinutes, TimeZoneInfo timeZone)

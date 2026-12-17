@@ -74,7 +74,10 @@ public sealed class AuthController(
         if (freePreviewOptions.Value.Enabled
             && string.Equals(pin, freePreviewOptions.Value.Pin, StringComparison.Ordinal))
         {
-            var previewAccount = await freePreviewAccountService.GetOrCreateAsync(request.ClientInstanceId, cancellationToken, request.SupportsPersistentFree);
+            if (request.ClientInstanceId is not { Length: 32 }
+                || !Guid.TryParseExact(request.ClientInstanceId, "N", out var installation) || installation == Guid.Empty)
+                return this.ValidationError(nameof(request.ClientInstanceId), "A valid installation ID is required for free preview.");
+            var previewAccount = await freePreviewAccountService.GetOrCreateAsync(installation, cancellationToken, request.SupportsPersistentFree);
             var trialGrant = await freeTrialAccessService.GetGrantAsync(previewAccount.Id, cancellationToken);
             var trialStatus = await freeTrialAccessService.GetStatusAsync(previewAccount.Id, cancellationToken);
             var lifetimeDays = Math.Clamp(freePreviewOptions.Value.SessionLifetimeDays, 1, 30);

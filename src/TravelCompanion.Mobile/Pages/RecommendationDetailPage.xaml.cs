@@ -13,6 +13,7 @@ namespace TravelCompanion.Mobile.Pages;
 public partial class RecommendationDetailPage : ContentPage
 {
     private readonly RecommendationDetailViewModel _viewModel;
+    private CatalogAccessWatch? _accessWatch;
     private bool _isSubscribed;
 
 #if !WINDOWS
@@ -44,12 +45,13 @@ public partial class RecommendationDetailPage : ContentPage
     {
         base.OnAppearing();
         SubscribeToViewModel();
-        _viewModel.CheckAccess();
+        (_accessWatch ??= new(this, _viewModel.CheckAccess)).Start();
         RefreshMap();
     }
 
     protected override void OnDisappearing()
     {
+        _accessWatch?.Stop();
         base.OnDisappearing();
         UnsubscribeFromViewModel();
     }

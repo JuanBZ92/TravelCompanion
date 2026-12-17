@@ -12,6 +12,25 @@ public sealed class ContentAccessPolicyTests
     private static readonly Guid FrancePackageId = Guid.Parse("55555555-5555-5555-5555-555555555555");
 
     [Fact]
+    public void Expiry_recomputes_cached_ids_at_the_boundary_without_revoking_a_second_grant()
+    {
+        var now = new DateTimeOffset(2026, 8, 1, 0, 0, 0, TimeSpan.Zero);
+        var original = new UserEntitlementsDto(Guid.NewGuid(), "", "", [ContentAccessLevel.Paid, ContentAccessLevel.Subscription],
+            [JapanDestinationId, FranceDestinationId], [PremiumPackageId, EssentialsPackageId],
+            [new(Guid.NewGuid(), ContentAccessLevel.Paid, JapanDestinationId, PremiumPackageId, now.AddDays(-1), now, "test"),
+             new(Guid.NewGuid(), ContentAccessLevel.Subscription, JapanDestinationId, null, now.AddDays(-1), now, "test"),
+             new(Guid.NewGuid(), ContentAccessLevel.Paid, JapanDestinationId, EssentialsPackageId, now.AddDays(-1), null, "test"),
+             new(Guid.NewGuid(), ContentAccessLevel.Subscription, FranceDestinationId, null, now.AddDays(-1), now.AddDays(1), "test")]);
+        Assert.Same(original, ContentAccessPolicy.ActiveAt(original, now.AddTicks(-1)));
+        var active = ContentAccessPolicy.ActiveAt(original, now);
+        Assert.False(ContentAccessPolicy.IsPackageUnlocked(active, JapanDestinationId, PremiumPackageId));
+        Assert.True(ContentAccessPolicy.IsPackageUnlocked(active, JapanDestinationId, EssentialsPackageId));
+        Assert.True(ContentAccessPolicy.HasDestinationSubscription(active, FranceDestinationId));
+        Assert.Equal(4, original.Entitlements.Count);
+        Assert.Empty(ContentAccessPolicy.ActiveAt(original with { Entitlements = [] }, now).PackageIds);
+    }
+
+    [Fact]
     public void Free_recommendation_without_packages_is_visible_without_entitlements()
     {
         var isUnlocked = ContentAccessPolicy.IsRecommendationUnlocked(

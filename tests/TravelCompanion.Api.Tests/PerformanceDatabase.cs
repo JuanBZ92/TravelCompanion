@@ -51,6 +51,9 @@ public sealed class PerformanceDatabase : IAsyncDisposable
     }
     public async ValueTask DisposeAsync()
     {
+        // Each disposable schema has a unique SearchPath. No later test can reuse its idle connections.
+        using var schemaConnection = new NpgsqlConnection(ConnectionString);
+        NpgsqlConnection.ClearPool(schemaConnection);
         if (admin.State == System.Data.ConnectionState.Open)
         {
             await using var command = new NpgsqlCommand($"DROP SCHEMA IF EXISTS \"{schema}\" CASCADE", admin);

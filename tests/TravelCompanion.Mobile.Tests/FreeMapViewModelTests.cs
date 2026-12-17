@@ -10,6 +10,83 @@ public sealed class FreeMapViewModelTests
     private static readonly FreeMapCityDto City = new("tokyo", "Tokyo", 35, 139, 3, 0);
     private static readonly FreeMapPreviewDto Preview = new(DateTimeOffset.UtcNow, City, null, 0, 0, []);
 
+    [Theory]
+    [InlineData("es", "1 gratis", "1 con pase")]
+    [InlineData("en-US", "1 free", "1 with a pass")]
+    public async Task Free_markers_stay_above_pass_markers_and_selection_keeps_the_access_symbol(
+        string culture, string freeCount, string passCount)
+    {
+        using var fixture = await Fixture.CreateAsync(warm: false);
+        var resources = LocalizationResourceManager.Instance;
+        var previous = resources.CurrentCulture.Name;
+        try
+        {
+            resources.SetCulture(culture);
+            var place = new RecommendationDto(Guid.NewGuid(), Guid.NewGuid(), "Café", "Food", "Tokyo",
+                "Coffee", [], "low", 35, 139, 20, null, null, Shared.ContentAccessLevel.Free, [], null);
+            var free = new FreeMapMarkerDto("free", 35, 139, FreeMapMarkerAccess.Unlocked, place);
+            var locked = new FreeMapMarkerDto("pass", 35, 139, FreeMapMarkerAccess.Locked, null);
+            fixture.Api.FetchCity = () => Task.FromResult<FreeMapPreviewDto?>(
+                Preview with { UnlockedCount = 1, LockedCount = 1, Markers = [free, locked] });
+            var vm = fixture.ViewModel;
+            await vm.LoadCommand.ExecuteAsync(null);
+
+            FreeMapPinStyle Style(FreeMapMarkerDto marker) =>
+                FreeMapPinStyle.For(marker.Access, vm.SelectedMarker?.MarkerKey == marker.MarkerKey);
+            Assert.Equal(freeCount, vm.FreeCountText);
+            Assert.Equal(passCount, vm.PassCountText);
+            Assert.False(vm.HasNoMarkers);
+            Assert.Equal("pin_free", Style(free).ImageName);
+            Assert.Equal("pin_pass", Style(locked).ImageName);
+            Assert.True(Style(free).Priority > Style(locked).Priority);
+
+            vm.SelectMarker(free);
+            Assert.Equal("pin_free_selected", Style(free).ImageName);
+            Assert.Equal(place, vm.SelectedRecommendation);
+            vm.SelectNextMarkerCommand.Execute(null);
+            Assert.Equal("pin_free", Style(free).ImageName);
+            Assert.Equal("pin_pass_selected", Style(locked).ImageName);
+            Assert.True(Style(locked).Priority > Style(free).Priority);
+            Assert.True(vm.IsLockedSelection);
+            Assert.Null(vm.SelectedRecommendation);
+            vm.SelectPreviousMarkerCommand.Execute(null);
+            Assert.Equal("pin_pass", Style(locked).ImageName);
+            Assert.Equal("pin_free_selected", Style(free).ImageName);
+            vm.CloseSelectionCommand.Execute(null);
+            Assert.True(vm.ShowMapSummary);
+            Assert.Equal("pin_free", Style(free).ImageName);
+        }
+        finally { resources.SetCulture(previous); }
+    }
+
+    [Fact]
+    public async Task Refresh_updates_access_for_the_same_pin_and_clears_the_legend_when_empty()
+    {
+        using var fixture = await Fixture.CreateAsync(warm: false);
+        var place = new RecommendationDto(Guid.NewGuid(), Guid.NewGuid(), "Café", "Food", "Tokyo",
+            "Coffee", [], "low", 35, 139, 20, null, null, Shared.ContentAccessLevel.Free, [], null);
+        var marker = new FreeMapMarkerDto("same", 35, 139, FreeMapMarkerAccess.Unlocked, place);
+        fixture.Api.FetchCity = () => Task.FromResult<FreeMapPreviewDto?>(
+            Preview with { UnlockedCount = 1, Markers = [marker] });
+        var vm = fixture.ViewModel;
+        await vm.LoadCommand.ExecuteAsync(null);
+        vm.SelectMarker(marker);
+        var locked = marker with { Access = FreeMapMarkerAccess.Locked, Recommendation = null };
+        fixture.Api.FetchCity = () => Task.FromResult<FreeMapPreviewDto?>(
+            Preview with { LockedCount = 1, Markers = [locked] });
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Assert.True(vm.IsLockedSelection);
+        Assert.Null(vm.SelectedRecommendation);
+        Assert.Equal("pin_pass_selected", FreeMapPinStyle.For(vm.SelectedMarker!.Access, true).ImageName);
+        vm.CloseSelectionCommand.Execute(null);
+        Assert.True(vm.HasMarkers);
+        Assert.StartsWith("0 ", vm.FreeCountText);
+        fixture.Api.FetchCity = () => Task.FromResult<FreeMapPreviewDto?>(Preview);
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Assert.True(vm.HasNoMarkers);
+        Assert.False(vm.HasMarkers);
+    }
+
     [Fact]
     public async Task Locked_marker_keeps_catalog_coordinates_and_clears_on_withdrawal()
     {
@@ -134,6 +211,134 @@ public sealed class FreeMapViewModelTests
             Assert.True(fixture.Sessions.HasSession);
         }
         finally { release.TrySetResult(); }
+    }
+
+    [Fact]
+    public async Task Refresh_skips_an_unusable_cached_slug_and_loads_the_new_city_once()
+    {
+        using var fixture = await Fixture.CreateAsync(warm: false);
+        fixture.Api.FetchCities = () => Task.FromResult<IReadOnlyList<FreeMapCityDto>?>([City with { Slug = " " }]);
+        await fixture.Store.RefreshCitiesAsync(fixture.Session.Token);
+        fixture.Api.FetchCities = () => Task.FromResult<IReadOnlyList<FreeMapCityDto>?>([City]);
+        await fixture.ViewModel.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Equal(City, fixture.ViewModel.SelectedCity);
+        Assert.Equal(2, fixture.Api.CitiesRequests);
+        Assert.Equal(1, fixture.Api.CityRequests);
+        Assert.False(fixture.ViewModel.HasError);
+    }
+
+    [Theory]
+    [InlineData(false, "es", "Todavía no hay ciudades disponibles para el mapa.")]
+    [InlineData(true, "en-US", "No cities are available on the map yet.")]
+    public async Task Empty_city_lists_keep_retry_available_until_a_city_without_markers_loads(
+        bool reopen, string culture, string expectedMessage)
+    {
+        using var fixture = await Fixture.CreateAsync(warm: false);
+        var resources = LocalizationResourceManager.Instance;
+        var previous = resources.CurrentCulture.Name;
+        try
+        {
+            resources.SetCulture(culture);
+            fixture.Api.FetchCities = () => Task.FromResult<IReadOnlyList<FreeMapCityDto>?>([]);
+            for (var attempt = 1; attempt <= 2; attempt++)
+            {
+                var vm = fixture.ViewModel;
+                await vm.LoadCommand.ExecuteAsync(null);
+                Assert.Equal(attempt, fixture.Api.CitiesRequests);
+                Assert.Equal(0, fixture.Api.CityRequests);
+                Assert.Empty(vm.Cities);
+                Assert.Null(vm.SelectedCity);
+                Assert.False(vm.HasPreview);
+                Assert.False(vm.HasNoMarkers);
+                Assert.True(vm.HasError);
+                Assert.Equal(expectedMessage, vm.ErrorMessage);
+                Assert.False(vm.IsBusy);
+                Assert.True(vm.LoadCommand.CanExecute(null));
+                if (reopen)
+                {
+                    fixture.RestartMap();
+                    var cached = await fixture.Store.GetCachedCitiesAsync();
+                    Assert.NotNull(cached);
+                    Assert.Empty(cached.Value);
+                }
+            }
+
+            fixture.Api.FetchCities = () => Task.FromResult<IReadOnlyList<FreeMapCityDto>?>([City]);
+            var recovered = fixture.ViewModel;
+            await recovered.LoadCommand.ExecuteAsync(null);
+            Assert.Equal(City, Assert.Single(recovered.Cities));
+            Assert.Equal(City, recovered.SelectedCity);
+            Assert.True(recovered.HasPreview);
+            Assert.True(recovered.HasNoMarkers);
+            Assert.True(recovered.ShowMapSummary);
+            Assert.False(recovered.HasError);
+            await recovered.LoadCommand.ExecuteAsync(null);
+            Assert.Equal(3, fixture.Api.CitiesRequests);
+            Assert.Equal(1, fixture.Api.CityRequests);
+        }
+        finally { resources.SetCulture(previous); }
+    }
+
+    [Theory]
+    [InlineData("account")]
+    [InlineData("trip")]
+    [InlineData("cancel")]
+    public async Task Delayed_city_list_after_an_empty_cache_cannot_repopulate_a_cancelled_or_changed_map(string change)
+    {
+        using var fixture = await Fixture.CreateAsync(warm: false);
+        fixture.Api.FetchCities = () => Task.FromResult<IReadOnlyList<FreeMapCityDto>?>([]);
+        await fixture.ViewModel.LoadCommand.ExecuteAsync(null);
+        fixture.RestartMap();
+        var vm = fixture.ViewModel;
+        var writes = fixture.Cache.Writes;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var response = new TaskCompletionSource<IReadOnlyList<FreeMapCityDto>?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Api.FetchCities = () => { entered.TrySetResult(); return response.Task; };
+        try
+        {
+            var retry = vm.LoadCommand.ExecuteAsync(null);
+            await Task.WhenAny(entered.Task, retry).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(2, fixture.Api.CitiesRequests);
+            // A second consumer can finish the shared request after the page stops waiting.
+            var shared = fixture.Store.RefreshCitiesAsync(fixture.Session.Token);
+            if (change == "cancel")
+            {
+                vm.CancelLoading();
+                await retry.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            else
+            {
+                await fixture.Sessions.SaveAsync(fixture.Session with
+                {
+                    UserId = change == "account" ? Guid.NewGuid() : fixture.Session.UserId,
+                    TripId = Guid.NewGuid(), Token = "current-token"
+                });
+            }
+            response.SetResult([City]);
+            var result = await shared.WaitAsync(TimeSpan.FromSeconds(5));
+            await retry.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(2, fixture.Api.CitiesRequests);
+            Assert.Equal(0, fixture.Api.CityRequests);
+            Assert.Empty(vm.Cities);
+            Assert.Null(vm.SelectedCity);
+            Assert.Null(vm.Preview);
+            Assert.False(vm.IsBusy);
+            Assert.False(vm.HasError);
+            Assert.Empty(Shell.Current.Navigations);
+            if (change == "cancel")
+            {
+                Assert.NotNull(result);
+                Assert.Equal(City, Assert.Single(result));
+            }
+            else
+            {
+                Assert.Null(result);
+                Assert.Equal(writes, fixture.Cache.Writes);
+                Assert.Null(await fixture.Store.GetCachedCitiesAsync());
+            }
+        }
+        finally { response.TrySetResult(null); }
     }
 
     private sealed class Fixture : IDisposable

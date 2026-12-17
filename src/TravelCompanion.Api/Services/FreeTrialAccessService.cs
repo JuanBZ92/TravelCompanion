@@ -32,6 +32,13 @@ public sealed class FreeTrialAccessService(
             .OrderByDescending(grant => grant.CreatedAtUtc)
             .FirstOrDefaultAsync(cancellationToken);
 
+    // Once a trip is selected, keep even its expired/revoked state instead of borrowing another trial.
+    public Task<BuilderAccessGrant?> GetTripGrantAsync(Guid userId, Guid? tripId, CancellationToken cancellationToken) =>
+        dbContext.BuilderAccessGrants.AsNoTracking()
+            .Where(grant => grant.AppUserId == userId && grant.IsTrial && grant.TripId == tripId)
+            .OrderByDescending(grant => grant.CreatedAtUtc)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public TrialAccessStatusDto ToStatus(BuilderAccessGrant? grant, DateTimeOffset? now = null)
     {
         var current = now ?? DateTimeOffset.UtcNow;
@@ -114,7 +121,8 @@ public sealed class FreeTrialAccessService(
 }
 
 public sealed class TrialUpgradeRequiredException(TrialAccessStatusDto status)
-    : Exception("Activa el pase para conservar y seguir editando tu viaje.")
+    : Exception(UpgradeMessage)
 {
+    public const string UpgradeMessage = "Activa el pase para conservar y seguir editando tu viaje.";
     public TrialAccessStatusDto Status { get; } = status;
 }

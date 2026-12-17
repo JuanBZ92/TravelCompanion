@@ -2,10 +2,19 @@ using TravelCompanion.Shared.Dtos;
 
 // Platform boundaries only. Tests execute the production planner ViewModel, client and store.
 public enum NetworkAccess { None, Internet }
+public sealed class ConnectivityChangedEventArgs(NetworkAccess access) : EventArgs
+{
+    public NetworkAccess NetworkAccess => access;
+}
 public static class Connectivity
 {
     public static ConnectivityState Current { get; } = new();
-    public sealed class ConnectivityState { public NetworkAccess NetworkAccess { get; set; } = NetworkAccess.Internet; }
+    public sealed class ConnectivityState
+    {
+        public NetworkAccess NetworkAccess { get; set; } = NetworkAccess.Internet;
+        public event EventHandler<ConnectivityChangedEventArgs>? ConnectivityChanged;
+        public void Notify(NetworkAccess access) => ConnectivityChanged?.Invoke(this, new(access));
+    }
 }
 public sealed record Color(string Value)
 {
@@ -30,7 +39,8 @@ public class Shell
     public Func<string, string[], Task<string>> SelectAction { get; set; } = (_, _) => Task.FromResult("Cancel");
     public Task<string> DisplayActionSheetAsync(string title, string cancel, string? destruction, params string[] buttons) => SelectAction(title, buttons);
     public Task DisplayAlertAsync(string title, string message, string cancel) => Task.CompletedTask;
-    public Task<bool> DisplayAlertAsync(string title, string message, string accept, string cancel) => Task.FromResult(false);
+    public Func<Task<bool>> Confirm { get; set; } = () => Task.FromResult(false);
+    public Task<bool> DisplayAlertAsync(string title, string message, string accept, string cancel) => Confirm();
     public Func<string, Task<string?>> Prompt { get; set; } = _ => Task.FromResult<string?>(null);
     public Task<string?> DisplayPromptAsync(string title, string message, string accept = "OK", string cancel = "Cancel",
         string? placeholder = null, int maxLength = -1, object? keyboard = null, string initialValue = "") => Prompt(title);
@@ -66,6 +76,8 @@ namespace TravelCompanion.Mobile.Services
     {
         public int InvalidationCount { get; private set; }
         public MobileBootstrapDto? Value { get; set; }
+        public UserEntitlementsDto? CurrentEntitlements => Value?.Entitlements;
+        public bool HasFreshSnapshot() => Value is not null;
         public Func<CancellationToken, Task<OfflineCacheResult<MobileBootstrapDto>?>>? ReadCached { get; set; }
         public int RefreshRequests { get; private set; }
         public Func<string, CancellationToken, Task<MobileBootstrapDto?>>? Refresh { get; set; }
@@ -77,7 +89,8 @@ namespace TravelCompanion.Mobile.Services
             return Task.FromResult(Value is null ? null : new OfflineCacheResult<MobileBootstrapDto>(Value, DateTimeOffset.UtcNow));
         }
         public void Invalidate() => InvalidationCount++;
-        public Task RebindTripAsync(TripScheduleDto schedule, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<bool> RebindTripAsync(TripScheduleDto schedule, CancellationToken ct = default) => Task.FromResult(true);
+        public Task ApplyConfirmedAsync(long version, int? revision, Func<Task<bool>> apply) => apply();
         public async Task<ApiCallResult<MobileBootstrapDto>> RefreshResultAsync(string token, string? destinationSlug = null,
             CancellationToken cancellationToken = default)
         {

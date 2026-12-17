@@ -71,10 +71,9 @@ public sealed class RecommendationsController(
         }
 
         var totalItems = query.Count();
-        var pagedRecommendations = ApplyOrdering(query, latitude, longitude)
-            .Skip((pagination.Page - 1) * pagination.PageSize)
-            .Take(pagination.PageSize)
-            .ToList();
+        List<Recommendation> pagedRecommendations = pagination.OffsetWithin(totalItems) is int offset
+            ? ApplyOrdering(query, latitude, longitude).Skip(offset).Take(pagination.PageSize).ToList()
+            : [];
 
         var response = pagedRecommendations
             .Select(recommendation => ToDto(recommendation, latitude, longitude))

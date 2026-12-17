@@ -2,6 +2,12 @@
 .NET 10 travel application: ASP.NET Core API/admin, .NET MAUI mobile client,
 shared contracts and a notifications worker. Tests use xUnit.
 
+## Release status
+- As of 2026-12-17, TravelCompanion is still in development and has never been
+  in production. It has no real users, no legacy users and no previous releases.
+- Until the first release, do not assume older clients are in use or treat
+  compatibility with hypothetical releases as an integration blocker.
+
 ## Repository map
 - `src/TravelCompanion.Api`: Controllers, Services, EF Core Data/Migrations, Razor Pages admin; PostgreSQL.
 - `src/TravelCompanion.Mobile`: Pages, ViewModels, Services, Localization, platform integrations.

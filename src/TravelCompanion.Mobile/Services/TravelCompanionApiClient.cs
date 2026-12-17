@@ -135,7 +135,7 @@ public sealed partial class TravelCompanionApiClient
         using var request = CreateRequest(HttpMethod.Post, "api/mobile/account/email/code", token);
         request.Content = JsonContent.Create(new RequestEmailCodeDto(email, locale), options: JsonOptions);
         using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
-        return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<EmailCodeRequestedDto>(JsonOptions, ct).ConfigureAwait(false) : null;
+        return await ReadEmailResponseAsync<EmailCodeRequestedDto>(response, ct).ConfigureAwait(false);
     }
 
     public async Task<AuthSessionDto?> VerifyEmailCodeAsync(string? token, string email, string code, CancellationToken ct = default)
@@ -143,7 +143,14 @@ public sealed partial class TravelCompanionApiClient
         using var request = CreateRequest(HttpMethod.Post, "api/mobile/account/email/verify", token);
         request.Content = JsonContent.Create(new VerifyEmailCodeDto(email, code), options: JsonOptions);
         using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
-        return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<AuthSessionDto>(JsonOptions, ct).ConfigureAwait(false) : null;
+        return await ReadEmailResponseAsync<AuthSessionDto>(response, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<T?> ReadEmailResponseAsync<T>(HttpResponseMessage response, CancellationToken ct) where T : class
+    {
+        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            throw new InvalidOperationException(LocalizationResourceManager.Instance["SetupSessionExpired"]);
+        return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct).ConfigureAwait(false) : null;
     }
 
     public async Task<PurchaseIntentDto?> CreatePurchaseIntentAsync(string token, CreatePurchaseIntentDto payload, CancellationToken ct = default)

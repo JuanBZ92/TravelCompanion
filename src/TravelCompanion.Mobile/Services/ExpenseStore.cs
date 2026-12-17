@@ -13,6 +13,7 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
     private readonly SemaphoreSlim gate = new(1, 1);
     // A slow connection must never own the lock needed by local edits.
     private readonly SemaphoreSlim syncGate = new(1, 1);
+    private readonly object premiumLock = new();
     private readonly HashSet<Guid> deletedUsers = [];
     private readonly HashSet<(Guid, Guid)> deletedTrips = [];
     public event EventHandler? Changed;
@@ -22,6 +23,17 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
         && sessions.CurrentTripId == scope.TripId && sessions.ContextVersion == scope.Version;
     private void Check(JournalScope scope) { if (!IsCurrent(scope) || deletedUsers.Contains(scope.UserId) || deletedTrips.Contains((scope.UserId, scope.TripId))) throw new OperationCanceledException("La sesión cambió."); }
     private static string Key(JournalScope scope) => $"personal-expenses-{scope.UserId}-{scope.TripId}";
+    private static string DenialKey(JournalScope scope) => $"expenses-denied-{scope.UserId:N}-{scope.TripId:N}";
+    private static string Denial(JournalScope scope) => Preferences.Default.Get(DenialKey(scope), "");
+
+    // Keep a refusal separate from the user's book, including unsynchronized changes.
+    // A GET already in flight before a refusal cannot renew that permission.
+    public void DenyPremium(JournalScope scope)
+    {
+        lock (premiumLock)
+            if (IsCurrent(scope)) Preferences.Default.Set(DenialKey(scope), Guid.NewGuid().ToString("N"));
+    }
+
     public async Task DeleteAccountAsync(Guid user)
     {
         await gate.WaitAsync();
@@ -52,7 +64,7 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
     {
         Check(scope);
         var book = (await cache.GetAsync<ExpenseBook>(Key(scope)))?.Value ?? new(new("EUR", null, 0, Guid.Empty), []);
-        Check(scope); return book;
+        Check(scope); return book.HasPremium && Denial(scope).Length > 0 ? book with { HasPremium = false } : book;
     }
     private async Task Write(JournalScope scope, ExpenseBook book)
     { Check(scope); await cache.SaveAsync(Key(scope), book); Check(scope); Changed?.Invoke(this, EventArgs.Empty); }
@@ -101,12 +113,17 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
     { var token = await sessions.GetTokenAsync(); Check(scope); return token ?? throw new HttpRequestException("Sesión no disponible."); }
     public async Task ReplayPendingAsync(CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        if (sessions.IsFreeMapPreview) return;
         var scope = Scope(); var book = await ReadAsync(scope);
         if (book.PendingSettings is not null || book.Items.Any(x => x.Pending is not null || (!x.Value.Deleted && x.Value.Rate is null)))
             await SyncAsync(scope, ct);
     }
     public async Task SyncAsync(JournalScope scope, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
+        Check(scope);
+        if (sessions.IsFreeMapPreview) return;
         if (!await syncGate.WaitAsync(0, ct)) return;
         try
         {
@@ -151,7 +168,9 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
                 }
                 await MergeExpenseAsync(scope, entry.Value.Id, pending, result, rejected: false, ct);
             }
+            var observedDenial = Denial(scope);
             var remote = await api.GetExpensesAsync(token, scope.TripId, timeout.Token); Check(scope);
+            if (!remote.HasPremium) DenyPremium(scope);
             await gate.WaitAsync(ct);
             try
             {
@@ -168,9 +187,16 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
                     Settings = remote.Settings.Revision >= latest.Settings.Revision ? remote.Settings : latest.Settings,
                     HasPremium = remote.HasPremium, TimeZoneId = remote.TimeZoneId, Activities = remote.Activities.ToArray()
                 });
+                if (remote.HasPremium && observedDenial.Length > 0)
+                {
+                    lock (premiumLock)
+                        if (IsCurrent(scope) && Denial(scope) == observedDenial) Preferences.Default.Remove(DenialKey(scope));
+                }
             }
             finally { gate.Release(); }
         }
+        catch (HttpRequestException error) when (error.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized)
+        { DenyPremium(scope); }
         catch (HttpRequestException) { /* Retain pending mutations and their IDs. */ }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested) { }
         finally { syncGate.Release(); }
@@ -251,7 +277,7 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
     }
 
     public bool CanUsePremiumOffline(JournalScope scope, ExpenseBook book) => IsCurrent(scope)
-        && book.HasPremium && sessions.HasKnownValidAccess
+        && book.HasPremium && sessions.HasKnownValidAccess && Denial(scope).Length == 0
         && sessions.AccessMode is not (SessionAccessMode.FreeMapPreview or SessionAccessMode.BuilderReadOnly);
     public async Task ResolveAsync(JournalScope scope, Guid id, bool keepLocal)
     {
@@ -292,14 +318,19 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
     {
         Check(scope);
         if (currency == book.Settings.Currency) return new(currency, currency, 1, date, "identity");
-        try
+        if (!sessions.IsFreeMapPreview)
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
-            var result = await api.GetExpenseRateAsync(await Token(scope), scope.TripId, currency, book.Settings.Currency, date, timeout.Token);
-            Check(scope); if (result is not null) return result;
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                var result = await api.GetExpenseRateAsync(await Token(scope), scope.TripId, currency, book.Settings.Currency, date, timeout.Token);
+                Check(scope); if (result is not null) return result;
+            }
+            catch (HttpRequestException error) when (error.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized)
+            { DenyPremium(scope); }
+            catch (HttpRequestException) { }
+            catch (TaskCanceledException) { }
         }
-        catch (HttpRequestException) { }
-        catch (TaskCanceledException) { }
         Check(scope);
         return book.Items.Select(x => x.Value).Where(x => x.Currency == currency && x.BaseCurrency == book.Settings.Currency && x.RateDate <= date && x.Rate.HasValue
                 && x.RateSource is "Frankfurter" or "cached")

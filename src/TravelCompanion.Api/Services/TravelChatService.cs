@@ -169,7 +169,7 @@ public sealed partial class TravelChatService(
         }
 
         var intent = actionPlan.Intent;
-        LogIntentClassification(intent, request.Message);
+        LogIntentClassification(intent);
 
         if (intent.Intent == TravelChatIntents.SaveItinerary)
         {
@@ -764,11 +764,8 @@ public sealed partial class TravelChatService(
         catch (Exception ex)
         {
             logger.LogWarning(
-                ex,
-                "Travel AI model client failed; using deterministic chat response. PromptVersion={PromptVersion}; Locale={Locale}; Intent={Intent}.",
-                promptVersion,
-                request.Locale ?? "none",
-                Intent);
+                "Travel AI model client failed ({ExceptionType}). Using deterministic chat response. Intent={Intent}.",
+                ex.GetType().Name, Intent);
             return null;
         }
     }
@@ -1469,7 +1466,7 @@ public sealed partial class TravelChatService(
         string? promptVersion = null)
     {
         logger.LogInformation(
-            "Travel assistant outcome. Event={EventName}; Intent={Intent}; Locale={Locale}; PromptVersion={PromptVersion}; Cards={CardCount}; SuggestedReplies={SuggestedReplyCount}; MissingContextField={MissingContextField}; ResponseMode={ResponseMode}; UsedModelResponse={UsedModelResponse}; RecommendationsUnlocked={RecommendationsUnlocked}; RankedCandidates={RankedCandidates}; DislikedFilteredCandidates={DislikedFilteredCandidates}; ExcludedRecommendations={ExcludedRecommendations}; ReturnedRecommendations={ReturnedRecommendations}; TopRecommendationId={TopRecommendationId}; TopRecommendationTitle={TopRecommendationTitle}.",
+            "Travel assistant outcome. Event={EventName}; Intent={Intent}; Locale={Locale}; PromptVersion={PromptVersion}; Cards={CardCount}; SuggestedReplies={SuggestedReplyCount}; MissingContextField={MissingContextField}; ResponseMode={ResponseMode}; UsedModelResponse={UsedModelResponse}; RecommendationsUnlocked={RecommendationsUnlocked}; RankedCandidates={RankedCandidates}; DislikedFilteredCandidates={DislikedFilteredCandidates}; ExcludedRecommendations={ExcludedRecommendations}; ReturnedRecommendations={ReturnedRecommendations}.",
             eventName ?? "response",
             response.Intent,
             locale ?? "none",
@@ -1483,9 +1480,7 @@ public sealed partial class TravelChatService(
             diagnostics?.RankedCandidates,
             diagnostics?.DislikedFilteredCandidates,
             diagnostics?.ExcludedRecommendations,
-            diagnostics?.ReturnedRecommendations,
-            diagnostics?.TopRecommendationId ?? "none",
-            diagnostics?.TopRecommendationTitle ?? "none");
+            diagnostics?.ReturnedRecommendations);
 
         telemetry.RecordChatOutcome(
             response,
@@ -1499,40 +1494,15 @@ public sealed partial class TravelChatService(
         return response;
     }
 
-    private void LogIntentClassification(TravelChatIntentResult intent, string? message)
+    private void LogIntentClassification(TravelChatIntentResult intent)
     {
         logger.LogInformation(
-            "Travel assistant intent classified. Intent={Intent}; Confidence={Confidence}; ResponseMode={ResponseMode}; MatchedSignals={MatchedSignals}; HasPlanningSignal={HasPlanningSignal}; UnsupportedSample={UnsupportedSample}.",
+            "Travel assistant intent classified. Intent={Intent}; Confidence={Confidence}; ResponseMode={ResponseMode}; SignalCount={SignalCount}; HasPlanningSignal={HasPlanningSignal}.",
             intent.Intent,
             Math.Round(intent.Confidence, 2),
             intent.ResponseMode,
-            intent.MatchedSignals.Count == 0 ? "none" : string.Join(',', intent.MatchedSignals),
-            intent.HasPlanningSignal,
-            intent.IsSupported ? "none" : CreateUnsupportedIntentSample(message));
-    }
-
-    private static string CreateUnsupportedIntentSample(string? message)
-    {
-        var normalized = TravelChatIntentClassifier.Normalize(message);
-        if (string.IsNullOrWhiteSpace(normalized))
-        {
-            return "empty";
-        }
-
-        var tokens = normalized
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Take(8)
-            .Select(token =>
-            {
-                if (token.Any(char.IsDigit))
-                {
-                    return "<num>";
-                }
-
-                return token.Length > 24 ? "<long>" : token;
-            });
-
-        return string.Join(' ', tokens);
+            intent.MatchedSignals.Count,
+            intent.HasPlanningSignal);
     }
 
     private static string ResolveCity(

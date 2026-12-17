@@ -23,6 +23,7 @@ public sealed partial class MapViewModel(
     private readonly List<CatalogSearchEntry> _catalogSearchIndex = [];
     private string? _temporaryMapRecommendationKey;
     private UserEntitlementsDto? _entitlements;
+    private UserEntitlementsDto? _sourceEntitlements;
     private MobileBootstrapDto? _appliedBootstrap;
     private DateTimeOffset _lastAutomaticRefresh;
     private string? _loadedMapScope;
@@ -191,6 +192,7 @@ public sealed partial class MapViewModel(
         _temporaryMapRecommendationKey = null;
         VisibleNearbyRecommendations = [];
         _entitlements = null;
+        _sourceEntitlements = null;
         SelectedRecommendation = null;
         IsSelectedRecommendationLoading = false;
         CurrentPage = 1;
@@ -213,9 +215,11 @@ public sealed partial class MapViewModel(
         return LoadAsync(ct => LoadNearbyRecommendationsLocalFirstAsync(ct));
     }
 
+    private string MapScope => $"{sessionService.CurrentUserId}-{sessionService.CurrentTripId}-{sessionService.AccessMode}-{sessionService.ExperienceMode}-{System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName}";
+
     public Task EnsureLoadedAsync()
     {
-        var scope = $"{sessionService.CurrentUserId}-{sessionService.CurrentTripId}-{sessionService.AccessMode}-{sessionService.ExperienceMode}-{System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName}";
+        var scope = MapScope;
         if (_loadedMapScope != scope)
         {
             ResetForNewSession();
@@ -242,7 +246,7 @@ public sealed partial class MapViewModel(
     [RelayCommand]
     private Task SelectRecommendationAsync(RecommendationDto? recommendation)
     {
-        if (recommendation is null)
+        if (recommendation is null || !IsUnlocked(recommendation))
         {
             return Task.CompletedTask;
         }
@@ -304,7 +308,7 @@ public sealed partial class MapViewModel(
     [RelayCommand]
     private async Task AddToItineraryAsync(RecommendationDto? recommendation)
     {
-        if (recommendation is null)
+        if (recommendation is null || !IsUnlocked(recommendation))
         {
             return;
         }
@@ -331,7 +335,7 @@ public sealed partial class MapViewModel(
     [RelayCommand]
     private async Task OpenInGoogleMapsAsync(RecommendationDto? recommendation)
     {
-        if (recommendation is null)
+        if (recommendation is null || !IsUnlocked(recommendation))
         {
             return;
         }
@@ -346,6 +350,7 @@ public sealed partial class MapViewModel(
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task SearchAsync()
     {
+        CheckAccess(DateTimeOffset.UtcNow);
         CancelSearch();
         if (string.IsNullOrWhiteSpace(SearchText))
         {
@@ -369,7 +374,7 @@ public sealed partial class MapViewModel(
         var searchKey = $"google:{sessionService.ContextVersion}:{sessionService.CurrentUserId}:{sessionService.CurrentTripId}:{System.Globalization.CultureInfo.CurrentUICulture.Name}:{searchQuery}";
         if (_externalSearchCache.TryGetValue(searchKey, out var cachedResults))
         {
-            _searchResults = cachedResults;
+            _searchResults = cachedResults.Where(IsUnlocked).ToArray();
             ApplySearchPage(1);
             return;
         }
@@ -402,7 +407,7 @@ public sealed partial class MapViewModel(
                 || !ReferenceEquals(_searchCancellation, operation)
                 || sessionService.ContextVersion != contextVersion
                 || !string.Equals(SearchText.Trim(), searchQuery, StringComparison.Ordinal)) return;
-            _searchResults = results;
+            _searchResults = results.Where(IsUnlocked).ToArray();
             if (_externalSearchCache.Count >= 20)
             {
                 _externalSearchCache.Remove(_externalSearchCache.Keys.First());
@@ -548,6 +553,7 @@ public sealed partial class MapViewModel(
                 return;
             }
 
+            if (result.Status == ApiCallStatus.Forbidden) CheckAccess(DateTimeOffset.UtcNow);
             if (result.Value is { } bootstrap)
             {
                 ApplyBootstrap(bootstrap, resetPage);
@@ -579,11 +585,13 @@ public sealed partial class MapViewModel(
 
     private void ApplyBootstrap(MobileBootstrapDto bootstrap, bool resetPage)
     {
+        bootstrap = CatalogAccess.Project(sessionService, bootstrap, DateTimeOffset.UtcNow);
         if (ReferenceEquals(_appliedBootstrap, bootstrap)) return;
         _appliedBootstrap = bootstrap;
         _entitlements = bootstrap.Entitlements;
+        _sourceEntitlements = bootstrapStore.CurrentEntitlements;
         var recommendations = (bootstrap.Recommendations ?? [])
-            .Where(IsUnlocked)
+            .Where(place => CatalogAccess.Allows(_entitlements, place))
             .Select(recommendation => recommendation with
             {
                 DistanceKm = CalculateDistanceKm(
@@ -596,7 +604,31 @@ public sealed partial class MapViewModel(
             .ThenBy(recommendation => recommendation.Title)
             .ToList();
 
+        _searchResults = _searchResults.Where(place => CatalogAccess.Allows(_entitlements, place)).ToArray();
         ApplyRecommendations(recommendations, resetPage);
+    }
+
+    internal void CheckAccess(DateTimeOffset now)
+    {
+        if (_appliedBootstrap is not { } loaded) return;
+        if (!sessionService.HasSession || !sessionService.HasKnownValidAccess || _loadedMapScope != MapScope
+            || sessionService.CurrentUserId != loaded.Entitlements.UserId
+            || loaded.Schedule is { } trip && trip.TripId != sessionService.CurrentTripId)
+        {
+            ResetForNewSession();
+            return;
+        }
+        var latest = bootstrapStore.CurrentEntitlements;
+        if (latest is not null && !ReferenceEquals(_sourceEntitlements, latest))
+            loaded = loaded with { Entitlements = latest };
+        else
+        {
+            var active = CatalogAccess.Active(sessionService, _entitlements, now);
+            if (ReferenceEquals(active, _entitlements) || active is null && _entitlements?.Entitlements.Count == 0) return;
+        }
+        CancelSearch();
+        _externalSearchCache.Clear();
+        ApplyBootstrap(CatalogAccess.Project(sessionService, loaded, now), resetPage: true);
     }
 
     private async Task ApplyCachedSnapshotAsync()
@@ -780,11 +812,10 @@ public sealed partial class MapViewModel(
 
     private bool IsUnlocked(RecommendationDto recommendation)
     {
-        return ContentAccessPolicy.IsRecommendationUnlocked(
-            _entitlements,
-            recommendation.AccessLevel,
-            recommendation.DestinationId,
-            recommendation.PackageIds);
+        var current = bootstrapStore.CurrentEntitlements;
+        var grants = ReferenceEquals(current, _sourceEntitlements) ? _entitlements : current;
+        return sessionService.HasSession && sessionService.HasKnownValidAccess && _loadedMapScope == MapScope
+            && CatalogAccess.Allows(CatalogAccess.Active(sessionService, grants, DateTimeOffset.UtcNow), recommendation);
     }
 
     private static decimal CalculateDistanceKm(

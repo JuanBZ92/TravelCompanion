@@ -14,12 +14,11 @@ public sealed class FreePreviewAccountService(TravelCompanionDbContext dbContext
     public const string AccountEmail = "free-preview@travelcompanion.system";
     public const string AccountEmailPrefix = "free-preview+";
 
-    public async Task<AppUser> GetOrCreateAsync(string? clientInstanceId, CancellationToken cancellationToken = default, bool supportsPersistentFree = false)
+    public async Task<AppUser> GetOrCreateAsync(Guid clientInstanceId, CancellationToken cancellationToken = default, bool supportsPersistentFree = false)
     {
-        var instanceKey = string.IsNullOrWhiteSpace(clientInstanceId)
-            ? "legacy"
-            : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(clientInstanceId.Trim()))).ToLowerInvariant()[..32];
-        var email = instanceKey == "legacy" ? AccountEmail : $"{AccountEmailPrefix}{instanceKey}@travelcompanion.system";
+        if (clientInstanceId == Guid.Empty) throw new ArgumentException("Missing installation ID.", nameof(clientInstanceId));
+        var instanceKey = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(clientInstanceId.ToString("N"))))[..32];
+        var email = $"{AccountEmailPrefix}{instanceKey}@travelcompanion.system";
         var existing = await dbContext.AppUsers
             .FirstOrDefaultAsync(user => user.Email == email, cancellationToken);
         if (existing is not null)
@@ -30,7 +29,7 @@ public sealed class FreePreviewAccountService(TravelCompanionDbContext dbContext
 
         var account = new AppUser
         {
-            Id = instanceKey == "legacy" ? Guid.Parse("00000000-0000-0000-0000-000000000001") : Guid.NewGuid(),
+            Id = Guid.NewGuid(),
             Email = email,
             DisplayName = "YUKU Preview",
             PasswordHash = string.Empty,
@@ -42,7 +41,7 @@ public sealed class FreePreviewAccountService(TravelCompanionDbContext dbContext
         {
             // Save the new account and its assigned policy together so a concurrent
             // login cannot create a legacy grant in the gap between two commits.
-            await EnsureTrialGrantAsync(account, cancellationToken, supportsPersistentFree && instanceKey != "legacy");
+            await EnsureTrialGrantAsync(account, cancellationToken, supportsPersistentFree);
             return account;
         }
         catch (DbUpdateException)

@@ -29,18 +29,8 @@ public static class CalendarExchange
         if (recommendation is null || recommendation.Id != item.RecommendationId) return false;
         if (!hasKnownValidAccess || accessMode is SessionAccessMode.BuilderReadOnly or SessionAccessMode.FreeMapPreview)
             entitlements = null;
-        if (entitlements is not null && (entitlements.Entitlements.Count == 0
-            || entitlements.Entitlements.Any(grant => grant.ExpiresAt <= DateTimeOffset.UtcNow)))
-        {
-            var active = entitlements.Entitlements.Where(grant => grant.ExpiresAt is null || grant.ExpiresAt > DateTimeOffset.UtcNow).ToArray();
-            entitlements = entitlements with
-            {
-                Entitlements = active,
-                PackageIds = active.Where(grant => grant.PackageId.HasValue).Select(grant => grant.PackageId!.Value).Distinct().ToArray(),
-                DestinationIds = active.Where(grant => grant.DestinationId.HasValue).Select(grant => grant.DestinationId!.Value).Distinct().ToArray(),
-                AccessLevels = active.Select(grant => grant.AccessLevel).Distinct().ToArray()
-            };
-        }
+        if (entitlements is not null)
+            entitlements = ContentAccessPolicy.ActiveAt(entitlements, DateTimeOffset.UtcNow);
         return ContentAccessPolicy.IsRecommendationUnlocked(entitlements, recommendation.AccessLevel,
             recommendation.DestinationId, recommendation.PackageIds);
     }

@@ -32,8 +32,18 @@
                 <span asp-validation-for="TripInput.ExternalId"></span>
             </div>
             <div>
-                <label asp-for="TripInput.UserId" class="required">Usuario</label>
-                <select asp-for="TripInput.UserId" asp-items="Model.UserOptions" data-trip-user-select></select>
+                @if (Model.TripInput.Id.HasValue)
+                {
+                    var owner = Model.UserOptions.FirstOrDefault(item => item.Value == Model.TripInput.UserId.ToString());
+                    <label for="trip-owner">Titular del viaje</label>
+                    <input id="trip-owner" value="@(owner?.Text ?? "Sin titular")" readonly />
+                    <input type="hidden" asp-for="TripInput.UserId" />
+                }
+                else
+                {
+                    <label asp-for="TripInput.UserId" class="required">Usuario</label>
+                    <select asp-for="TripInput.UserId" asp-items="Model.UserOptions" data-trip-user-select></select>
+                }
                 <span asp-validation-for="TripInput.UserId"></span>
             </div>
             <div>
@@ -54,7 +64,7 @@
             </div>
             <div>
                 <label asp-for="TripInput.AccessPin">PIN de acceso <span class="muted">(6 numeros)</span></label>
-                <input asp-for="TripInput.AccessPin" inputmode="numeric" maxlength="6" placeholder="190826" autocomplete="off" />
+                <input asp-for="TripInput.AccessPin" inputmode="numeric" placeholder="190826" autocomplete="off" />
                 <p class="form-hint">Dejalo vacio al editar para conservar el PIN actual.</p>
                 <span asp-validation-for="TripInput.AccessPin"></span>
             </div>

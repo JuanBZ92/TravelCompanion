@@ -4,9 +4,13 @@
 .vscode/
 artifacts/
 infra/terraform/.terraform/
-infra/terraform/terraform.tfstate
-infra/terraform/terraform.tfstate.*
-infra/terraform/tfplan*
+infra/terraform/**/*.tfstate
+infra/terraform/**/*.tfstate.*
+infra/terraform/**/tfplan*
+infra/terraform/**/*.tfplan
+infra/terraform/**/*.tfplan.*
+infra/terraform/**/*.tfvars
+infra/terraform/**/*.tfvars.json
 **/bin/
 **/obj/
 **/*.user

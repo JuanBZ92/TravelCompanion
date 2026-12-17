@@ -93,7 +93,8 @@ public sealed class OpenAiTravelModelClient : ITravelAiModelClient
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "OpenAI travel chat orchestration failed; using deterministic fallback.");
+            _logger.LogWarning("OpenAI travel chat orchestration failed ({ExceptionType}). Using deterministic fallback.",
+                ex.GetType().Name);
             return null;
         }
     }

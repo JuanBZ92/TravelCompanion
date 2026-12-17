@@ -44,6 +44,9 @@ public partial class FreeMapPage : ContentPage
             MapType = MapType.Street,
             IsShowingUser = false
         };
+#if IOS || MACCATALYST
+        Platforms.Apple.FreeMapPinIcons.Configure(_map);
+#endif
         MapContainer.Children.Insert(0, _map);
         MapFallback.IsVisible = false;
         _map.HandlerChanging += (_, _) => _retainedRegion = _map.VisibleRegion ?? _retainedRegion;
@@ -144,10 +147,11 @@ public partial class FreeMapPage : ContentPage
             return;
         }
 
-        var keys = preview.Markers.Select(marker => marker.MarkerKey).ToHashSet();
+        // Native marker icons are created when the pin is added. Recreate a pin if its access changes.
+        var keys = preview.Markers.Select(marker => (marker.MarkerKey, marker.Access)).ToHashSet();
         foreach (var pin in _pinHandlers.Keys.ToArray())
         {
-            if (pin.BindingContext is FreeMapMarkerDto old && keys.Contains(old.MarkerKey)) continue;
+            if (pin.BindingContext is FreeMapMarkerDto old && keys.Contains((old.MarkerKey, old.Access))) continue;
             pin.MarkerClicked -= _pinHandlers[pin];
             _pinHandlers.Remove(pin);
             _map.Pins.Remove(pin);

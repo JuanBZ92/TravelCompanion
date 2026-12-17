@@ -53,7 +53,7 @@ public sealed partial class TripPreparationViewModel(
     [RelayCommand]
     private async Task LoadPreparationAsync()
     {
-        await LoadAsync(RefreshAsync);
+        await LoadAsync(ct => RefreshAsync(ct));
         if (IsCurrent && CanSave) _ = TrackPreparationAsync("trip_preparation_viewed", "preparation");
         // Legacy migration is optional network work; local actions are ready before it begins.
         if (!IsCurrent || !CanSave || legacyImported || legacyImport is { IsCompleted: false }
@@ -71,7 +71,7 @@ public sealed partial class TripPreparationViewModel(
         catch (Exception exception) { ClientDiagnostics.Record("preparation_analytics_failed", exception: exception); }
     }
 
-    private async Task RefreshAsync(CancellationToken ct)
+    private async Task RefreshAsync(CancellationToken ct, bool downloadFailed = false)
     {
         CanSave = false;
         if (!IsCurrent || trip is null)
@@ -102,7 +102,11 @@ public sealed partial class TripPreparationViewModel(
         var progress = TripPreparationProgress.Create(trip.Value, saved?.Value.Schedule, manifest, versions?.CatalogVersion,
             sessions.HasCuratedDocs ? versions?.DocumentsVersion : null);
         Summary = string.Format(Text("PreparationOrganizerSummary"), Items.Count(item => item.IsOrganized), Items.Count);
-        OfflineStatus = Text(progress.OfflineStatusKey) + "\n"
+        var status = downloadFailed && progress.OfflineStatusKey != "OfflineIncomplete"
+            ? Text("OfflineIncomplete")
+            : TripPreparationProgress.DescribeOffline(trip.Value, saved?.Value.Schedule, manifest,
+                versions?.CatalogVersion, sessions.HasCuratedDocs ? versions?.DocumentsVersion : null);
+        OfflineStatus = status + "\n"
             + string.Format(Text("PreparationResources"), progress.DownloadedResources, progress.DownloadableResources);
         CanSave = IsCurrent;
     }
@@ -206,8 +210,13 @@ public sealed partial class TripPreparationViewModel(
     {
         if (!IsCurrent) return;
         if (sessions.IsFreeMapPreview) { await PaywallNavigation.OpenAsync(PaywallEntryPoint.Offline); return; }
-        await offline.PrepareAsync(ct);
-        if (IsCurrent) await RefreshAsync(ct);
+        var failed = false;
+        try { await offline.PrepareAsync(ct); }
+        catch (Exception error) when (!ct.IsCancellationRequested && IsConnectionError(error)) { failed = true; }
+        finally
+        {
+            if (IsCurrent && !ct.IsCancellationRequested) await RefreshAsync(ct, failed);
+        }
     });
 }
 

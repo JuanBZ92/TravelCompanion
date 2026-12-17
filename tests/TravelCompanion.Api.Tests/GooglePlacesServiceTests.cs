@@ -200,7 +200,120 @@ public sealed class GooglePlacesServiceTests
         await handler.Canceled.Task.WaitAsync(TimeSpan.FromSeconds(2));
     }
 
-    private sealed class Factory(Handler handler) : IHttpClientFactory
+    [Theory]
+    [InlineData("search")]
+    [InlineData("autocomplete")]
+    [InlineData("details")]
+    public async Task Cancelling_first_waiter_keeps_the_shared_transport_alive(string operation)
+    {
+        using var handler = new BlockingHandler();
+        var service = CreateService(handler);
+        var destination = Guid.NewGuid();
+        var session = Guid.NewGuid().ToString();
+        Task Request(CancellationToken token) => operation switch
+        {
+            "autocomplete" => service.AutocompleteAsync(new("synthetic", null, session), token),
+            "details" => service.DetailsAsync(destination, new("synthetic-id", session), token),
+            _ => service.SearchAsync(destination, new("synthetic"), token)
+        };
+        using var stop = new CancellationTokenSource();
+        var first = Request(stop.Token);
+        await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        var second = Request(CancellationToken.None);
+
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.False(handler.TransportToken.IsCancellationRequested);
+        Assert.False(second.IsCompleted);
+        handler.Release.SetResult();
+        await second.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(1, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task Cancelling_all_waiters_stops_transport_only_after_the_last_leaves()
+    {
+        using var handler = new BlockingHandler();
+        var service = CreateService(handler);
+        var destination = Guid.NewGuid();
+        using var firstStop = new CancellationTokenSource();
+        using var lastStop = new CancellationTokenSource();
+        var first = service.SearchAsync(destination, new("synthetic"), firstStop.Token);
+        await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        var last = service.SearchAsync(destination, new("synthetic"), lastStop.Token);
+
+        firstStop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.False(handler.TransportToken.IsCancellationRequested);
+        lastStop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => last.WaitAsync(TimeSpan.FromSeconds(2)));
+        await handler.Canceled.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(1, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task Late_failure_of_abandoned_search_does_not_remove_its_replacement()
+    {
+        using var handler = new DelayedHandler();
+        var service = CreateService(handler);
+        var destination = Guid.NewGuid();
+        var request = new PlaceSearchRequest("synthetic");
+        using var stop = new CancellationTokenSource();
+        var abandoned = service.SearchAsync(destination, request, stop.Token);
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => abandoned.WaitAsync(TimeSpan.FromSeconds(2)));
+
+        var replacement = service.SearchAsync(destination, request, CancellationToken.None);
+        Assert.Equal(2, handler.CallCount);
+        handler.First.SetException(new HttpRequestException("Late transport failure"));
+        var follower = service.SearchAsync(destination, request, CancellationToken.None);
+        handler.Next.SetResult(EmptyResponse());
+        await Task.WhenAll(replacement, follower).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(2, handler.CallCount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Timeout_or_transport_error_releases_the_key_for_a_fresh_request(bool timeout)
+    {
+        using var handler = new DelayedHandler();
+        var service = CreateService(handler);
+        var destination = Guid.NewGuid();
+        var request = new PlaceSearchRequest("synthetic");
+        var initial = service.SearchAsync(destination, request, CancellationToken.None);
+        handler.First.SetException(timeout ? new TaskCanceledException("Timeout") : new HttpRequestException("Unavailable"));
+        Assert.Empty(await initial.WaitAsync(TimeSpan.FromSeconds(2)));
+
+        var retry = service.SearchAsync(destination, request, CancellationToken.None);
+        handler.Next.SetResult(EmptyResponse());
+        Assert.Empty(await retry.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.Equal(2, handler.CallCount);
+    }
+
+    private static GooglePlacesService CreateService(HttpMessageHandler handler) => new(
+        new Factory(handler),
+        Microsoft.Extensions.Options.Options.Create(new GooglePlacesOptions { Enabled = true, ApiKey = "test" }),
+        NullLogger<GooglePlacesService>.Instance);
+
+    private static HttpResponseMessage EmptyResponse() => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent("""{"places":[]}""")
+    };
+
+    private sealed class DelayedHandler : HttpMessageHandler
+    {
+        private int _calls;
+        public int CallCount => Volatile.Read(ref _calls);
+        // Delay completion even after cancellation to reproduce an old response racing a new request.
+        public TaskCompletionSource<HttpResponseMessage> First { get; } = new();
+        public TaskCompletionSource<HttpResponseMessage> Next { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Interlocked.Increment(ref _calls) == 1 ? First.Task : Next.Task;
+    }
+
+    private sealed class Factory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
@@ -214,6 +327,7 @@ public sealed class GooglePlacesServiceTests
     {
         private int _callCount;
         public int CallCount => Volatile.Read(ref _callCount);
+        public CancellationToken TransportToken { get; private set; }
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Canceled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -221,6 +335,7 @@ public sealed class GooglePlacesServiceTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _callCount);
+            TransportToken = cancellationToken;
             Started.TrySetResult();
             try
             {
@@ -232,10 +347,7 @@ public sealed class GooglePlacesServiceTests
                 throw;
             }
 
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""{"places":[]}""")
-            };
+            return EmptyResponse();
         }
     }
 

@@ -9,6 +9,12 @@ internal readonly record struct PaginationRequest(int Page, int PageSize)
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 100;
 
+    public int? OffsetWithin(int totalItems)
+    {
+        var offset = ((long)Page - 1) * PageSize;
+        return offset < totalItems ? (int)offset : null;
+    }
+
     public static bool TryCreate(int page, int pageSize, out PaginationRequest request, out string? error)
     {
         request = default;
@@ -39,10 +45,9 @@ internal static class PaginationExtensions
         CancellationToken cancellationToken)
     {
         var totalItems = await query.CountAsync(cancellationToken);
-        var items = await query
-            .Skip((pagination.Page - 1) * pagination.PageSize)
-            .Take(pagination.PageSize)
-            .ToListAsync(cancellationToken);
+        IReadOnlyList<T> items = pagination.OffsetWithin(totalItems) is int offset
+            ? await query.Skip(offset).Take(pagination.PageSize).ToListAsync(cancellationToken)
+            : [];
 
         return Create(items, pagination, totalItems);
     }

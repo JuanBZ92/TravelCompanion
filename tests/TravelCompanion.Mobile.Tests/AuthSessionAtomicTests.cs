@@ -7,6 +7,33 @@ namespace TravelCompanion.Mobile.Tests;
 [Collection("Free map session")]
 public sealed class AuthSessionAtomicTests
 {
+    [Fact]
+    public async Task Logout_cleanup_does_not_clear_a_following_explicit_login()
+    {
+        var session = new AuthSessionService();
+        var initial = Session("outgoing");
+        var next = Session("incoming");
+        var release = Signal();
+        var revoked = new List<string>();
+        try
+        {
+            await session.SaveAsync(initial);
+            var version = session.ContextVersion;
+            var logout = session.LogoutAsync(version, _ => release.Task,
+                (token, _) => { revoked.Add(token); return Task.CompletedTask; });
+            Assert.False(session.HasSession);
+            var login = session.SaveAsync(next);
+            release.SetResult();
+            await Task.WhenAll(logout, login).WaitAsync(TimeSpan.FromSeconds(5));
+            await session.LogoutAsync(version, _ => throw new InvalidOperationException(),
+                (_, _) => throw new InvalidOperationException());
+            Assert.Equal(next.UserId, session.CurrentUserId);
+            Assert.Equal(next.Token, await session.GetTokenAsync());
+            Assert.Equal(initial.Token, Assert.Single(revoked));
+        }
+        finally { release.TrySetResult(); session.Clear(); }
+    }
+
     [Theory]
     [InlineData(false)] [InlineData(true)]
     public async Task Session_persistence_that_finishes_after_logout_never_resurrects_profile_or_token(bool clear)

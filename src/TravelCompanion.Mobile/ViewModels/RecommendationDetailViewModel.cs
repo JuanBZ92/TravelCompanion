@@ -8,10 +8,12 @@ namespace TravelCompanion.Mobile.ViewModels;
 public sealed partial class RecommendationDetailViewModel(
     FavoritesService favoritesService,
     TravelCompanionApiClient apiClient,
-    AuthSessionService sessionService) : ViewModelBase, IQueryAttributable
+    AuthSessionService sessionService,
+    MobileBootstrapStore bootstrap) : ViewModelBase, IQueryAttributable
 {
     private RecommendationDto? _recommendation;
     private long _detailContext;
+    private string? _catalogScope;
     private bool _isFavorite;
     private bool _isUnlocked = true;
     private bool _isLoadingDetail;
@@ -107,7 +109,9 @@ public sealed partial class RecommendationDetailViewModel(
         if (query.TryGetValue("Recommendation", out var value) && value is RecommendationDto selectedRecommendation)
         {
             _detailContext = sessionService.ContextVersion;
-            Recommendation = IsUnlocked && sessionService.HasKnownValidAccess ? selectedRecommendation : null;
+            _catalogScope = sessionService.CatalogCachePrefix;
+            IsUnlocked = IsUnlocked && HasAccess(selectedRecommendation, DateTimeOffset.UtcNow);
+            Recommendation = IsUnlocked ? selectedRecommendation : null;
             OnPropertyChanged(nameof(AccessLevelText));
             OnPropertyChanged(nameof(CostLevelText));
             if (selectedRecommendation.Id != Guid.Empty) _ = LoadFullRecommendationAsync(selectedRecommendation.Id);
@@ -118,10 +122,16 @@ public sealed partial class RecommendationDetailViewModel(
     private Task RetryDetailAsync() => Recommendation is { } place && _detailContext == sessionService.ContextVersion
         ? LoadFullRecommendationAsync(place.Id) : Task.CompletedTask;
 
-    public void CheckAccess()
+    private bool HasAccess(RecommendationDto place, DateTimeOffset now) =>
+        _detailContext == sessionService.ContextVersion && _catalogScope == sessionService.CatalogCachePrefix
+        && sessionService.HasSession && sessionService.HasKnownValidAccess
+        && CatalogAccess.Allows(CatalogAccess.Active(sessionService, bootstrap.CurrentEntitlements, now), place);
+
+    public void CheckAccess() => CheckAccess(DateTimeOffset.UtcNow);
+
+    internal void CheckAccess(DateTimeOffset now)
     {
-        if (_detailContext == sessionService.ContextVersion && sessionService.HasSession && sessionService.HasKnownValidAccess)
-            return;
+        if (Recommendation is { } place && HasAccess(place, now)) return;
         IsUnlocked = false;
         DetailUnavailable = false;
         Recommendation = null;
@@ -129,6 +139,7 @@ public sealed partial class RecommendationDetailViewModel(
 
     private async Task LoadFullRecommendationAsync(Guid recommendationId)
     {
+        CheckAccess();
         if (!IsUnlocked || sessionService.CurrentUserId is not Guid userId || !sessionService.HasKnownValidAccess)
         {
             return;
@@ -147,7 +158,7 @@ public sealed partial class RecommendationDetailViewModel(
             DetailUnavailable = false;
             var result = await apiClient.GetPlaceDetailResultAsync(token, recommendationId);
             if (context != sessionService.ContextVersion || Recommendation?.Id != recommendationId) return;
-            if (!sessionService.HasKnownValidAccess || result.Status is ApiCallStatus.NotFound or ApiCallStatus.Unauthorized or ApiCallStatus.Forbidden)
+            if (!HasAccess(Recommendation, DateTimeOffset.UtcNow) || result.Status is ApiCallStatus.NotFound or ApiCallStatus.Unauthorized or ApiCallStatus.Forbidden)
             {
                 IsUnlocked = false;
                 Recommendation = null;
@@ -158,6 +169,12 @@ public sealed partial class RecommendationDetailViewModel(
                 if (detail.IsFavorite is bool saved)
                     await favoritesService.ObserveAsync(userId, recommendationId, saved, context);
                 if (context != sessionService.ContextVersion || Recommendation?.Id != recommendationId) return;
+                if (!HasAccess(detail, DateTimeOffset.UtcNow))
+                {
+                    IsUnlocked = false;
+                    Recommendation = null;
+                    return;
+                }
                 Recommendation = detail;
                 IsFavorite = favoritesService.IsFavorite(detail.Id);
                 OnPropertyChanged(nameof(AccessLevelText));
@@ -179,6 +196,7 @@ public sealed partial class RecommendationDetailViewModel(
     [RelayCommand]
     private async Task ToggleFavoriteAsync()
     {
+        CheckAccess();
         if (Recommendation is not { } place || !IsUnlocked || _detailContext != sessionService.ContextVersion) return;
         await favoritesService.ToggleAsync(place.Id);
         if (_detailContext == sessionService.ContextVersion && Recommendation?.Id == place.Id)
@@ -188,6 +206,7 @@ public sealed partial class RecommendationDetailViewModel(
     [RelayCommand]
     private async Task OpenMapsAsync()
     {
+        CheckAccess();
         if (Recommendation is null || !IsUnlocked || !sessionService.HasKnownValidAccess || _detailContext != sessionService.ContextVersion)
         {
             return;

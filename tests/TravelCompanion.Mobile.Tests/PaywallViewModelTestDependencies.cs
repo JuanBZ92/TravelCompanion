@@ -22,13 +22,16 @@ namespace TravelCompanion.Mobile
 namespace TravelCompanion.Mobile.Pages
 {
     public sealed class ItineraryItemEditorPage;
+    public sealed class AccountPage;
 }
 namespace TravelCompanion.Mobile.Services
 {
     public sealed class SessionLogoutService
     {
+        public Task LogoutAsync() => throw new NotSupportedException();
         public Func<Task> Reset { get; set; } = () => Task.CompletedTask;
-        public Task ResetContentAsync(Guid? userId, bool preservePendingItineraryAction = false) => Reset();
+        public Task ResetContentAsync(Guid? userId, bool preservePendingItineraryAction = false,
+            long? expectedContextVersion = null, CancellationToken cancellationToken = default) => Reset();
     }
     public static class BuilderSetupNavigation
     {

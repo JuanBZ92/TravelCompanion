@@ -14,10 +14,10 @@ public sealed class ProductAnalyticsTracker(
         Guid? tripId = null,
         CancellationToken cancellationToken = default)
     {
-        if (!consent.IsGranted || !sessions.HasSession) return;
         try
         {
-            await queue.EnqueueAndFlushAsync(new ProductAnalyticsEventDto(
+            if (consent.Capture() is not { Choice.State: AnalyticsConsentService.Status.Granted } permission) return;
+            await queue.EnqueueAndFlushAsync(permission, new ProductAnalyticsEventDto(
                 Guid.NewGuid(), name, DateTimeOffset.UtcNow, source,
                 AppInfo.Current.VersionString, DeviceInfo.Platform.ToString(), paywallVariant,
                 tripId ?? sessions.CurrentTripId, true), cancellationToken);

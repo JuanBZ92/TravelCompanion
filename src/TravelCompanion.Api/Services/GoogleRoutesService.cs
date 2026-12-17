@@ -33,13 +33,17 @@ public sealed class GoogleRoutesService(IHttpClientFactory clients, IOptions<Goo
     {
         var apiKey = ApiKey();
         if (!options.Value.Enabled || string.IsNullOrWhiteSpace(apiKey)) return null;
+        cancellationToken.ThrowIfCancellationRequested();
         var key = JsonSerializer.Serialize(new { origin, destination, mode, arrival });
         var work = _pending.GetOrAdd(key, _ => new(() => ComputeAsync(origin, destination, mode, arrival)));
-        try { return await work.Value.WaitAsync(cancellationToken); }
-        finally
+        var task = work.Value;
+        // The shared computation owns its timeout, even if every caller stops waiting.
+        _ = task.ContinueWith(completed =>
         {
-            if (work.IsValueCreated && work.Value.IsCompleted) _pending.TryRemove(key, out _);
-        }
+            _ = completed.Exception;
+            _pending.TryRemove(new KeyValuePair<string, Lazy<Task<RouteEstimate?>>>(key, work));
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return await task.WaitAsync(cancellationToken);
     }
 
     private async Task<RouteEstimate?> ComputeAsync(RouteWaypoint origin, RouteWaypoint destination, string mode, DateTimeOffset arrival)

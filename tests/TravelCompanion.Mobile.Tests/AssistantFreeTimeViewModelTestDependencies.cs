@@ -38,6 +38,13 @@ public sealed partial class TravelChatViewModel(AuthSessionService sessionServic
     public bool ShowAssistantProposal { get; private set; }
     public TravelChatCardViewModel? SelectedDetailCard { get; private set; }
     public ObservableCollection<TravelChatMessageViewModel> Messages { get; } = [];
+    public ObservableCollection<AssistantProposalRow> ProposalRows { get; } = [];
+    public void SetCardsForTest(TravelChatCardViewModel? detail, params TravelChatCardViewModel[] proposal)
+    {
+        SelectedDetailCard = detail;
+        _proposalCards.Clear();
+        _proposalCards.AddRange(proposal);
+    }
     public ObservableCollection<GuidedOptionDto> QuickCategories { get; } = new(
         new[] { "food", "relax", "culture", "walk", "dance", "nature", "shopping", "viewpoint", "nightlife" }
             .Select(category => new GuidedOptionDto("category." + category, category)));

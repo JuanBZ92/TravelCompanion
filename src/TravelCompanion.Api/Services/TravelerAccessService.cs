@@ -28,7 +28,8 @@ public sealed class TravelerAccessService(
             {
                 return new TravelerAccessContext(session, mode, CreateCapabilities(mode, false));
             }
-            var trial = await freeTrialAccessService.GetStatusAsync(session.User.Id, cancellationToken);
+            var grant = await freeTrialAccessService.GetTripGrantAsync(session.User.Id, session.TripId, cancellationToken);
+            var trial = await freeTrialAccessService.GetStatusAsync(grant, cancellationToken);
             return new TravelerAccessContext(
                 session,
                 mode,
@@ -38,7 +39,7 @@ public sealed class TravelerAccessService(
                     CanEditItinerary: trial.CanEdit,
                     HasCuratedDocs: false,
                     RequiresTripSetup: !session.TripId.HasValue,
-                    CanCalculateRoutes: false));
+                    CanCalculateRoutes: false)) { TrialAccess = trial };
         }
 
         if (session.AccessMode == SessionAccessMode.BuilderReadOnly)
@@ -67,4 +68,5 @@ public sealed record TravelerAccessContext(UserSessionContext Session, Experienc
 {
     public AppUser User => Session.User;
     public Guid? TripId => Session.TripId;
+    public TrialAccessStatusDto? TrialAccess { get; init; }
 }

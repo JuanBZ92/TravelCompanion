@@ -45,8 +45,10 @@ public sealed partial class FreeMapViewModel(
             {
                 OnPropertyChanged(nameof(HasPreview));
                 OnPropertyChanged(nameof(ShowMapSummary));
-                OnPropertyChanged(nameof(MapSummary));
+                OnPropertyChanged(nameof(FreeCountText));
+                OnPropertyChanged(nameof(PassCountText));
                 OnPropertyChanged(nameof(HasMarkers));
+                OnPropertyChanged(nameof(HasNoMarkers));
                 OnPropertyChanged(nameof(HasContactUrl));
                 OnPropertyChanged(nameof(ShowPinOnlyAction));
                 SelectedMarker = value?.Markers.FirstOrDefault(marker => marker.MarkerKey == selectedKey);
@@ -99,10 +101,9 @@ public sealed partial class FreeMapViewModel(
         ? string.Empty
         : $"{FormatPrice(SelectedRecommendation.PriceLevel)} · {SelectedRecommendation.SuggestedDurationMinutes} min · {string.Format(Text("MapDistanceFromCenter"), SelectedRecommendation.DistanceKm)}";
     public bool HasMarkers => Preview?.Markers.Count > 0;
-    public string MapSummary => Preview is null
-        ? string.Empty
-        : !HasMarkers ? Text("MapNoPlaces")
-        : string.Format(Text("MapSummaryCounts"), Preview.UnlockedCount, Preview.LockedCount);
+    public bool HasNoMarkers => Preview is not null && !HasMarkers;
+    public string FreeCountText => string.Format(Text("MapFreeCount"), Preview?.UnlockedCount ?? 0);
+    public string PassCountText => string.Format(Text("MapPassCount"), Preview?.LockedCount ?? 0);
     public string SelectedMarkerPosition
     {
         get
@@ -169,7 +170,7 @@ public sealed partial class FreeMapViewModel(
             cancellationToken.ThrowIfCancellationRequested();
             if (contextVersion != sessionService.ContextVersion) return;
             if (SelectedCity is null) await LoadInitialAsync(cancellationToken);
-            await RefreshSelectedCityAsync(token, cancellationToken, allowCacheFallback: true);
+            else await RefreshSelectedCityAsync(token, cancellationToken, allowCacheFallback: true);
         });
     }
 
@@ -261,32 +262,28 @@ public sealed partial class FreeMapViewModel(
         var token = await RequireTokenAsync(cancellationToken);
         var cachedCities = await freeMapStore.GetCachedCitiesAsync(cancellationToken);
         if (context != freeMapStore.ContextKey) return;
-        if (cachedCities is not null)
+        var cities = UsableCities(cachedCities?.Value);
+        if (cities.Length > 0)
         {
-            ApplyCities(cachedCities.Value, SelectedCity?.Slug);
+            ApplyCities(cities, SelectedCity?.Slug);
             await ApplyCachedSelectedCityAsync(cancellationToken);
             StatusMessage = null;
             return;
         }
 
-        try
-        {
-            var remoteCities = await freeMapStore.RefreshCitiesAsync(token, cancellationToken);
-            if (context != freeMapStore.ContextKey) return;
-            if (remoteCities is null || remoteCities.Count == 0)
-            {
-                throw new InvalidOperationException(Text("MapNoCities"));
-            }
+        var remoteCities = await freeMapStore.RefreshCitiesAsync(token, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (context != freeMapStore.ContextKey) return;
+        cities = UsableCities(remoteCities);
+        if (cities.Length == 0) throw new InvalidOperationException(Text("MapNoCities"));
 
-            ApplyCities(remoteCities, SelectedCity?.Slug);
-            await RefreshSelectedCityAsync(token, cancellationToken, allowCacheFallback: cachedCities is not null);
-            StatusMessage = null;
-        }
-        catch when (cachedCities is not null && Preview is not null)
-        {
-            StatusMessage = string.Format(Text("MapOfflineSaved"), cachedCities.SavedAt.ToLocalTime());
-        }
+        ApplyCities(cities, SelectedCity?.Slug);
+        await RefreshSelectedCityAsync(token, cancellationToken, allowCacheFallback: false);
+        StatusMessage = null;
     }
+
+    private static FreeMapCityDto[] UsableCities(IReadOnlyList<FreeMapCityDto>? cities) =>
+        cities?.Where(city => !string.IsNullOrWhiteSpace(city?.Slug)).ToArray() ?? [];
 
     private CancellationTokenSource? _cityLoad;
 
@@ -320,22 +317,15 @@ public sealed partial class FreeMapViewModel(
                 return;
             }
 
-            try
+            var remote = await freeMapStore.RefreshCityAsync(token, city.Slug, cancellationToken);
+            if (cancellationToken.IsCancellationRequested || SelectedCity?.Slug != city.Slug || context != freeMapStore.ContextKey) return;
+            if (remote is null)
             {
-                var remote = await freeMapStore.RefreshCityAsync(token, city.Slug, cancellationToken);
-                if (cancellationToken.IsCancellationRequested || SelectedCity?.Slug != city.Slug || context != freeMapStore.ContextKey) return;
-                if (remote is null)
-                {
-                    throw new InvalidOperationException(Text("MapCityUnavailable"));
-                }
+                throw new InvalidOperationException(Text("MapCityUnavailable"));
+            }
 
-                Preview = remote;
-                StatusMessage = null;
-            }
-            catch when (cached is not null && !cancellationToken.IsCancellationRequested && SelectedCity?.Slug == city.Slug)
-            {
-                StatusMessage = string.Format(Text("MapOfflineSaved"), cached.SavedAt.ToLocalTime());
-            }
+            Preview = remote;
+            StatusMessage = null;
         }
         catch (OperationCanceledException) { }
         catch (Exception)

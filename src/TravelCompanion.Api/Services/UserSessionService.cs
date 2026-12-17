@@ -88,7 +88,8 @@ public sealed class UserSessionService(TravelCompanionDbContext dbContext)
                 && existingSession.ExpiresAt > now,
                 cancellationToken);
 
-        if (session?.User is null)
+        // Tokens issued for the former shared preview cannot identify a single installation.
+        if (session?.User is null || session.User.Email == FreePreviewAccountService.AccountEmail)
         {
             return null;
         }
@@ -99,6 +100,7 @@ public sealed class UserSessionService(TravelCompanionDbContext dbContext)
                 .AsNoTracking()
                 .AnyAsync(grant =>
                     grant.AppUserId == session.UserId
+                    && !grant.IsTrial
                     && grant.Status == BuilderAccessStatus.Active
                     && grant.RevokedAtUtc == null
                     && (!grant.ExpiresAtUtc.HasValue || grant.ExpiresAtUtc > now)

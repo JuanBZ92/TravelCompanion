@@ -26,6 +26,7 @@ public partial class ScheduleItemDetailPage : TripScopedPage
         catch (Exception exception) { Services.ClientDiagnostics.Record("expense_open_failed", exception: exception); await DisplayAlertAsync("YUKU", EditorialUi.TextResource("UxExpenseOpenFailed"), EditorialUi.TextResource("UxOk")); }
     }
     private readonly ScheduleItemDetailViewModel _viewModel;
+    private CatalogAccessWatch? _accessWatch;
     private int _mapRequestVersion;
     private bool _isSubscribed;
 
@@ -58,6 +59,7 @@ public partial class ScheduleItemDetailPage : TripScopedPage
     {
         base.OnAppearing();
         SubscribeToViewModel();
+        (_accessWatch ??= new(this, _viewModel.CheckEditorialAccess)).Start();
         _ = _viewModel.RefreshLinkedDocumentAsync();
         _ = _viewModel.RefreshJournalAsync();
         _ = RefreshMapAsync();
@@ -65,6 +67,7 @@ public partial class ScheduleItemDetailPage : TripScopedPage
 
     protected override void OnDisappearing()
     {
+        _accessWatch?.Stop();
         base.OnDisappearing();
         UnsubscribeFromViewModel();
         _mapRequestVersion++;

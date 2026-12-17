@@ -99,7 +99,6 @@ public sealed class BuilderAccessModel(
 
     private async Task<string> GenerateUniquePinAsync()
     {
-        var active = await dbContext.BuilderAccessGrants.Where(item => item.Status == BuilderAccessStatus.Active).ToListAsync();
         for (var attempt = 0; attempt < 100; attempt++)
         {
             var candidate = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();

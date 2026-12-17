@@ -79,15 +79,9 @@
             <div>
                 <h2>Resultado</h2>
                 <p class="form-hint">@Model.ImportResult.StatusMessage</p>
-                @if (!string.IsNullOrWhiteSpace(Model.ImportResult.TripExternalId))
+                @if (!string.IsNullOrWhiteSpace(Model.ImportResult.TravelerName))
                 {
-                    <p class="form-hint">
-                        <span class="mono">@Model.ImportResult.TripExternalId</span>
-                        @if (!string.IsNullOrWhiteSpace(Model.ImportResult.TravelerName))
-                        {
-                            <span> · @Model.ImportResult.TravelerName</span>
-                        }
-                    </p>
+                    <p class="form-hint">@Model.ImportResult.TravelerName</p>
                 }
             </div>
             <div class="chip-list">

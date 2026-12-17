@@ -33,6 +33,7 @@ public sealed class EmailAccountService(
         await using var transaction = dbContext.Database.IsRelational()
             ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken) : null;
         await AcquireOtpLocksAsync(email, requestIpHash, cancellationToken);
+        await GetVerificationSourceAsync(httpContext, email, cancellationToken);
         var latest = await dbContext.EmailVerificationChallenges
             .Where(item => item.Email == email && item.ConsumedAtUtc == null)
             .OrderByDescending(item => item.CreatedAtUtc)
@@ -86,9 +87,7 @@ public sealed class EmailAccountService(
         if (DbExecutionStrategy.ShouldExecute(dbContext))
             return await DbExecutionStrategy.ExecuteAsync(dbContext,
                 () => VerifyCodeAsync(httpContext, request, cancellationToken), cancellationToken);
-        var source = await sessionService.GetSessionContextAsync(httpContext, cancellationToken);
         var email = NormalizeEmail(request.Email);
-        var now = DateTimeOffset.UtcNow;
         var settings = options.Value;
         await using var transaction = dbContext.Database.IsRelational()
             ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken) : null;
@@ -98,10 +97,12 @@ public sealed class EmailAccountService(
             .OrderByDescending(item => item.CreatedAtUtc)
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException("El código no es válido o ha caducado.");
+        var now = DateTimeOffset.UtcNow;
         if (challenge.ExpiresAtUtc <= now || challenge.FailedAttempts >= Math.Clamp(settings.MaximumAttempts, 1, 10))
         {
             throw new InvalidOperationException("El código no es válido o ha caducado.");
         }
+        var source = await GetVerificationSourceAsync(httpContext, email, cancellationToken);
         if (!CryptographicOperations.FixedTimeEquals(
                 Convert.FromHexString(challenge.CodeHash),
                 Convert.FromHexString(HashCode(email, request.Code, settings.HashSecret))))
@@ -111,13 +112,12 @@ public sealed class EmailAccountService(
             if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             throw new InvalidOperationException("El código no es válido o ha caducado.");
         }
-        challenge.ConsumedAtUtc = now;
         var target = await dbContext.AppUsers.FirstOrDefaultAsync(user => user.Email == email && user.DeletedAtUtc == null, cancellationToken);
         if (target is null)
         {
             if (source is null)
                 throw new InvalidOperationException("El código no es válido o ha caducado.");
-            target = source.User;
+            target = await GetAccountForUpdateAsync(source.User.Id, cancellationToken);
             target.Email = email;
             target.DisplayName = email.Split('@')[0];
         }
@@ -179,16 +179,22 @@ public sealed class EmailAccountService(
                 analyticsEvent.AnonymousUserId = source.User.Id;
             }
         }
+        challenge.ConsumedAtUtc = now;
         target.EmailVerified = true;
         target.EmailVerifiedAtUtc = now;
-        target.MustChangePassword = false;
+        // Verifying an address does not replace an existing temporary password.
+        if (string.IsNullOrWhiteSpace(target.PasswordHash)) target.MustChangePassword = false;
         await dbContext.SaveChangesAsync(cancellationToken);
-        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
 
+        // The link, consumed code and replacement session must become visible together.
         if (source is not null) await sessionService.RevokeUserSessionsAsync(source.User.Id, cancellationToken);
         if (source is null || target.Id != source.User.Id) await sessionService.RevokeUserSessionsAsync(target.Id, cancellationToken);
-        var tripId = source?.TripId ?? await dbContext.Trips.Where(item => item.AppUserId == target.Id)
-            .OrderByDescending(item => item.UpdatedAtUtc).Select(item => (Guid?)item.Id).FirstOrDefaultAsync(cancellationToken);
+        // Keep the selected trip after linking only if the verified account now owns it.
+        var preferredTripId = source?.TripId;
+        var tripId = await dbContext.Trips.Where(item => item.AppUserId == target.Id)
+            .OrderByDescending(item => item.Id == preferredTripId)
+            .ThenByDescending(item => item.UpdatedAtUtc)
+            .Select(item => (Guid?)item.Id).FirstOrDefaultAsync(cancellationToken);
         var pass = tripId.HasValue ? await dbContext.BuilderAccessGrants.AsNoTracking().SingleOrDefaultAsync(grant =>
             grant.AppUserId == target.Id && grant.TripId == tripId, cancellationToken)
             : freeTrialAccessService is null ? null : await freeTrialAccessService.GetGrantAsync(target.Id, cancellationToken);
@@ -196,9 +202,11 @@ public sealed class EmailAccountService(
             ? await freeTrialAccessService.GetStatusAsync(pass, cancellationToken) : null;
         var mode = AccessGrantPolicy.ResolveSessionMode(pass, now);
         var (_, token) = await sessionService.CreateSessionAsync(target, cancellationToken, tripId, mode);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        sessionService.InvalidateRequestCache(httpContext);
         if (analytics is not null)
             await analytics.RecordServerEventAsync(target.Id, tripId, "email_verification_completed", "account", null, cancellationToken);
-        return new(target.Id, target.Email, target.DisplayName, false, token, tripId,
+        return new(target.Id, target.Email, target.DisplayName, target.MustChangePassword, token, tripId,
             AccessMode: mode, ExperienceMode: pass is not null ? ExperienceMode.SelfServiceBuilder : ExperienceMode.FreePreview,
             Capabilities: CreateAccountCapabilities(mode, trial, !tripId.HasValue), TrialAccess: trial, EmailVerified: true,
             LinkedFromUserId: source is not null && target.Id != source.User.Id && IsAnonymous(source.User) ? source.User.Id : null);
@@ -227,10 +235,16 @@ public sealed class EmailAccountService(
     {
         var session = await sessionService.GetSessionContextAsync(httpContext, cancellationToken)
             ?? throw new UnauthorizedAccessException();
-        session.User.BehaviorAnalyticsConsent = granted;
+        var user = await GetAccountForUpdateAsync(session.User.Id, cancellationToken);
+        user.BehaviorAnalyticsConsent = granted;
         await dbContext.SaveChangesAsync(cancellationToken);
         sessionService.InvalidateRequestCache(httpContext);
     }
+
+    private async Task<AppUser> GetAccountForUpdateAsync(Guid userId, CancellationToken cancellationToken) =>
+        await dbContext.AppUsers.AsTracking().SingleOrDefaultAsync(
+            user => user.Id == userId && user.DeletedAtUtc == null, cancellationToken)
+        ?? throw new UnauthorizedAccessException();
 
     public async Task<AuthSessionDto> SelectTripAsync(HttpContext httpContext, Guid tripId, CancellationToken cancellationToken)
     {
@@ -309,9 +323,28 @@ public sealed class EmailAccountService(
             Capabilities: CreateAccountCapabilities(session.AccessMode), EmailVerified: session.User.EmailVerified);
     }
 
+    private async Task<UserSessionContext?> GetVerificationSourceAsync(
+        HttpContext httpContext, string email, CancellationToken cancellationToken)
+    {
+        // A middleware read or a previous execution attempt can predate this transaction.
+        sessionService.InvalidateRequestCache(httpContext);
+        var source = await sessionService.GetSessionContextAsync(httpContext, cancellationToken);
+        if (source is null)
+        {
+            if (!string.IsNullOrWhiteSpace(httpContext.Request.Headers.Authorization))
+                throw new UnauthorizedAccessException();
+            return null; // Signed-out recovery.
+        }
+        if (source.User.DeletedAtUtc is not null) throw new UnauthorizedAccessException();
+        if (source.User.EmailVerified && !string.Equals(source.User.Email, email, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("No puedes sustituir un correo verificado.");
+        return source;
+    }
+
     private static bool IsAnonymous(AppUser user) =>
-        user.Email.StartsWith(FreePreviewAccountService.AccountEmailPrefix, StringComparison.OrdinalIgnoreCase)
-        || user.Email == FreePreviewAccountService.AccountEmail;
+        !user.EmailVerified && (user.Email == FreePreviewAccountService.AccountEmail
+            || user.Email.StartsWith(FreePreviewAccountService.AccountEmailPrefix, StringComparison.OrdinalIgnoreCase)
+            && user.Email.EndsWith("@travelcompanion.system", StringComparison.OrdinalIgnoreCase));
 
     public async Task DeleteAccountAsync(HttpContext httpContext, CancellationToken cancellationToken)
     {
@@ -412,7 +445,15 @@ public sealed class EmailAccountService(
         await sessionService.RevokeUserSessionsAsync(user.Id, cancellationToken);
     }
 
-    private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
+    private static string NormalizeEmail(string email)
+    {
+        var normalized = email.Trim().ToLowerInvariant();
+        var domain = normalized[(normalized.LastIndexOf('@') + 1)..].TrimEnd('.');
+        if (domain is "travelcompanion.system" or "travelcompanion.local" or "travelcompanion.invalid")
+            throw new InvalidOperationException("No se puede verificar este correo.");
+        return normalized;
+    }
+
     private static TravelerCapabilitiesDto CreateAccountCapabilities(SessionAccessMode mode,
         TrialAccessStatusDto? trial = null, bool requiresSetup = false) => mode switch
     {

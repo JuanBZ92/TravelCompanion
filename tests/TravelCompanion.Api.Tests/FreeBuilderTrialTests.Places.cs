@@ -15,7 +15,7 @@ namespace TravelCompanion.Api.Tests;
 public sealed partial class FreeBuilderTrialTests
 {
     [PostgresItineraryIdempotencyTests.PostgresFact]
-    public async Task Separate_places_database_changes_are_visible_without_sync_and_saved_travel_survives_withdrawal()
+    public async Task Postgres_Separate_places_database_changes_are_visible_without_sync_and_saved_travel_survives_withdrawal()
     {
         await using var travel = new PerformanceDatabase();
         await travel.InitializeAsync();

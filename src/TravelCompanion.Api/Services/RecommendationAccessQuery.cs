@@ -7,6 +7,9 @@ namespace TravelCompanion.Api.Services;
 
 internal static class RecommendationAccessQuery
 {
+    public static bool IsRestrictedCatalog(SessionAccessMode? mode) =>
+        mode is SessionAccessMode.FreeMapPreview or SessionAccessMode.BuilderReadOnly;
+
     public static IQueryable<Recommendation> ForFreePreview(this IQueryable<Recommendation> query) =>
         query.Where(r => !r.IsCatalogArchived && r.IsFreePreview
             && r.AccessLevel == ContentAccessLevel.Free && !r.Packages.Any());

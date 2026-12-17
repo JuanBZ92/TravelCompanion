@@ -30,16 +30,29 @@ public sealed class TripDocumentAttachmentService(
         if (!IsCurrent()) return null;
         await using var stream = await file.OpenReadAsync();
         if (!IsCurrent()) return null;
-        var document = await documents.AttachAsync(stream, file.FileName, category, ct);
+        var document = await documents.AttachAsync(stream, file.FileName, category, ct, contextVersion);
+        if (!IsCurrent()) return null;
         if (preparationKey is not null)
         {
-            try { await organizer.SetManualStateAsync(preparationKey, PreparationManualState.Pending, ct); }
+            try
+            {
+                await organizer.SetManualStateAsync(preparationKey, PreparationManualState.Pending, ct, contextVersion);
+            }
+            catch (Exception) when (!IsCurrent())
+            {
+                // The original trip can recover the saved file. Never compensate in the next trip.
+                return null;
+            }
             catch
             {
-                try { await documents.DeleteAsync(document.Id); } catch { }
+                try { await documents.DeleteAsync(document.Id, expectedVersion: contextVersion); }
+                catch (Exception error) when (error is IOException or OperationCanceledException or UnauthorizedAccessException)
+                {
+                    // Preserve the original storage error if rollback is unavailable.
+                }
                 throw;
             }
         }
-        return document;
+        return IsCurrent() ? document : null;
     }
 }

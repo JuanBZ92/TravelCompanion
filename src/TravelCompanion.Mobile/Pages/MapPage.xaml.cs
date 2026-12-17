@@ -26,6 +26,7 @@ public partial class MapPage : ContentPage
     private const double MinimumExpandedSearchPanelHeight = 340;
     private const double MaximumExpandedSearchPanelHeight = 520;
     private readonly MapViewModel _viewModel;
+    private CatalogAccessWatch? _accessWatch;
     private readonly ILogger<MapPage> _logger;
     private CancellationTokenSource? _searchDebounce;
     private bool _isSearchPanelExpanded;
@@ -104,6 +105,7 @@ public partial class MapPage : ContentPage
     {
         var stopwatch = Stopwatch.StartNew();
         base.OnAppearing();
+        (_accessWatch ??= new(this, () => _viewModel.CheckAccess(DateTimeOffset.UtcNow))).Start();
 
 #if !WINDOWS
         SubscribeToRecommendations();
@@ -147,6 +149,7 @@ public partial class MapPage : ContentPage
 
     protected override void OnDisappearing()
     {
+        _accessWatch?.Stop();
 #if !WINDOWS
         UnsubscribeFromRecommendations();
 #endif

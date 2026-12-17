@@ -75,11 +75,10 @@ public sealed class SlowDbCommandLoggingInterceptor(
     {
         DatabaseOperation.Command(eventData.Duration);
         logger.LogError(
-            eventData.Exception,
-            "Database dependency failed after {ElapsedMs}ms. CommandType={CommandType}. Sql={SqlSnippet}",
+            "Database dependency failed after {ElapsedMs}ms. CommandType={CommandType}. ExceptionType={ExceptionType}.",
             eventData.Duration.TotalMilliseconds,
             command.CommandType,
-            ToSqlSnippet(command.CommandText));
+            eventData.Exception.GetType().Name);
     }
 
     private void LogSlowDependency(DbCommand command, CommandExecutedEventData eventData)
@@ -92,23 +91,9 @@ public sealed class SlowDbCommandLoggingInterceptor(
         }
 
         logger.LogWarning(
-            "Slow database dependency detected: {ElapsedMs}ms (threshold {ThresholdMs}ms). CommandType={CommandType}. Sql={SqlSnippet}",
+            "Slow database dependency detected: {ElapsedMs}ms (threshold {ThresholdMs}ms). CommandType={CommandType}.",
             elapsedMs,
             _slowDependencyThresholdMs,
-            command.CommandType,
-            ToSqlSnippet(command.CommandText));
-    }
-
-    private static string ToSqlSnippet(string sql)
-    {
-        if (string.IsNullOrWhiteSpace(sql))
-        {
-            return string.Empty;
-        }
-
-        var normalized = sql.ReplaceLineEndings(" ").Trim();
-        return normalized.Length <= 240
-            ? normalized
-            : $"{normalized[..240]}...";
+            command.CommandType);
     }
 }

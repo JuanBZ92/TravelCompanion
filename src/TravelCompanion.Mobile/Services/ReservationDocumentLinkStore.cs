@@ -33,15 +33,18 @@ public sealed class ReservationDocumentLinkStore(OfflineCacheService cache, Auth
         finally { _gate.Release(); }
     }
 
-    public async Task RemoveDocumentAsync(Guid documentId, CancellationToken ct = default)
+    public async Task RemoveDocumentAsync(Guid documentId, CancellationToken ct = default,
+        (Guid User, Guid Trip)? expectedScope = null)
     {
         var scope = Scope();
+        if (expectedScope.HasValue && scope != expectedScope) throw new OperationCanceledException();
         await _gate.WaitAsync(ct);
         try
         {
             var links = (await cache.GetAsync<List<ReservationDocumentLink>>(Key(scope), cancellationToken: ct))?.Value ?? [];
             if (Scope() != scope) throw new OperationCanceledException("The active trip changed.");
-            await cache.SaveAsync(Key(scope), links.Where(item => item.LocalDocumentId != documentId).ToList(), ct);
+            if (links.Any(item => item.LocalDocumentId == documentId))
+                await cache.SaveAsync(Key(scope), links.Where(item => item.LocalDocumentId != documentId).ToList(), ct);
         }
         finally { _gate.Release(); }
     }

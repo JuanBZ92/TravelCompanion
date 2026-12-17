@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using TravelCompanion.Api.Data;
@@ -10,6 +11,49 @@ namespace TravelCompanion.Api.Tests;
 
 public sealed class AdminReservationsPageTests
 {
+    [Theory]
+    [InlineData("123456", true)]
+    [InlineData(" 123456 ", true)]
+    [InlineData("1234", false)]
+    [InlineData("0000", false)]
+    [InlineData("12345A", false)]
+    [InlineData("123457", false)]
+    [InlineData("123458", false)]
+    [InlineData("123459", false)]
+    public async Task Save_trip_checks_normalized_pin_and_excludes_all_sources_of_collisions(string pin, bool valid)
+    {
+        await using var db = CreateDbContext();
+        await YukuTripSyncTests.SeedAsync(db);
+        var destination = await db.Destinations.SingleAsync();
+        var user = new AppUser { Id = Guid.NewGuid(), Email = "test@example.invalid", DisplayName = "Test" };
+        var other = new Trip
+        {
+            Id = Guid.NewGuid(), AppUserId = user.Id, DestinationId = destination.Id, TravelerName = user.DisplayName,
+            StartsOn = new(2026, 10, 1), EndsOn = new(2026, 10, 2)
+        };
+        var hasher = new PasswordHasher<Trip>();
+        other.AccessPinHash = hasher.HashPassword(other, "123457");
+        other.PlanDraft = new TripPlanDraft { TripId = other.Id, PendingAccessPinHash = hasher.HashPassword(other, "123458") };
+        var grant = new BuilderAccessGrant { Id = Guid.NewGuid(), AppUserId = user.Id, DestinationId = destination.Id };
+        grant.PinHash = new PasswordHasher<BuilderAccessGrant>().HashPassword(grant, "123459");
+        db.AddRange(user, other, grant);
+        await db.SaveChangesAsync();
+
+        var page = new ReservationsModel(db)
+        {
+            PageContext = new PageContext { HttpContext = new DefaultHttpContext() },
+            TripInput = new ReservationsModel.TripForm
+            {
+                UserId = user.Id, DestinationId = destination.Id, TravelerName = "New",
+                StartsOn = other.StartsOn, EndsOn = other.EndsOn, AccessPin = pin
+            }
+        };
+        await page.OnPostSaveTripAsync();
+        Assert.Equal(valid, page.ModelState.IsValid);
+        Assert.Equal(valid ? 2 : 1, await db.Trips.CountAsync());
+        if (!valid) Assert.True(page.ModelState.ContainsKey("TripInput.AccessPin"));
+    }
+
     [Fact]
     public async Task Save_trip_uses_user_display_name_when_traveler_is_empty()
     {

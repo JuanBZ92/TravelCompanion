@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging.Abstractions;
 using TravelCompanion.Api.Data;
@@ -196,6 +197,50 @@ public sealed partial class TravelChatServiceTests
     }
 
     [Fact]
+    public async Task CreatePlanAsync_logs_unsupported_intent_without_sampling_the_message()
+    {
+        const string word = "zuvetra";
+        await using var dbContext = CreateDbContext();
+        var user = await SeedPlanningWorldAsync(dbContext, Guid.NewGuid());
+        var log = new CapturedLog<TravelChatService>();
+        var service = CreateService(dbContext, logger: log);
+
+        var response = await service.CreatePlanAsync(
+            user,
+            new TravelChatRequest(word, null, "Tokyo", new DateOnly(2026, 10, 6), null, "es-ES"),
+            CancellationToken.None);
+
+        Assert.Equal("assistantCommand", response.MissingContext?.Field);
+        Assert.Contains($"Intent={TravelChatIntents.Unsupported}", log.Output);
+        Assert.Contains("EventName=unsupported_command", log.Output);
+        Assert.DoesNotContain(log.Output, entry => entry.Contains(word, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(log.Output, entry => entry.Contains("UnsupportedSample", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CreatePlanAsync_logs_recommendation_count_without_the_title_or_user_data()
+    {
+        const string title = "Zuvetra Bistro";
+        await using var dbContext = CreateDbContext();
+        var destinationId = Guid.NewGuid();
+        var user = await SeedPlanningWorldAsync(dbContext, destinationId,
+            CreateRecommendation(destinationId, title, "Food", "Local snacks in Tokyo before dinner.", 90));
+        var log = new CapturedLog<TravelChatService>();
+        var service = CreateService(dbContext, logger: log);
+
+        var response = await service.CreatePlanAsync(
+            user,
+            new TravelChatRequest("dime un plan", null, "Tokyo", new DateOnly(2026, 10, 6), null, "es-ES"),
+            CancellationToken.None);
+
+        Assert.Equal(title, Assert.Single(response.Cards).Title);
+        Assert.Contains("ReturnedRecommendations=1", log.Output);
+        Assert.DoesNotContain(log.Output, entry => entry.Contains(title, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(log.Output, entry => entry.Contains("TopRecommendationTitle", StringComparison.Ordinal));
+        Assert.DoesNotContain(log.Output, entry => entry.Contains(user.Id.ToString(), StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task CreatePlanAsync_returns_guided_help_without_requiring_preferences()
     {
         await using var dbContext = CreateDbContext();
@@ -305,6 +350,42 @@ public sealed partial class TravelChatServiceTests
         Assert.Equal(15, savedProfile.MaxWalkingMinutes);
     }
 
+    [Theory]
+    [InlineData("unbound")]
+    [InlineData("archived")]
+    [InlineData("draft")]
+    [InlineData("other-trip")]
+    [InlineData("other-user")]
+    public async Task SaveItineraryItem_rechecks_the_trip_before_returning_a_previous_mutation(string change)
+    {
+        await using var db = CreateDbContext();
+        var destination = Guid.NewGuid();
+        var place = DayRecommendation(destination, "Scope marker", "Culture");
+        var user = await SeedPlanningWorldAsync(db, destination, place);
+        var trip = await db.Trips.SingleAsync();
+        var service = new ItineraryService(db);
+        var request = new SaveItineraryItemRequest(place.Id, trip.StartsOn, new(12, 0), null,
+            Guid.NewGuid(), ExpectedTripId: trip.Id);
+        var saved = await service.SaveItineraryItemAsync(user, request, default);
+        Assert.True(saved.Saved);
+        switch (change)
+        {
+            case "unbound": request = request with { ExpectedTripId = null }; break;
+            case "other-trip": request = request with { ExpectedTripId = Guid.NewGuid() }; break;
+            case "archived": trip.IsArchived = true; break;
+            case "draft": trip.PublicationStatus = TripPublicationStatus.Draft; break;
+            case "other-user": trip.AppUserId = Guid.NewGuid(); break;
+        }
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var retry = await service.SaveItineraryItemAsync(user, request, default);
+        Assert.False(retry.Saved);
+        Assert.Null(retry.Item);
+        Assert.Equal(saved.Revision, (await db.Trips.SingleAsync()).PlanRevision);
+        Assert.Single(await db.Reservations.Where(item => item.ClientMutationId == request.ClientMutationId).ToListAsync());
+        Assert.Single(await db.RecommendationInteractionSignals.ToListAsync());
+    }
+
     [Fact]
     public async Task ItineraryService_saves_recommendation_as_user_itinerary_item()
     {
@@ -355,6 +436,7 @@ public sealed partial class TravelChatServiceTests
             new TimeOnly(12, 30),
             clientMutationId,
             ItineraryTimePrecision.PeriodOnly,
+            ExpectedTripId: (await dbContext.Trips.SingleAsync()).Id,
             PeriodKey: "night");
         var response = await service.SaveItineraryItemAsync(
             user,
@@ -781,12 +863,15 @@ public sealed partial class TravelChatServiceTests
         });
         await dbContext.SaveChangesAsync();
 
-        var service = CreateService(dbContext, new ThrowingTravelAiModelClient());
+        var log = new CapturedLog<TravelChatService>();
+        var service = CreateService(dbContext, new ThrowingTravelAiModelClient(), logger: log);
         var response = await service.CreatePlanAsync(
             user,
             new TravelChatRequest("Plan", null, "Tokyo", new DateOnly(2026, 10, 6), null, "es-ES"),
             CancellationToken.None);
 
+        Assert.DoesNotContain(log.Output, entry => entry.Contains("marker-provider"));
+        Assert.Contains("ExceptionType=InvalidOperationException", log.Output);
         Assert.Contains("Te propongo este plan", response.Message);
         Assert.Single(response.Cards);
         Assert.NotEmpty(response.SuggestedReplies);
@@ -2044,7 +2129,7 @@ public sealed partial class TravelChatServiceTests
         Assert.Empty(plan.Cards);
         var saved = await new ItineraryService(db).SaveItineraryItemAsync(user,
             new SaveItineraryItemRequest(alternative.Id, reservation.Date, reservation.StartsAt, null,
-                Guid.NewGuid(), ReplaceReservationId: reservation.Id, ExpectedRecommendationId: original.Id),
+                Guid.NewGuid(), ReplaceReservationId: reservation.Id, ExpectedRecommendationId: original.Id, ExpectedTripId: reservation.TripId),
             CancellationToken.None);
         Assert.False(saved.Saved);
         Assert.Equal(original.Id, (await db.Reservations.SingleAsync()).RecommendationId);
@@ -2146,7 +2231,7 @@ public sealed partial class TravelChatServiceTests
         {
             var saved = await service.SaveItineraryItemAsync(user, new SaveItineraryItemRequest(
                 Guid.Parse(card.RecommendationId!), new(2026, 10, 6), TimeOnly.Parse(card.StartTime!), null,
-                Guid.NewGuid(), TimePrecision: ItineraryTimePrecision.PeriodOnly, PeriodKey: card.PeriodKey), CancellationToken.None);
+                Guid.NewGuid(), TimePrecision: ItineraryTimePrecision.PeriodOnly, ExpectedTripId: trip.Id, PeriodKey: card.PeriodKey), CancellationToken.None);
             Assert.True(saved.Saved);
         }
         Assert.Equal(10 + expected, await db.Reservations.CountAsync());
@@ -2239,7 +2324,7 @@ public sealed partial class TravelChatServiceTests
         await db.SaveChangesAsync();
         var service = new ItineraryService(db);
         var request = new SaveItineraryItemRequest(alternative.Id, reservation.Date, reservation.StartsAt, null,
-            Guid.NewGuid(), ReplaceReservationId: reservation.Id, ExpectedRecommendationId: original.Id);
+            Guid.NewGuid(), ReplaceReservationId: reservation.Id, ExpectedRecommendationId: original.Id, ExpectedTripId: trip.Id);
         Assert.False((await service.SaveItineraryItemAsync(user, request with { ReplaceReservationId = Guid.NewGuid() }, CancellationToken.None)).Saved);
         Assert.False((await service.SaveItineraryItemAsync(user, request with { ExpectedRecommendationId = Guid.NewGuid() }, CancellationToken.None)).Saved);
         var saved = await service.SaveItineraryItemAsync(user, request, CancellationToken.None);
@@ -2296,7 +2381,7 @@ public sealed partial class TravelChatServiceTests
         Assert.Equal("selection", blocked.MissingContext?.Field);
         var save = await new ItineraryService(db).SaveItineraryItemAsync(user,
             new SaveItineraryItemRequest(alternative.Id, reservation.Date, reservation.StartsAt, null,
-                ReplaceReservationId: reservation.Id, ExpectedRecommendationId: original.Id), CancellationToken.None);
+                ReplaceReservationId: reservation.Id, ExpectedRecommendationId: original.Id, ExpectedTripId: reservation.TripId), CancellationToken.None);
         Assert.False(save.Saved);
         Assert.Equal(original.Id, (await db.Reservations.SingleAsync()).RecommendationId);
     }
@@ -2779,7 +2864,8 @@ public sealed partial class TravelChatServiceTests
         TravelCompanionDbContext dbContext,
         ITravelAiModelClient? modelClient = null,
         OpenAiTravelOptions? openAiOptions = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ILogger<TravelChatService>? logger = null)
     {
         var intentClassifier = new TravelChatIntentClassifier();
         var textProvider = new TravelAssistantTextProvider();
@@ -2806,7 +2892,7 @@ public sealed partial class TravelChatServiceTests
             modelClient ?? new FakeTravelAiModelClient(null),
             Microsoft.Extensions.Options.Options.Create(openAiOptions ?? new OpenAiTravelOptions()),
             telemetry,
-            NullLogger<TravelChatService>.Instance,
+            logger ?? NullLogger<TravelChatService>.Instance,
             timeProvider);
     }
 
@@ -2925,7 +3011,7 @@ public sealed partial class TravelChatServiceTests
             TravelAiModelRequest request,
             CancellationToken cancellationToken)
         {
-            throw new InvalidOperationException("Model unavailable.");
+            throw new InvalidOperationException("marker-provider", new IOException("marker-provider-detail"));
         }
     }
 }

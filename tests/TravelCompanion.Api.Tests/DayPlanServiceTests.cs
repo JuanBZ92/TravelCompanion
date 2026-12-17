@@ -13,6 +13,16 @@ public sealed class DayPlanServiceTests
     private static TravelCompanionDbContext CreateDb() => new(new DbContextOptionsBuilder<TravelCompanionDbContext>()
         .UseInMemoryDatabase($"day-plans-{Guid.NewGuid():N}").Options);
 
+    [Fact]
+    public async Task Benchmark_counts_the_offered_catalog_before_planning_filters()
+    {
+        var catalog = await DayPlanTestWorld.Source.ReadAsync(default);
+        Assert.Equal(120, catalog.Items.Count);
+        Assert.Equal(catalog.Items.Count, await DayPlanTestWorld.CountSourceItemsAsync(DayPlanTestWorld.Source));
+        var subset = new SyntheticPlaces(catalog.Items.Take(7).ToArray());
+        Assert.Equal(7, await DayPlanTestWorld.CountSourceItemsAsync(subset));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(3)]

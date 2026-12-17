@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -18,6 +20,76 @@ namespace TravelCompanion.Api.Tests;
 
 public sealed class CommercePlanningTests
 {
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    public async Task Email_code_preserves_existing_password_policy_through_next_login(
+        bool verified, bool recover, bool temporary)
+    {
+        var options = new DbContextOptionsBuilder<TravelCompanionDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var db = new TravelCompanionDbContext(options);
+        var (user, _, sessions, http) = await SeedPurchaseTripAsync(db);
+        var hasher = new PasswordHasher<AppUser>();
+        var original = Guid.NewGuid().ToString();
+        var hash = hasher.HashPassword(user, original);
+        user.PasswordHash = hash;
+        user.EmailVerified = verified;
+        user.MustChangePassword = temporary;
+        const string replacementEmail = "changed@example.invalid";
+        var email = verified ? user.Email : replacementEmail;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var sender = new TestEmailSender();
+        var service = new EmailAccountService(db, sessions, sender,
+            Microsoft.Extensions.Options.Options.Create(new EmailVerificationOptions { HashSecret = "test-only" }));
+        var request = recover ? new DefaultHttpContext() : http;
+        if (verified && !recover)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                service.RequestCodeAsync(http, new(replacementEmail), default));
+            Assert.Empty(sender.LastCode);
+            await using var check = new TravelCompanionDbContext(options);
+            var unchanged = await check.AppUsers.SingleAsync();
+            Assert.Equal(user.Email, unchanged.Email);
+            Assert.Equal(hash, unchanged.PasswordHash);
+            Assert.Equal(temporary, unchanged.MustChangePassword);
+        }
+        await service.RequestCodeAsync(request, new(email), default);
+        var dto = await service.VerifyCodeAsync(request, new(email, sender.LastCode), default);
+        Assert.Equal(temporary, dto.MustChangePassword);
+
+        await using var fresh = new TravelCompanionDbContext(options);
+        var stored = await fresh.AppUsers.AsNoTracking().SingleAsync();
+        Assert.Equal(hash, stored.PasswordHash);
+        Assert.Equal(temporary, stored.MustChangePassword);
+        Assert.Equal(email, stored.Email);
+        var preview = Microsoft.Extensions.Options.Options.Create(new FreePreviewOptions());
+        var auth = new Controllers.AuthController(fresh, hasher, new PasswordHasher<Trip>(),
+            new PasswordHasher<BuilderAccessGrant>(), new(fresh), new(fresh),
+            new(fresh, preview, NullLogger<FreeTrialAccessService>.Instance), preview)
+            { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
+        var logged = Assert.IsType<OkObjectResult>((await auth.Login(new(email, original), default)).Result);
+        Assert.Equal(temporary, Assert.IsType<AuthSessionDto>(logged.Value).MustChangePassword);
+        auth.HttpContext.Request.Headers.Authorization = $"Bearer {dto.Token}";
+        var replacement = Guid.NewGuid().ToString();
+        var changed = await auth.ChangePassword(new(null, replacement), default);
+        if (!temporary)
+        {
+            Assert.IsType<ObjectResult>(changed);
+            Assert.True(auth.ModelState.ContainsKey(nameof(ChangePasswordRequestDto.CurrentPassword)));
+            Assert.Equal(hash, (await fresh.AppUsers.AsNoTracking().SingleAsync()).PasswordHash);
+            return;
+        }
+        Assert.IsType<NoContentResult>(changed);
+        Assert.IsType<UnauthorizedResult>((await auth.Login(new(email, original), default)).Result);
+        var result = Assert.IsType<OkObjectResult>((await auth.Login(new(email, replacement), default)).Result);
+        Assert.False(Assert.IsType<AuthSessionDto>(result.Value).MustChangePassword);
+    }
+
     [Theory]
     [InlineData("GET", "/api/mobile/conversion/paywall/00000000-0000-0000-0000-000000000001", true)]
     [InlineData("POST", "/api/mobile/conversion/events", true)]
@@ -242,13 +314,15 @@ public sealed class CommercePlanningTests
         await SeedPurchaseTripAsync(db);
         var options = new FreePreviewOptions { PersistentFreePercent = 100 };
         var service = new FreePreviewAccountService(db, Microsoft.Extensions.Options.Options.Create(options));
-        var legacy = await service.GetOrCreateAsync("legacy-client");
-        var compatible = await service.GetOrCreateAsync("new-client", default, true);
+        var legacyId = Guid.NewGuid();
+        var compatibleId = Guid.NewGuid();
+        var legacy = await service.GetOrCreateAsync(legacyId);
+        var compatible = await service.GetOrCreateAsync(compatibleId, default, true);
         Assert.Equal(FreeAccessPolicy.TimedTrial, (await db.BuilderAccessGrants.SingleAsync(g => g.AppUserId == legacy.Id)).FreePolicy);
         Assert.Equal(FreeAccessPolicy.PersistentFree, (await db.BuilderAccessGrants.SingleAsync(g => g.AppUserId == compatible.Id)).FreePolicy);
         options.PersistentFreePercent = 0;
-        await service.GetOrCreateAsync("new-client", default, true);
-        await service.GetOrCreateAsync("legacy-client", default, true);
+        await service.GetOrCreateAsync(compatibleId, default, true);
+        await service.GetOrCreateAsync(legacyId, default, true);
         Assert.Equal(FreeAccessPolicy.PersistentFree, (await db.BuilderAccessGrants.SingleAsync(g => g.AppUserId == compatible.Id)).FreePolicy);
         Assert.Equal(FreeAccessPolicy.TimedTrial, (await db.BuilderAccessGrants.SingleAsync(g => g.AppUserId == legacy.Id)).FreePolicy);
     }
@@ -339,6 +413,188 @@ public sealed class CommercePlanningTests
         Assert.NotNull(amount);
         Assert.Equal("EUR", amount.Currency);
         Assert.Equal(24.99m, amount.Amount);
+    }
+
+    [Theory]
+    [InlineData(" Free-Preview@TravelCompanion.System ")]
+    [InlineData("trip@travelcompanion.local")]
+    [InlineData("deleted+test@travelcompanion.invalid")]
+    [InlineData("x@travelcompanion.system.")]
+    public async Task Internal_addresses_cannot_receive_or_redeem_a_code(string address)
+    {
+        await using var db = CreateDb();
+        var (user, _, sessions, http) = await SeedPurchaseTripAsync(db);
+        user.EmailVerified = false;
+        var mail = new TestEmailSender();
+        const string secret = "test-only";
+        const string code = "123456";
+        var email = address.Trim().ToLowerInvariant();
+        var service = new EmailAccountService(db, sessions, mail,
+            Microsoft.Extensions.Options.Options.Create(new EmailVerificationOptions { HashSecret = secret }));
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.RequestCodeAsync(http, new(address), default));
+        Assert.Empty(mail.LastCode);
+        Assert.False(await db.EmailVerificationChallenges.AnyAsync());
+
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
+        db.EmailVerificationChallenges.Add(new EmailVerificationChallenge
+        {
+            Id = Guid.NewGuid(), Email = email, CreatedAtUtc = DateTimeOffset.UtcNow,
+            CodeHash = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes($"{email}:{code}"))),
+            RequestIpHash = "test", ExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(1)
+        });
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.VerifyCodeAsync(http, new(address, code), default));
+        Assert.Null((await db.EmailVerificationChallenges.AsNoTracking().SingleAsync()).ConsumedAtUtc);
+        Assert.False((await db.AppUsers.AsNoTracking().SingleAsync()).EmailVerified);
+    }
+
+    [Theory]
+    [InlineData("verified")]
+    [InlineData("expired-session")]
+    [InlineData("revoked")]
+    [InlineData("expired-code")]
+    public async Task Verification_rechecks_the_current_session_and_code_after_the_initial_read(string change)
+    {
+        const string address = "new-address@example.test";
+        var options = new DbContextOptionsBuilder<TravelCompanionDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var db = new TravelCompanionDbContext(options);
+        var (user, _, sessions, http) = await SeedPurchaseTripAsync(db);
+        user.EmailVerified = false;
+        await db.SaveChangesAsync();
+        var mail = new TestEmailSender();
+        var service = new EmailAccountService(db, sessions, mail,
+            Microsoft.Extensions.Options.Options.Create(new EmailVerificationOptions { HashSecret = "test-only" }));
+        await service.RequestCodeAsync(http, new(address), default);
+        Assert.False((await sessions.GetSessionContextAsync(http))!.User.EmailVerified);
+        db.ChangeTracker.Clear();
+        await using var other = new TravelCompanionDbContext(options);
+        var past = DateTimeOffset.UtcNow.AddMinutes(-1);
+        switch (change)
+        {
+            case "verified": (await other.AppUsers.SingleAsync()).EmailVerified = true; break;
+            case "expired-session": (await other.AppUserSessions.SingleAsync()).ExpiresAt = past; break;
+            case "revoked": (await other.AppUserSessions.SingleAsync()).RevokedAt = past; break;
+            case "expired-code": (await other.EmailVerificationChallenges.SingleAsync()).ExpiresAtUtc = past; break;
+        }
+        await other.SaveChangesAsync();
+        var challenge = new VerifyEmailCodeDto(address, mail.LastCode);
+        if (change is "revoked" or "expired-session")
+        {
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.VerifyCodeAsync(http, challenge, default));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RequestCodeAsync(http, new(address), default));
+        }
+        else
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.VerifyCodeAsync(http, challenge, default));
+        Assert.Null((await db.EmailVerificationChallenges.AsNoTracking().SingleAsync()).ConsumedAtUtc);
+        Assert.Equal(user.Email, (await db.AppUsers.AsNoTracking().SingleAsync()).Email);
+        Assert.Equal(1, await db.AppUserSessions.CountAsync());
+    }
+
+    [Fact]
+    public async Task New_email_survives_a_lost_verification_response_and_is_recoverable_only_with_a_new_challenge()
+    {
+        const string email = "linked@example.invalid";
+        await using var db = CreateDb();
+        var (user, trip, sessions, http) = await SeedPurchaseTripAsync(db);
+        user.EmailVerified = false;
+        user.MustChangePassword = true;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var mail = new TestEmailSender();
+        var service = new EmailAccountService(db, sessions, mail,
+            Microsoft.Extensions.Options.Options.Create(new EmailVerificationOptions { HashSecret = "test-only" }));
+        await service.RequestCodeAsync(http, new(email), default);
+        var verification = new VerifyEmailCodeDto(email, mail.LastCode);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.VerifyCodeAsync(http, verification with { Email = "other@example.invalid" }, default));
+
+        // Simulate losing the response after commit. No token from this call is reused.
+        await service.VerifyCodeAsync(http, verification, default);
+        db.ChangeTracker.Clear();
+        var saved = await db.AppUsers.AsNoTracking().SingleAsync();
+        Assert.Equal(email, saved.Email);
+        Assert.Equal("linked", saved.DisplayName);
+        Assert.True(saved.EmailVerified);
+        Assert.NotNull(saved.EmailVerifiedAtUtc);
+        Assert.False(saved.MustChangePassword);
+        Assert.NotNull((await db.EmailVerificationChallenges.SingleAsync()).ConsumedAtUtc);
+        var retry = new DefaultHttpContext();
+        retry.Request.Headers.Authorization = http.Request.Headers.Authorization;
+        Assert.Null(await sessions.GetSessionContextAsync(retry, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.VerifyCodeAsync(retry, verification, default));
+
+        var fresh = new DefaultHttpContext();
+        await service.RequestCodeAsync(fresh, new(email), default);
+        var recovered = await service.VerifyCodeAsync(fresh, new(email, mail.LastCode), default);
+        Assert.Equal(user.Id, recovered.UserId);
+        Assert.Equal(trip.Id, recovered.TripId);
+        Assert.Equal(2, await db.EmailVerificationChallenges.CountAsync(item => item.ConsumedAtUtc != null));
+        Assert.Single(await db.AppUserSessions.Where(item => item.RevokedAt == null).ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Verifying_another_existing_email_never_reuses_a_different_owners_trip(bool hasTrip, bool verified)
+    {
+        await using var db = CreateDb();
+        var (source, original, sessions, http) = await SeedPurchaseTripAsync(db);
+        source.EmailVerified = verified;
+        // A matching local part alone does not identify a visitor draft.
+        source.Email = $"{FreePreviewAccountService.AccountEmailPrefix}buyer@example.test";
+        var target = new AppUser { Id = Guid.NewGuid(), Email = "other@example.invalid", DisplayName = "Other", EmailVerified = true };
+        db.AppUsers.Add(target);
+        var targetTrip = new Trip
+        {
+            Id = Guid.NewGuid(), AppUserId = target.Id, DestinationId = original.DestinationId,
+            TravelerName = target.DisplayName, StartsOn = original.StartsOn, EndsOn = original.EndsOn
+        };
+        if (hasTrip) db.Trips.Add(targetTrip);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var mail = new TestEmailSender();
+        var service = new EmailAccountService(db, sessions, mail,
+            Microsoft.Extensions.Options.Options.Create(new EmailVerificationOptions { HashSecret = "test-only" }));
+        if (verified)
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                service.RequestCodeAsync(http, new(target.Email), default));
+        var recovery = verified ? new DefaultHttpContext() : http;
+        await service.RequestCodeAsync(recovery, new(target.Email), default);
+        var challenge = new VerifyEmailCodeDto(target.Email, mail.LastCode);
+        if (verified)
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.VerifyCodeAsync(http, challenge, default));
+        var result = await service.VerifyCodeAsync(recovery, challenge, default);
+        db.ChangeTracker.Clear();
+
+        Assert.Equal(target.Id, result.UserId);
+        Assert.Null(result.LinkedFromUserId);
+        Assert.Equal(hasTrip ? targetTrip.Id : (Guid?)null, result.TripId);
+        Assert.Equal(source.Id, await db.Trips.Where(t => t.Id == original.Id).Select(t => t.AppUserId).SingleAsync());
+        Assert.Equal(verified ? source.Id : (Guid?)null, (await sessions.GetSessionContextAsync(http))?.User.Id);
+        var session = await db.AppUserSessions.SingleAsync(s => s.UserId == target.Id && s.RevokedAt == null);
+        Assert.Equal(result.TripId, session.TripId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Consent_is_persisted_after_a_detached_session_read(bool granted)
+    {
+        await using var db = CreateDb();
+        var (user, _, sessions, http) = await SeedPurchaseTripAsync(db);
+        user.BehaviorAnalyticsConsent = !granted;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var service = new EmailAccountService(db, sessions, new TestEmailSender(),
+            Microsoft.Extensions.Options.Options.Create(new EmailVerificationOptions()));
+        await service.UpdateAnalyticsConsentAsync(http, granted, default);
+        Assert.Equal(granted, (await service.GetAccountAsync(http, default)).BehaviorAnalyticsConsent);
+        Assert.Equal(granted, (await db.AppUsers.AsNoTracking().SingleAsync()).BehaviorAnalyticsConsent);
     }
 
     [Fact]
@@ -784,7 +1040,13 @@ public sealed class CommercePlanningTests
 
     private sealed class TestEmailSender : ITransactionalEmailSender
     {
-        public Task SendVerificationCodeAsync(string email, string code, string locale, CancellationToken cancellationToken) => Task.CompletedTask;
+        public string LastCode { get; private set; } = string.Empty;
+
+        public Task SendVerificationCodeAsync(string email, string code, string locale, CancellationToken cancellationToken)
+        {
+            LastCode = code;
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class TestStoreVerifier(StoreProvider provider) : IStoreReceiptVerifier

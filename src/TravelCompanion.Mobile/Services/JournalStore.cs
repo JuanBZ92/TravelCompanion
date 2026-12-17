@@ -61,6 +61,8 @@ public sealed partial class JournalStore(OfflineCacheService cache, AuthSessionS
 
     public async Task ReplayPendingAsync(CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        if (sessions.IsFreeMapPreview) return;
         var scope = Scope();
         if (HasPendingSynchronization(await ReadLocalSnapshotAsync(scope, ct)))
             await LoadAsync(scope, [], true, ct);
@@ -123,7 +125,9 @@ public sealed partial class JournalStore(OfflineCacheService cache, AuthSessionS
     private async Task<JournalSynchronizationState> SyncAsync(JournalScope scope, CancellationToken ct, Action? onSyncFailure)
     {
         // Only remote work is serialized here. Local saves/photos/drafts use the short gate above.
+        ct.ThrowIfCancellationRequested();
         Check(scope);
+        if (sessions.IsFreeMapPreview) return JournalSynchronizationState.LocalOnly;
         BeginSynchronization(scope);
         var acquired = false;
         var outcome = JournalSynchronizationState.Pending;
@@ -469,9 +473,8 @@ public sealed partial class JournalStore(OfflineCacheService cache, AuthSessionS
             catch (OperationCanceledException) { throw; }
             catch (IOException)
             {
-                // Disk exhaustion must not make an existing photo unreadable.
-                await cache.DeleteAsync(PhotoPayloadKey(scope, id));
-                await cache.DeleteAsync(ThumbnailPayloadKey(scope, id));
+                // A failed migration can encounter an existing, temporarily unreadable
+                // part. Keep both that part and the original until a successful retry.
             }
             ct.ThrowIfCancellationRequested(); Check(scope);
             return thumbnail ? legacy.Thumbnail : legacy.Image;
@@ -508,11 +511,14 @@ public sealed partial class JournalStore(OfflineCacheService cache, AuthSessionS
                 Check(source);
                 if (image is not null || legacy is not null)
                     await cache.SaveAsync(PhotoPayloadKey(target, photo.Id), image?.Value ?? new JournalPhotoPayload(legacy!.Value.Image));
+                Check(source);
                 if (thumbnail is not null || legacy is not null)
                     await cache.SaveAsync(ThumbnailPayloadKey(target, photo.Id), thumbnail?.Value ?? new JournalPhotoPayload(legacy!.Value.Thumbnail));
                 Check(source);
             }
+            Check(source);
             if (memories.Count > 0) await WriteAsync(target, memories, default);
+            Check(source);
             if (drafts.Count > 0) await cache.SaveAsync(Prefix(target) + "drafts", drafts);
             Check(source);
             await cache.DeleteByPrefixAsync(Prefix(source));

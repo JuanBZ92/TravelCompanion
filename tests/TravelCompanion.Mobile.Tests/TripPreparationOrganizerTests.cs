@@ -138,6 +138,81 @@ public sealed class TripPreparationOrganizerTests
         finally { sessions.Clear(); }
     }
 
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    [InlineData(3, true)]
+    public async Task Attachment_never_marks_or_compensates_in_a_new_scope(int write, bool anotherAccount)
+    {
+        var sessions = new AuthSessionService();
+        var disk = new OfflineCacheService();
+        var documents = CreateDocuments(disk, sessions);
+        var organizer = new TripPreparationOrganizerStore(disk, sessions);
+        var first = Session();
+        var second = anotherAccount ? Session() : first with { TripId = Guid.NewGuid() };
+        try
+        {
+            await sessions.SaveAsync(second);
+            await organizer.SetManualStateAsync("transport", PreparationManualState.NotNeeded);
+            var original = Assert.Single(disk.Entries);
+            await sessions.SaveAsync(first);
+            var attachment = new TripDocumentAttachmentService(documents, organizer, sessions,
+                Picker("ticket.pdf", "%PDF-1.7 ticket"));
+            var writes = 0;
+            disk.BeforeSave = async () =>
+            {
+                if (++writes == write) await sessions.SaveAsync(second);
+            };
+            var result = await attachment.PickAndAttachAsync(LocalDocumentCategory.Transport, "transport", "Add");
+            Assert.Null(result);
+            Assert.Equal(write, writes);
+            Assert.Same(original.Value, disk.Entries[original.Key]);
+            Assert.Empty(await documents.ListAsync());
+            Assert.Equal(PreparationManualState.NotNeeded, State(await organizer.GetAsync(), "transport"));
+            await sessions.SaveAsync(first);
+            Assert.Equal("ticket", Assert.Single(await CreateDocuments(disk, sessions).ListAsync()).Title);
+        }
+        finally { sessions.Clear(); }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Failed_attachment_mark_compensates_only_in_original_scope(bool cancel, bool rollbackFails)
+    {
+        var sessions = new AuthSessionService();
+        var disk = new OfflineCacheService();
+        using var cts = new CancellationTokenSource();
+        try
+        {
+            var first = Session();
+            await sessions.SaveAsync(first);
+            var attachment = new TripDocumentAttachmentService(CreateDocuments(disk, sessions),
+                new TripPreparationOrganizerStore(disk, sessions), sessions, Picker("ticket.pdf", "%PDF-1.7 ticket"));
+            var writes = 0;
+            disk.BeforeSave = () =>
+            {
+                writes++;
+                if (writes == 3 && cancel) cts.Cancel();
+                else if (writes == 3 || (rollbackFails && writes == 4)) throw new IOException("Unable to save");
+                return Task.CompletedTask;
+            };
+            Task Attach() => attachment.PickAndAttachAsync(LocalDocumentCategory.Transport, "transport", "Add", cts.Token);
+            if (cancel) await Assert.ThrowsAnyAsync<OperationCanceledException>(Attach);
+            else await Assert.ThrowsAsync<IOException>(Attach);
+            Assert.Equal(4, writes);
+            await sessions.SaveAsync(Session());
+            Assert.Empty(await CreateDocuments(disk, sessions).ListAsync());
+            await sessions.SaveAsync(first);
+            var items = await CreateDocuments(disk, sessions).ListAsync();
+            if (rollbackFails) Assert.Equal("ticket", Assert.Single(items).Title);
+            else Assert.Empty(items);
+        }
+        finally { sessions.Clear(); }
+    }
+
     [Fact]
     public async Task Account_change_while_picker_is_open_discards_the_operation()
     {

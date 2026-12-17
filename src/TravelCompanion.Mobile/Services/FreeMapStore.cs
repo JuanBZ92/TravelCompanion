@@ -11,6 +11,7 @@ public sealed class FreeMapStore(
 {
     private const string Prefix = "free-map-v3-";
     private readonly SemaphoreSlim _cacheGate = new(1, 1);
+    private CancellationTokenSource _cacheLifetime = new();
     private readonly object _requestLock = new();
     private readonly Dictionary<string, Task<object?>> _requests = [];
     private long _generation;
@@ -44,11 +45,13 @@ public sealed class FreeMapStore(
             ResetMemoryScope(scope);
             var memory = resource == "cities" ? (object?)_cities : _city?.Value.City.Slug == resource[5..] ? _city : null;
             if (memory is OfflineCacheResult<T> result) return result;
-            var cached = await offlineCacheService.GetAsync<T>($"{Prefix}{scope}-{resource}", cancellationToken);
-            if (!IsCurrent(scope, generation) || sessionVersion != sessionService.ContextVersion) return null;
+            using var read = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cacheLifetime.Token);
+            var cached = await offlineCacheService.GetAsync<T>($"{Prefix}{scope}-{resource}", read.Token);
+            if (read.IsCancellationRequested || !IsCurrent(scope, generation) || sessionVersion != sessionService.ContextVersion) return null;
             Remember(cached);
             return cached;
         }
+        catch (OperationCanceledException) when (_cacheLifetime.IsCancellationRequested && !cancellationToken.IsCancellationRequested) { return null; }
         finally { _cacheGate.Release(); }
     }
 
@@ -98,12 +101,14 @@ public sealed class FreeMapStore(
             try
             {
                 if (value is null || !IsCurrent(scope, generation) || sessionVersion != sessionService.ContextVersion) return null;
+                var lifetime = _cacheLifetime.Token;
                 var metadata = await syncStateStore.CreateCacheMetadataAsync("free-catalog",
-                    $"downloaded:{DateTimeOffset.UtcNow.UtcTicks}", destinationSlug: (value as FreeMapPreviewDto)?.City.Slug);
-                if (!IsCurrent(scope, generation) || sessionVersion != sessionService.ContextVersion) return null;
+                    $"downloaded:{DateTimeOffset.UtcNow.UtcTicks}", destinationSlug: (value as FreeMapPreviewDto)?.City.Slug,
+                    cancellationToken: lifetime);
+                if (lifetime.IsCancellationRequested || !IsCurrent(scope, generation) || sessionVersion != sessionService.ContextVersion) return null;
                 var cacheKey = $"{Prefix}{scope}-{resource}";
-                await offlineCacheService.SaveAsync(cacheKey, value, metadata);
-                if (!IsCurrent(scope, generation) || sessionVersion != sessionService.ContextVersion)
+                await offlineCacheService.SaveAsync(cacheKey, value, metadata, lifetime);
+                if (lifetime.IsCancellationRequested || !IsCurrent(scope, generation) || sessionVersion != sessionService.ContextVersion)
                 {
                     await offlineCacheService.DeleteAsync(cacheKey);
                     return null;
@@ -112,13 +117,21 @@ public sealed class FreeMapStore(
                 Remember(new OfflineCacheResult<T>(value, DateTimeOffset.UtcNow, metadata));
                 return value;
             }
+            catch (OperationCanceledException) when (_cacheLifetime.IsCancellationRequested) { return null; }
             finally { _cacheGate.Release(); }
         }
+    }
+
+    // Secure storage is shared with the other caches cleared before the map.
+    internal void CancelPendingCacheAccess()
+    {
+        lock (_requestLock) _cacheLifetime.Cancel();
     }
 
     public async Task ClearAsync()
     {
         Interlocked.Increment(ref _generation);
+        CancelPendingCacheAccess();
         await _cacheGate.WaitAsync();
         try
         {
@@ -127,7 +140,15 @@ public sealed class FreeMapStore(
             _memoryScope = null;
             await offlineCacheService.DeleteByPrefixAsync(Prefix, "free-map-v2-", "free-map-city-", "free-map-cities");
         }
-        finally { _cacheGate.Release(); }
+        finally
+        {
+            lock (_requestLock)
+            {
+                _cacheLifetime.Dispose();
+                _cacheLifetime = new();
+            }
+            _cacheGate.Release();
+        }
     }
 
     private bool IsCurrent(string scope, long generation) => sessionService.HasSession

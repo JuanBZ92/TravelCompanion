@@ -25,16 +25,18 @@ public sealed class PinLoginEndpointTests
         Converters = { new JsonStringEnumConverter() }
     };
 
-    [Fact]
-    public async Task Pin_login_returns_session_for_trip_owner()
+    [Theory]
+    [InlineData("1908")]
+    [InlineData("190821")]
+    public async Task Pin_login_returns_session_for_trip_owner(string pin)
     {
         await using var factory = new TravelCompanionApiFactory();
-        var seed = await factory.SeedTripsWithPinAsync();
+        var seed = await factory.SeedTripsWithPinAsync(pin);
         using var client = factory.CreateClient();
 
         var response = await client.PostAsJsonAsync(
             "/api/auth/pin-login",
-            new PinLoginRequestDto("1908"));
+            new PinLoginRequestDto(pin));
 
         response.EnsureSuccessStatusCode();
         var session = await response.Content.ReadFromJsonAsync<AuthSessionDto>(JsonOptions);
@@ -197,7 +199,7 @@ public sealed class PinLoginEndpointTests
             });
         }
 
-        public async Task<SeedResult> SeedTripsWithPinAsync()
+        public async Task<SeedResult> SeedTripsWithPinAsync(string pin = "1908")
         {
             using var scope = Services.CreateScope();
             var dbContext = scope.ServiceProvider.GetRequiredService<TravelCompanionDbContext>();
@@ -256,7 +258,7 @@ public sealed class PinLoginEndpointTests
                     }
                 ]
             };
-            pinTrip.AccessPinHash = pinHasher.HashPassword(pinTrip, "1908");
+            pinTrip.AccessPinHash = pinHasher.HashPassword(pinTrip, pin);
             pinTrip.AccessPinUpdatedAt = DateTimeOffset.UtcNow;
 
             dbContext.AppUsers.Add(user);

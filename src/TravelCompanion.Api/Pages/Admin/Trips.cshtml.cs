@@ -31,7 +31,7 @@ public sealed class TripsModel(
     [BindProperty(SupportsGet = true)]
     public string? Status { get; set; }
 
-    [BindProperty]
+    [BindProperty(Name = nameof(CreateInput))]
     public CreateTripInput CreateInput { get; set; } = new();
 
     [BindProperty]

@@ -48,19 +48,7 @@ public sealed class PlacesController(
         if ((await HiddenPlaceIdsAsync([request.PlaceId], !access.Capabilities.CanViewFullMap, cancellationToken)).Count > 0)
             return NotFound();
         var now = DateTimeOffset.UtcNow;
-        var destinationId = access.TripId.HasValue
-            ? await dbContext.Trips
-                .Where(trip => trip.Id == access.TripId && trip.AppUserId == access.User.Id)
-                .Select(trip => trip.DestinationId)
-                .SingleAsync(cancellationToken)
-            : await dbContext.BuilderAccessGrants
-                .Where(grant => grant.AppUserId == access.User.Id
-                    && grant.Status == TravelCompanion.Shared.BuilderAccessStatus.Active
-                    && grant.RevokedAtUtc == null
-                    && (!grant.ExpiresAtUtc.HasValue || grant.ExpiresAtUtc > now))
-                .OrderByDescending(grant => grant.CreatedAtUtc)
-                .Select(grant => grant.DestinationId)
-                .FirstAsync(cancellationToken);
+        var destinationId = await GetDestinationIdAsync(access, now, cancellationToken);
         var place = await googlePlacesService.DetailsAsync(destinationId, request, cancellationToken);
         return place is null ? NotFound() : Ok(place);
     }
@@ -75,39 +63,11 @@ public sealed class PlacesController(
         if (string.IsNullOrWhiteSpace(request.Query) || request.Query.Trim().Length < 2) return Ok(Array.Empty<RecommendationDto>());
 
         var now = DateTimeOffset.UtcNow;
-        var destinationId = access.TripId.HasValue
-            ? await dbContext.Trips
-                .Where(trip => trip.Id == access.TripId && trip.AppUserId == access.User.Id)
-                .Select(trip => trip.DestinationId)
-                .SingleAsync(cancellationToken)
-            : await dbContext.BuilderAccessGrants
-                .Where(grant => grant.AppUserId == access.User.Id
-                    && grant.Status == TravelCompanion.Shared.BuilderAccessStatus.Active
-                    && grant.RevokedAtUtc == null
-                    && (!grant.ExpiresAtUtc.HasValue || grant.ExpiresAtUtc > now))
-                .OrderByDescending(grant => grant.CreatedAtUtc)
-                .Select(grant => grant.DestinationId)
-                .FirstAsync(cancellationToken);
+        var destinationId = await GetDestinationIdAsync(access, now, cancellationToken);
         var activeEntitlements = access.User.Entitlements
             .Where(entitlement => entitlement.ExpiresAt is null || entitlement.ExpiresAt > now)
             .ToList();
-        var entitlements = new UserEntitlementsDto(
-            access.User.Id,
-            access.User.Email,
-            access.User.DisplayName,
-            activeEntitlements.Select(entitlement => entitlement.AccessLevel).Distinct().ToList(),
-            activeEntitlements.Where(entitlement => entitlement.DestinationId.HasValue)
-                .Select(entitlement => entitlement.DestinationId!.Value).Distinct().ToList(),
-            activeEntitlements.Where(entitlement => entitlement.TravelPackageId.HasValue)
-                .Select(entitlement => entitlement.TravelPackageId!.Value).Distinct().ToList(),
-            activeEntitlements.Select(entitlement => new UserEntitlementDto(
-                entitlement.Id,
-                entitlement.AccessLevel,
-                entitlement.DestinationId,
-                entitlement.TravelPackageId,
-                entitlement.GrantedAt,
-                entitlement.ExpiresAt,
-                entitlement.Source)).ToList());
+        var entitlements = UserEntitlementProjection.Map(access.User, activeEntitlements);
         var snapshot = await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken);
         var catalog = snapshot.Places.AsQueryable().UnlockedFor(destinationId, entitlements);
         if (access.Session.AccessMode is TravelCompanion.Shared.SessionAccessMode.FreeMapPreview
@@ -181,6 +141,22 @@ public sealed class PlacesController(
             ? RecommendationPresentation.ToDto(curated) : item));
         return Ok(results.DistinctBy(item => item.SelectionKey).ToList());
     }
+
+    private async Task<Guid> GetDestinationIdAsync(TravelerAccessContext access, DateTimeOffset now,
+        CancellationToken cancellationToken) =>
+        access.TripId.HasValue
+            ? await dbContext.Trips
+                .Where(trip => trip.Id == access.TripId && trip.AppUserId == access.User.Id)
+                .Select(trip => trip.DestinationId)
+                .SingleAsync(cancellationToken)
+            : await dbContext.BuilderAccessGrants
+                .Where(grant => grant.AppUserId == access.User.Id
+                    && grant.Status == TravelCompanion.Shared.BuilderAccessStatus.Active
+                    && grant.RevokedAtUtc == null
+                    && (!grant.ExpiresAtUtc.HasValue || grant.ExpiresAtUtc > now))
+                .OrderByDescending(grant => grant.CreatedAtUtc)
+                .Select(grant => grant.DestinationId)
+                .FirstAsync(cancellationToken);
 
     // Google may return a withdrawn place even when it never had a local recommendation.
     private async Task<HashSet<string>> HiddenPlaceIdsAsync(IEnumerable<string?> placeIds, bool freeOnly,

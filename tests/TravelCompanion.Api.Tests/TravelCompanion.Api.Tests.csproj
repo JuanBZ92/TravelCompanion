@@ -18,10 +18,19 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="Microsoft.Extensions.Logging" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Hosting" />
+    <Compile Include="..\..\src\TravelCompanion.Notifications.Worker\NotificationWorker.cs" Link="Worker\NotificationWorker.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Notifications.Worker\Options\NotificationWorkerOptions.cs" Link="Worker\NotificationWorkerOptions.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Notifications.Worker\Services\TravelNotificationScheduler.cs" Link="Worker\TravelNotificationScheduler.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Notifications.Worker\Services\INotificationSender.cs" Link="Worker\INotificationSender.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Notifications.Worker\Services\LoggingNotificationSender.cs" Link="Worker\LoggingNotificationSender.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\TravelCompanion.Api\TravelCompanion.Api.csproj" />
+    <ProjectReference Include="..\TravelCompanion.Mobile.SyncHarness\TravelCompanion.Mobile.SyncHarness.csproj" Aliases="Sync" />
   </ItemGroup>
 
 </Project>

@@ -222,7 +222,7 @@ public sealed class DeterministicRecommendationRanker : IRecommendationRanker
         }
 
         var visitEnd = context.WindowStart.Value.AddMinutes(recommendation.SuggestedDurationMinutes);
-        if (IsOpenDuring(recommendation.OpeningHours, context.WindowStart.Value, visitEnd))
+        if (RecommendationOpeningHours.IsOpenDuring(recommendation.OpeningHours, context.WindowStart.Value, visitEnd))
         {
             score += 8;
             positives.Add("Esta abierto en la ventana disponible.");
@@ -304,46 +304,6 @@ public sealed class DeterministicRecommendationRanker : IRecommendationRanker
 
         return searchableText.Contains(restriction, StringComparison.OrdinalIgnoreCase)
             && !MatchesAny(searchableText, [$"{restriction} friendly", $"sin {restriction}", $"{restriction}-free"]);
-    }
-
-    private static bool IsOpenDuring(string openingHours, TimeOnly visitStart, TimeOnly visitEnd)
-    {
-        foreach (var segment in openingHours.Split([',', ';', '|'], StringSplitOptions.RemoveEmptyEntries))
-        {
-            var parts = segment
-                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                .SelectMany(part => part.Split('/', StringSplitOptions.RemoveEmptyEntries))
-                .Where(part => part.Contains('-', StringComparison.Ordinal))
-                .ToList();
-
-            foreach (var part in parts)
-            {
-                var range = part.Split('-', 2, StringSplitOptions.TrimEntries);
-                if (range.Length != 2
-                    || !TimeOnly.TryParse(range[0], out var opensAt)
-                    || !TimeOnly.TryParse(range[1], out var closesAt))
-                {
-                    continue;
-                }
-
-                if (closesAt < opensAt)
-                {
-                    if (visitStart >= opensAt || visitEnd <= closesAt)
-                    {
-                        return true;
-                    }
-
-                    continue;
-                }
-
-                if (opensAt <= visitStart && closesAt >= visitEnd)
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 
     private static bool IsDuplicate(Reservation reservation, Recommendation recommendation)

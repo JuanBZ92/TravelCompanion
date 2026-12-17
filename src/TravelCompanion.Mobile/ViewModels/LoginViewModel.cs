@@ -83,7 +83,7 @@ public sealed partial class LoginViewModel(
             Pin = string.Empty;
 
             var route = session.MustChangePassword
-                    ? "//change-password"
+                    ? LocalUnlockRouting.ChangePasswordRoute
                     : AppShell.GetAuthenticatedLandingRoute(sessionService);
             await Shell.Current.GoToAsync(route);
             if (createTrip && sessionService.RequiresTripSetup)
@@ -141,7 +141,9 @@ public sealed partial class LoginViewModel(
             await logoutService.ResetContentAsync(sessionService.CurrentUserId);
         await sessionService.SaveAsync(session);
         if (Shell.Current is AppShell appShell) appShell.ApplySessionTabs(sessionService);
-        await Shell.Current.GoToAsync(nameof(TravelCompanion.Mobile.Pages.AccountPage));
+        await Shell.Current.GoToAsync(sessionService.MustChangePassword
+            ? LocalUnlockRouting.ChangePasswordRoute
+            : nameof(TravelCompanion.Mobile.Pages.AccountPage));
     });
 
     private static string Resource(string key) => LocalizationResourceManager.Instance.GetString(key);

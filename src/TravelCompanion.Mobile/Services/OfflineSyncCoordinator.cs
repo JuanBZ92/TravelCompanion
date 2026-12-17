@@ -82,9 +82,21 @@ public sealed class OfflineSyncCoordinator(
         CancellationToken cancellationToken = default)
     {
         var context = sessionService.ContextVersion;
-        bool IsCurrent() => sessionService.ContextVersion == context && sessionService.HasKnownValidAccess;
+        var user = sessionService.CurrentUserId;
+        var trip = sessionService.CurrentTripId;
+        bool IsCurrent() => sessionService.ContextVersion == context && sessionService.HasKnownValidAccess
+            && sessionService.CurrentUserId == user && sessionService.CurrentTripId == trip;
+
         var comparison = await syncStateStore.CheckAsync(force, cancellationToken).ConfigureAwait(false);
-        if (comparison is null || !IsCurrent()) return;
+        if (comparison is null) return;
+        // Applying a trial advances ContextVersion. Rebind only the same authenticated session.
+        if (comparison.Current.TrialAccess?.IsTrial == true && sessionService.ContextVersion == context + 1)
+            context++;
+        if (!IsCurrent() || await sessionService.GetTokenAsync().ConfigureAwait(false) != token || !IsCurrent()) return;
+
+        var pending = await bootstrapStore.NeedsItineraryAsync(comparison.Current, cancellationToken).ConfigureAwait(false);
+        if (!IsCurrent()) return;
+        comparison = comparison with { ItineraryChanged = pending };
 
         if (comparison.RequiresScopeRecovery)
         {
@@ -98,7 +110,8 @@ public sealed class OfflineSyncCoordinator(
             var hasFreeCatalogCache = sessionService.IsFreeMapPreview
                 && await freeMapStore.GetCachedCitiesAsync(cancellationToken).ConfigureAwait(false) is not null;
 
-            if (!hasBootstrapCache && !hasFreeCatalogCache)
+            if (!IsCurrent()) return;
+            if (!hasBootstrapCache && !hasFreeCatalogCache && !pending)
             {
                 // First installation: the owning screen performs the single bootstrap/catalog load.
                 return;
@@ -107,7 +120,6 @@ public sealed class OfflineSyncCoordinator(
             comparison = comparison with
             {
                 CatalogChanged = comparison.Current.CatalogAvailable && hasBootstrapCache,
-                ItineraryChanged = hasBootstrapCache && comparison.Current.TripId.HasValue,
                 DocumentsChanged = hasBootstrapCache && comparison.Current.TripId.HasValue,
                 TodayChanged = hasBootstrapCache,
                 FreeCatalogChanged = comparison.Current.CatalogAvailable && hasFreeCatalogCache,
@@ -115,12 +127,14 @@ public sealed class OfflineSyncCoordinator(
             };
         }
 
+        if (!IsCurrent()) return;
         if (comparison.CatalogChanged || comparison.ItineraryChanged || comparison.TodayChanged)
         {
             // Invalidate derived views before publishing a new schedule so the visible day reloads once.
             await todayStore.InvalidateAllAsync().ConfigureAwait(false);
         }
 
+        if (!IsCurrent()) return;
         if (comparison.CatalogChanged)
         {
             // A cold start can have a persisted bootstrap without a corresponding memory entry.
@@ -144,11 +158,8 @@ public sealed class OfflineSyncCoordinator(
 
         if (comparison.ItineraryChanged)
         {
-            var schedule = await apiClient.GetScheduleAsync(token, cancellationToken).ConfigureAwait(false);
-            if (schedule is not null)
-            {
-                await bootstrapStore.ReplaceScheduleAsync(schedule, cancellationToken).ConfigureAwait(false);
-            }
+            await bootstrapStore.RefreshItineraryAsync(token, comparison.Current, cancellationToken).ConfigureAwait(false);
+            if (!IsCurrent()) return;
         }
 
         // Keep the previous document snapshot until its replacement is saved.
@@ -162,8 +173,11 @@ public sealed class OfflineSyncCoordinator(
 
     public async Task PublishPendingCountAsync(CancellationToken cancellationToken = default)
     {
-        var count = await mutationQueue.GetPendingCountAsync(cancellationToken).ConfigureAwait(false);
-        PendingCountChanged?.Invoke(this, count);
+        var context = sessionService.ContextVersion;
+        var count = sessionService.HasSession
+            ? await mutationQueue.GetPendingCountAsync(cancellationToken).ConfigureAwait(false)
+            : 0;
+        if (context == sessionService.ContextVersion) PendingCountChanged?.Invoke(this, count);
     }
 
     private void OnConnectivityChanged(object? sender, ConnectivityChangedEventArgs args)

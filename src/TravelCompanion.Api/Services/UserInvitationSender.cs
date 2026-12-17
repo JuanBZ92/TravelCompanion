@@ -11,9 +11,7 @@ public sealed class LoggingUserInvitationSender(ILogger<LoggingUserInvitationSen
 {
     public Task SendTemporaryPasswordAsync(AppUser user, string temporaryPassword, CancellationToken cancellationToken = default)
     {
-        logger.LogInformation(
-            "Temporary password generated for {Email}. Delivery channel is not configured yet.",
-            user.Email);
+        logger.LogInformation("Temporary password generated. Delivery channel is not configured yet.");
 
         return Task.CompletedTask;
     }

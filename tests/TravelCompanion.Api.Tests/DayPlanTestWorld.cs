@@ -105,6 +105,9 @@ internal sealed record DayPlanTestWorld(AppUser User, Trip Trip, BuilderAccessGr
              city == "Tokyo" ? 139.77m : 135.768m, food ? ["food", "restaurant", "breakfast", "lunch", "dinner"] : ["culture", "museum"],
              FoodType: food ? "Ramen" : "Museo", Rating: 4.5, Free: true)).ToArray());
 
+    internal static async Task<int> CountSourceItemsAsync(IPlaceSource source) =>
+        (await source.ReadAsync(CancellationToken.None)).Items.Count;
+
     internal static DayPlanService Service(TravelCompanionDbContext db, bool analytics = false, ILogger<DayPlanService>? logger = null)
     {
         var source = db.Database.IsRelational() ? Source : null;

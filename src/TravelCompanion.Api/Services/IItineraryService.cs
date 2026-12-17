@@ -8,5 +8,6 @@ public interface IItineraryService
     Task<SaveItineraryItemResponse> SaveItineraryItemAsync(
         AppUser user,
         SaveItineraryItemRequest request,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        Func<CancellationToken, Task<TravelerAccessContext?>> refreshAccess);
 }

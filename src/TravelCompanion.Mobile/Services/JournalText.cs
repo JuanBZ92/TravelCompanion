@@ -18,6 +18,7 @@ public static class JournalText
     {
         if (memory.HasConflict) return Get("JournalConflict");
         if (memory.IsDraft) return "";
+        if (state == JournalSynchronizationState.LocalOnly) return Get("JournalLocalOnly");
         if (!HasPendingChanges(memory)) return memory.Revision > 0 ? Get("JournalSynced") : "";
         return Get(state switch
         {
@@ -30,5 +31,6 @@ public static class JournalText
 
     public static bool ShouldRetrySynchronization(JournalMemory memory, JournalSynchronizationState state) =>
         !memory.IsDraft && !memory.HasConflict && HasPendingChanges(memory)
-        && state is not (JournalSynchronizationState.Synchronizing or JournalSynchronizationState.Offline);
+        && state is not (JournalSynchronizationState.Synchronizing or JournalSynchronizationState.Offline
+            or JournalSynchronizationState.LocalOnly);
 }

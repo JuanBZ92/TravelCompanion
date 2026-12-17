@@ -1,6 +1,6 @@
 namespace TravelCompanion.Mobile.Services;
 
-public enum JournalSynchronizationState { Idle, Synchronizing, Pending, Offline, Failed }
+public enum JournalSynchronizationState { Idle, Synchronizing, Pending, Offline, Failed, LocalOnly }
 
 public sealed partial class JournalStore
 {
@@ -26,6 +26,7 @@ public sealed partial class JournalStore
     public JournalSynchronizationState GetSynchronizationState(JournalScope scope)
     {
         if (!IsCurrent(scope)) return JournalSynchronizationState.Idle;
+        if (sessions.IsFreeMapPreview) return JournalSynchronizationState.LocalOnly;
         lock (synchronizationStateGate)
             return synchronizationStates.TryGetValue(scope, out var status)
                 ? status.State : JournalSynchronizationState.Idle;
@@ -35,7 +36,7 @@ public sealed partial class JournalStore
     // Callers confirm encrypted local storage first and never await remote work here.
     public void RequestSynchronization(JournalScope scope)
     {
-        if (!IsCurrent(scope)) return;
+        if (!IsCurrent(scope) || sessions.IsFreeMapPreview) return;
         EnsureConnectivityObserver();
         SynchronizationRequest request;
         lock (synchronizationStateGate)
@@ -195,7 +196,7 @@ public sealed partial class JournalStore
         {
             try
             {
-                if (!sessions.HasSession || sessions.CurrentUserId is null || sessions.CurrentTripId is null) return;
+                if (!sessions.HasSession || sessions.IsFreeMapPreview || sessions.CurrentUserId is null || sessions.CurrentTripId is null) return;
                 var scope = Scope();
                 if (HasPendingSynchronization(await ReadLocalSnapshotAsync(scope, CancellationToken.None).ConfigureAwait(false))
                     && IsCurrent(scope)) RequestSynchronization(scope);

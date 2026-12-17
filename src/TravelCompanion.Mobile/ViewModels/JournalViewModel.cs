@@ -15,7 +15,8 @@ public sealed partial class JournalThumbnail(JournalMemory memory, int index) : 
     [ObservableProperty] private ImageSource source = ImageSource.FromFile("journal_photo.svg");
     public string Description => JournalText.Format("JournalPhotoNumber", Index + 1, Memory.Images.Length);
 }
-public sealed record JournalRow(JournalMemory Memory, IReadOnlyList<JournalThumbnail> Photos, bool HasActivity)
+public sealed record JournalRow(JournalMemory Memory, IReadOnlyList<JournalThumbnail> Photos, bool HasActivity,
+    bool LocalOnly = false)
 {
     public string Title => JournalText.DisplayTitle(Memory);
     public string Day => Memory.Date.ToString("dd");
@@ -27,7 +28,7 @@ public sealed record JournalRow(JournalMemory Memory, IReadOnlyList<JournalThumb
     public bool HasPlace => !string.IsNullOrWhiteSpace(Memory.Title)
         && !string.IsNullOrWhiteSpace(Place)
         && !string.Equals(Memory.Title.Trim(), Place.Trim(), StringComparison.CurrentCultureIgnoreCase);
-    public string Status => Memory.Status;
+    public string Status => LocalOnly ? JournalText.SynchronizationStatus(Memory, JournalSynchronizationState.LocalOnly) : Memory.Status;
     public bool HasStatus => Status.Length > 0;
     public bool HasPhotos => Photos.Count > 0;
     public bool HasNoPhotos => !HasPhotos;
@@ -164,7 +165,7 @@ public sealed partial class JournalViewModel(MobileBootstrapStore bootstrapStore
                 var photo = new JournalThumbnail(memory, i);
                 photos.Add(photo);
             }
-            rows.Add(new(memory, photos, hasActivity));
+            rows.Add(new(memory, photos, hasActivity, sessions.IsFreeMapPreview));
         }
         ct.ThrowIfCancellationRequested();
         if (!store.IsCurrent(scope)) return;

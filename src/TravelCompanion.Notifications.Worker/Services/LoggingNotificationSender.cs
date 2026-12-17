@@ -10,13 +10,10 @@ public sealed class LoggingNotificationSender(ILogger<LoggingNotificationSender>
         CancellationToken cancellationToken)
     {
         logger.LogInformation(
-            "Notification sender dry-run. NotificationId={NotificationId}; Kind={Kind}; UserId={UserId}; DeviceCount={DeviceCount}; Title={Title}; DeepLink={DeepLink}.",
+            "Notification sender dry-run. NotificationId={NotificationId}; Kind={Kind}; DeviceCount={DeviceCount}.",
             notification.Id,
             notification.Kind,
-            notification.UserId,
-            devices.Count,
-            notification.Title,
-            notification.DeepLink);
+            devices.Count);
 
         return Task.CompletedTask;
     }

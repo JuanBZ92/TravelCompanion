@@ -13,7 +13,7 @@ using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Api.Tests;
 
-public sealed class PostgresItineraryIdempotencyTests
+public sealed partial class PostgresItineraryIdempotencyTests
 {
     [PostgresFact]
     public async Task Concurrent_otp_verification_consumes_the_code_once()
@@ -65,7 +65,7 @@ public sealed class PostgresItineraryIdempotencyTests
                     await service.VerifyCodeAsync(new DefaultHttpContext(), new(email, code), default);
                     return true;
                 }
-                catch (Exception exception) when (exception is InvalidOperationException or DbUpdateException or PostgresException)
+                catch (InvalidOperationException exception) when (exception.Message == "El código no es válido o ha caducado.")
                 {
                     return false;
                 }
@@ -279,7 +279,7 @@ public sealed class PostgresItineraryIdempotencyTests
                 new DateOnly(2026, 10, 2),
                 new TimeOnly(12, 0),
                 null,
-                mutationId);
+                mutationId, ExpectedTripId: tripId);
 
             async Task<SaveItineraryItemResponse> SaveAsync()
             {
@@ -302,12 +302,294 @@ public sealed class PostgresItineraryIdempotencyTests
                 existing.TripId == tripId && existing.ClientMutationId == mutationId));
             Assert.Equal(1, await verification.RecommendationInteractionSignals.CountAsync(existing =>
                 existing.TripId == tripId && existing.RecommendationId == recommendationId));
+            Assert.Equal(1, (await verification.Trips.SingleAsync(existing => existing.Id == tripId)).PlanRevision);
         }
         finally
         {
             await using var dropSchema = administrationConnection.CreateCommand();
             dropSchema.CommandText = $"DROP SCHEMA IF EXISTS \"{schema}\" CASCADE";
             await dropSchema.ExecuteNonQueryAsync();
+        }
+    }
+
+    [PostgresFact]
+    public async Task Concurrent_distinct_saves_check_the_locked_revision_and_leave_other_trips_available()
+    {
+        await using var database = new PerformanceDatabase();
+        await database.InitializeAsync();
+        var fixture = new ItineraryRace(database);
+        await fixture.SeedAsync();
+        var a = fixture.First with { ExpectedRevision = 0 };
+        var b = fixture.Second with { ExpectedRevision = 0 };
+        SaveItineraryItemResponse? first = null, second = null;
+        await fixture.RunBlockedAsync(
+            async (db, ct) => first = await fixture.SaveAsync(db, a, ct),
+            async (db, ct) => second = await fixture.SaveAsync(db, b, ct),
+            async ct =>
+            {
+                await using var other = fixture.OpenWriter();
+                var independent = await fixture.SaveAsync(other, a with { ExpectedTripId = fixture.OtherTripId }, ct);
+                Assert.True(independent.Saved);
+                Assert.Equal(1, independent.Revision);
+            });
+
+        var results = new[] { first!, second! };
+        var winner = Assert.Single(results, item => item.Saved);
+        var conflict = Assert.Single(results, item => !item.Saved);
+        Assert.Null(conflict.Item);
+        Assert.All(results, item => Assert.Equal(1, item.Revision));
+        var request = first!.Saved ? a : b;
+        await using var verify = database.Open();
+        var reservation = await verify.Reservations.SingleAsync(item => item.TripId == fixture.TripId);
+        Assert.Equal(winner.Item!.Id, reservation.Id);
+        Assert.Equal(request.ClientMutationId, reservation.ClientMutationId);
+        Assert.Equal(request.RecommendationId, (await verify.RecommendationInteractionSignals
+            .SingleAsync(item => item.TripId == fixture.TripId)).RecommendationId);
+        Assert.Equal(1, (await verify.Trips.SingleAsync(item => item.Id == fixture.TripId)).PlanRevision);
+        Assert.Equal(1, (await verify.Trips.SingleAsync(item => item.Id == fixture.OtherTripId)).PlanRevision);
+    }
+
+    [PostgresFact]
+    public async Task Concurrent_distinct_saves_without_expected_revision_advance_twice()
+    {
+        await using var database = new PerformanceDatabase();
+        await database.InitializeAsync();
+        var fixture = new ItineraryRace(database);
+        await fixture.SeedAsync();
+        SaveItineraryItemResponse? first = null, second = null;
+        await fixture.RunBlockedAsync(
+            async (db, ct) => first = await fixture.SaveAsync(db, fixture.First, ct),
+            async (db, ct) => second = await fixture.SaveAsync(db, fixture.Second, ct));
+        Assert.True(first!.Saved && second!.Saved);
+        Assert.Equal(new int?[] { 1, 2 }, new[] { first.Revision, second!.Revision }.Order());
+
+        await using var verify = database.Open();
+        Assert.Equal(2, (await verify.Trips.SingleAsync(item => item.Id == fixture.TripId)).PlanRevision);
+        Assert.Equal(new[] { fixture.First.ClientMutationId, fixture.Second.ClientMutationId }.Order(),
+            (await verify.Reservations.Select(item => item.ClientMutationId).ToListAsync()).Order());
+        Assert.Equal(new[] { fixture.First.RecommendationId, fixture.Second.RecommendationId }.Order(),
+            (await verify.RecommendationInteractionSignals.Select(item => item.RecommendationId).ToListAsync()).Order());
+    }
+
+    [PostgresFact]
+    public async Task Lost_acknowledgement_and_replacement_replay_preserve_identity_and_reject_another_owner()
+    {
+        await using var database = new PerformanceDatabase();
+        await database.InitializeAsync();
+        var fixture = new ItineraryRace(database);
+        await fixture.SeedAsync();
+        var create = fixture.First with { ExpectedRevision = 0 };
+        // Keep the original revision tracked in a context without EnableRetryOnFailure.
+        await using var retry = database.Open();
+        var stale = await retry.Trips.Include(item => item.Reservations).SingleAsync(item => item.Id == fixture.TripId);
+        Assert.Equal(0, stale.PlanRevision);
+        await using (var original = fixture.OpenWriter())
+            _ = await fixture.SaveAsync(original, create, default);
+        await using (var check = database.Open())
+            Assert.Equal(create.ClientMutationId, (await check.Reservations.SingleAsync()).ClientMutationId);
+        var replay = await fixture.SaveAsync(retry, create, default);
+        Assert.True(replay.Saved);
+        Assert.Equal(1, replay.Revision);
+        var replacement = fixture.Second with
+        {
+            ExpectedRevision = 1, ReplaceReservationId = replay.Item!.Id, ExpectedRecommendationId = create.RecommendationId
+        };
+        await using (var original = fixture.OpenWriter())
+            _ = await fixture.SaveAsync(original, replacement, default);
+        await using (var check = database.Open())
+            Assert.Equal(replacement.ClientMutationId, (await check.Reservations.SingleAsync()).ClientMutationId);
+        var replaced = await fixture.SaveAsync(retry, replacement, default);
+        Assert.True(replaced.Saved);
+        Assert.Equal(2, replaced.Revision);
+        Assert.Equal(replay.Item.Id, replaced.Item!.Id);
+        Assert.Equal(replacement.RecommendationId, replaced.Item.RecommendationId);
+        var denied = await new ItineraryService(retry, placeSource: ItineraryRace.Places)
+            .SaveItineraryItemAsync(fixture.Stranger, replacement, default);
+        Assert.False(denied.Saved);
+        Assert.Null(denied.Item);
+        await using var verify = database.Open();
+        var saved = await verify.Reservations.SingleAsync();
+        Assert.Equal(replacement.ClientMutationId, saved.ClientMutationId);
+        Assert.Equal(replay.Item.Id, saved.Id);
+        Assert.Equal(2, await verify.RecommendationInteractionSignals.CountAsync());
+        Assert.Equal(2, (await verify.Trips.SingleAsync(item => item.Id == fixture.TripId)).PlanRevision);
+    }
+
+    [PostgresFact]
+    public async Task Concurrent_editor_delete_and_assistant_save_cannot_both_claim_the_same_revision()
+    {
+        await using var database = new PerformanceDatabase();
+        await database.InitializeAsync();
+        var fixture = new ItineraryRace(database);
+        await fixture.SeedAsync();
+        await using var setup = fixture.OpenWriter();
+        var original = await fixture.SaveAsync(setup, fixture.First, default);
+        var (_, token) = await new UserSessionService(setup).CreateSessionAsync(fixture.Owner,
+            tripId: fixture.TripId, accessMode: SessionAccessMode.Builder);
+        var deleted = false;
+        SaveItineraryItemResponse? assistant = null;
+        await fixture.RunBlockedAsync(
+            async (db, ct) => assistant = await fixture.SaveAsync(db, fixture.Second with { ExpectedRevision = 1 }, ct),
+            async (db, ct) =>
+            {
+                var http = new DefaultHttpContext();
+                http.Request.Headers.Authorization = $"Bearer {token}";
+                var editor = new TravelerItineraryService(db, new TravelerAccessService(new UserSessionService(db)));
+                try
+                {
+                    var result = await editor.DeleteAsync(http, original.Item!.Id, 1, ct);
+                    Assert.Equal(2, result.Revision);
+                    Assert.Equal(original.Item.Id, result.DeletedItemId);
+                    deleted = true;
+                }
+                catch (BuilderRevisionConflictException conflict) { Assert.Equal(2, conflict.CurrentRevision); }
+            });
+        Assert.NotEqual(deleted, assistant!.Saved);
+        Assert.Equal(2, assistant.Revision);
+        await using var verify = database.Open();
+        Assert.Equal(2, (await verify.Trips.SingleAsync(item => item.Id == fixture.TripId)).PlanRevision);
+        Assert.Equal(deleted ? 0 : 2, await verify.Reservations.CountAsync());
+        Assert.Equal(deleted ? 1 : 2, await verify.RecommendationInteractionSignals.CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task Cancellation_while_waiting_for_the_trip_does_not_commit_a_partial_write()
+    {
+        await using var database = new PerformanceDatabase();
+        await database.InitializeAsync();
+        var fixture = new ItineraryRace(database);
+        await fixture.SeedAsync();
+        using var cancel = new CancellationTokenSource();
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await fixture.RunBlockedAsync(
+            async (db, ct) =>
+            {
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, cancel.Token);
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.SaveAsync(db, fixture.First, linked.Token));
+                stopped.SetResult();
+            },
+            async (db, ct) => Assert.True((await fixture.SaveAsync(db, fixture.Second, ct)).Saved),
+            async ct =>
+            {
+                cancel.Cancel();
+                await stopped.Task.WaitAsync(ct);
+            });
+        await using var verify = database.Open();
+        Assert.Equal(fixture.Second.ClientMutationId, (await verify.Reservations.SingleAsync()).ClientMutationId);
+        Assert.Equal(fixture.Second.RecommendationId, (await verify.RecommendationInteractionSignals.SingleAsync()).RecommendationId);
+        Assert.Equal(1, (await verify.Trips.SingleAsync(item => item.Id == fixture.TripId)).PlanRevision);
+    }
+
+    [PostgresFact]
+    public async Task Permission_revoked_while_waiting_for_the_trip_prevents_both_mutations()
+    {
+        await using var database = new PerformanceDatabase();
+        await database.InitializeAsync();
+        var fixture = new ItineraryRace(database);
+        await fixture.SeedAsync();
+        await using var setup = fixture.OpenWriter();
+        var (_, token) = await new UserSessionService(setup).CreateSessionAsync(fixture.Owner,
+            tripId: fixture.TripId, accessMode: SessionAccessMode.Builder);
+        async Task Save(TravelCompanionDbContext db, SaveItineraryItemRequest request, CancellationToken ct)
+        {
+            var http = new DefaultHttpContext();
+            http.Request.Headers.Authorization = $"Bearer {token}";
+            var sessions = new UserSessionService(db);
+            var access = new TravelerAccessService(sessions);
+            Assert.True((await access.GetAsync(http, ct))!.Capabilities.CanEditItinerary);
+            var result = await new ItineraryService(db, placeSource: ItineraryRace.Places)
+                .SaveItineraryItemAsync(fixture.Owner, request, ct, refresh =>
+                {
+                    sessions.InvalidateRequestCache(http);
+                    return access.GetAsync(http, refresh);
+                });
+            Assert.False(result.Saved);
+        }
+        await fixture.RunBlockedAsync((db, ct) => Save(db, fixture.First, ct),
+            (db, ct) => Save(db, fixture.Second, ct),
+            async ct => await new UserSessionService(setup).RevokeUserSessionsAsync(fixture.Owner.Id, ct));
+        Assert.False(await setup.Reservations.AnyAsync());
+        Assert.False(await setup.RecommendationInteractionSignals.AnyAsync());
+        Assert.Equal(0, (await setup.Trips.SingleAsync(x => x.Id == fixture.TripId)).PlanRevision);
+    }
+
+    private sealed class ItineraryRace(PerformanceDatabase database)
+    {
+        public static readonly SyntheticPlaces Places = new(
+            new YukuCatalogItem("ChIJtestfirst", "First", "City", "restaurant", 1m, 1m),
+            new YukuCatalogItem("ChIJtestsecond", "Second", "City", "restaurant", 2m, 2m));
+        public readonly AppUser Owner = new() { Id = Guid.NewGuid(), Email = "owner@example.test", DisplayName = "Owner", MustChangePassword = false };
+        public readonly AppUser Stranger = new() { Id = Guid.NewGuid(), Email = "other@example.test", DisplayName = "Other" };
+        public Guid TripId { get; } = Guid.NewGuid();
+        public Guid OtherTripId { get; } = Guid.NewGuid();
+        public SaveItineraryItemRequest First { get; private set; } = null!;
+        public SaveItineraryItemRequest Second { get; private set; } = null!;
+
+        public async Task SeedAsync()
+        {
+            var date = new DateOnly(2026, 10, 2);
+            First = new(PlaceSelection.IdFor("ChIJtestfirst"), date, new(9, 0), null, Guid.NewGuid(), ExpectedTripId: TripId);
+            Second = new(PlaceSelection.IdFor("ChIJtestsecond"), date, new(16, 0), null, Guid.NewGuid(), ExpectedTripId: TripId);
+            var destination = new Destination
+            {
+                Id = Guid.NewGuid(), Slug = "japon", Name = "Test", Country = "Test", HeroImageUrl = "", ShortDescription = ""
+            };
+            Trip TripFor(Guid id) => new()
+            {
+                Id = id, AppUserId = Owner.Id, DestinationId = destination.Id, TravelerName = Owner.DisplayName,
+                StartsOn = date, EndsOn = date, PublicationStatus = TripPublicationStatus.Published,
+                ExperienceMode = ExperienceMode.SelfServiceBuilder
+            };
+            await using var db = database.Open();
+            db.AddRange(Owner, Stranger, destination, TripFor(TripId), TripFor(OtherTripId), new BuilderAccessGrant
+            {
+                Id = Guid.NewGuid(), TripId = TripId, AppUserId = Owner.Id, DestinationId = destination.Id
+            });
+            await db.SaveChangesAsync();
+        }
+
+        public TravelCompanionDbContext OpenWriter() => new(new DbContextOptionsBuilder<TravelCompanionDbContext>()
+            .UseNpgsql(database.ConnectionString, provider => provider.EnableRetryOnFailure()).Options);
+
+        public Task<SaveItineraryItemResponse> SaveAsync(TravelCompanionDbContext db, SaveItineraryItemRequest request,
+            CancellationToken ct) => new ItineraryService(db, placeSource: Places).SaveItineraryItemAsync(Owner, request, ct);
+
+        public async Task RunBlockedAsync(Func<TravelCompanionDbContext, CancellationToken, Task> first,
+            Func<TravelCompanionDbContext, CancellationToken, Task> second, Func<CancellationToken, Task>? whileBlocked = null)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var ct = timeout.Token;
+            await using var one = OpenWriter();
+            await using var two = OpenWriter();
+            await one.Database.OpenConnectionAsync(ct);
+            await two.Database.OpenConnectionAsync(ct);
+            await using var blocker = new NpgsqlConnection(database.ConnectionString);
+            await blocker.OpenAsync(ct);
+            await using var transaction = await blocker.BeginTransactionAsync(ct);
+            await using var hold = new NpgsqlCommand("""SELECT 1 FROM "Trips" WHERE "Id" = @id FOR UPDATE""", blocker, transaction);
+            hold.Parameters.AddWithValue("id", TripId);
+            Assert.Equal(1, await hold.ExecuteScalarAsync(ct));
+            var a = first(one, ct);
+            var b = second(two, ct);
+            try
+            {
+                // Wait for the two specific backend processes, not for an assumed scheduling delay.
+                await using var blocked = new NpgsqlCommand(
+                    "SELECT cardinality(pg_blocking_pids(@a)) > 0 AND cardinality(pg_blocking_pids(@b)) > 0", blocker, transaction);
+                blocked.Parameters.AddWithValue("a", ((NpgsqlConnection)one.Database.GetDbConnection()).ProcessID);
+                blocked.Parameters.AddWithValue("b", ((NpgsqlConnection)two.Database.GetDbConnection()).ProcessID);
+                while (await blocked.ExecuteScalarAsync(ct) is not true)
+                {
+                    Assert.False(a.IsCompleted || b.IsCompleted, "A writer returned before both reached the trip lock.");
+                    await Task.Delay(20, ct);
+                }
+                if (whileBlocked is not null) await whileBlocked(ct);
+            }
+            finally
+            {
+                await transaction.RollbackAsync();
+                await Task.WhenAll(a, b);
+            }
         }
     }
 

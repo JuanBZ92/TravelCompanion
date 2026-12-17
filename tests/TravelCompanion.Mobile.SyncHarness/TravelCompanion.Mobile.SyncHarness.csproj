@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <MobileServices>..\..\src\TravelCompanion.Mobile\Services</MobileServices>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TravelCompanion.Shared\TravelCompanion.Shared.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <InternalsVisibleTo Include="TravelCompanion.Mobile.Tests" />
+    <Compile Include="..\TravelCompanion.Mobile.Tests\PreferencesStub.cs" Link="PreferencesStub.cs" />
+    <Compile Include="$(MobileServices)\CatalogAccess.cs" Link="CatalogAccess.cs" />
+    <Compile Include="$(MobileServices)\MobileSyncStateStore.cs" Link="MobileSyncStateStore.cs" />
+    <Compile Include="$(MobileServices)\MobileSyncCacheEntry.cs" Link="MobileSyncCacheEntry.cs" />
+    <Compile Include="$(MobileServices)\MobileBootstrapStore.cs" Link="MobileBootstrapStore.cs" />
+    <Compile Include="$(MobileServices)\MobileBootstrapCopies.cs" Link="MobileBootstrapCopies.cs" />
+    <Compile Include="$(MobileServices)\OfflineSyncCoordinator.cs" Link="OfflineSyncCoordinator.cs" />
+    <Compile Include="$(MobileServices)\OfflineMutationQueueService.cs" Link="OfflineMutationQueueService.cs" />
+    <Compile Include="$(MobileServices)\MobilePayloadNormalizer.cs" Link="MobilePayloadNormalizer.cs" />
+    <Compile Include="$(MobileServices)\InFlightRefresh.cs" Link="InFlightRefresh.cs" />
+    <Compile Include="$(MobileServices)\CacheFreshness.cs" Link="CacheFreshness.cs" />
+    <Compile Include="$(MobileServices)\ApiCallResult.cs" Link="ApiCallResult.cs" />
+  </ItemGroup>
+</Project>

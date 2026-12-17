@@ -43,7 +43,8 @@ public sealed class ReservationsModel(
     [TempData]
     public string? StatusMessage { get; set; }
 
-    [BindProperty]
+    // Keep reservation errors under Input even when only the trip form was posted.
+    [BindProperty(Name = nameof(Input))]
     public ReservationInput Input { get; set; } = new();
 
     [BindProperty]
@@ -89,6 +90,21 @@ public sealed class ReservationsModel(
     {
         RemoveModelStateForPrefix(nameof(Input));
 
+        Trip? trip = null;
+        if (TripInput.Id is { } tripId)
+        {
+            trip = await dbContext.Trips.FindAsync(tripId);
+            if (trip is null) return NotFound();
+            if (trip.AppUserId != TripInput.UserId)
+            {
+                // Discard the whole attempted transfer, including any replacement PIN.
+                RemoveModelStateForPrefix(nameof(TripInput));
+                TripInput = TripForm.FromEntity(trip);
+                ModelState.AddModelError($"{nameof(TripInput)}.{nameof(TripInput.UserId)}",
+                    "No se puede cambiar el titular de un viaje desde esta pantalla.");
+            }
+        }
+
         if (TripInput.UserId == Guid.Empty)
         {
             ModelState.AddModelError($"{nameof(TripInput)}.{nameof(TripInput.UserId)}", "Selecciona un usuario.");
@@ -111,9 +127,9 @@ public sealed class ReservationsModel(
             ModelState.AddModelError($"{nameof(TripInput)}.{nameof(TripInput.EndsOn)}", "La fecha final no puede ser anterior al inicio.");
         }
 
-        var normalizedPin = NormalizePin(TripInput.AccessPin);
+        var normalizedPin = TripInput.AccessPin ?? string.Empty;
         if (!string.IsNullOrWhiteSpace(normalizedPin)
-            && (normalizedPin.Length != 4 || normalizedPin.Any(character => !char.IsDigit(character))))
+            && (normalizedPin.Length != 6 || normalizedPin.Any(character => !char.IsDigit(character))))
         {
             ModelState.AddModelError($"{nameof(TripInput)}.{nameof(TripInput.AccessPin)}", "El PIN debe tener exactamente 6 numeros.");
         }
@@ -122,10 +138,11 @@ public sealed class ReservationsModel(
             ModelState.AddModelError($"{nameof(TripInput)}.{nameof(TripInput.AccessPin)}", "El PIN 0000 esta reservado para el mapa gratuito.");
         }
 
-        await ApplyTripTimeZoneDefaultAsync();
-        if (!string.IsNullOrWhiteSpace(normalizedPin)
+        else if (!string.IsNullOrWhiteSpace(normalizedPin)
             && !await TravelCompanion.Api.Services.AccessPinAvailability.IsAvailableAsync(dbContext, normalizedPin, TripInput.Id))
             ModelState.AddModelError($"{nameof(TripInput)}.{nameof(TripInput.AccessPin)}", "El PIN ya pertenece a otro acceso o borrador.");
+
+        await ApplyTripTimeZoneDefaultAsync();
 
         if (!ModelState.IsValid)
         {
@@ -135,17 +152,12 @@ public sealed class ReservationsModel(
             return Page();
         }
 
-        Trip trip;
-        if (TripInput.Id.HasValue)
-        {
-            trip = await dbContext.Trips.FindAsync(TripInput.Id.Value)
-                ?? throw new InvalidOperationException("Trip not found.");
-        }
-        else
+        if (trip is null)
         {
             trip = new Trip
             {
                 Id = Guid.NewGuid(),
+                AppUserId = TripInput.UserId,
                 DestinationId = TripInput.DestinationId,
                 TravelerName = string.Empty
             };
@@ -881,8 +893,8 @@ public sealed class ReservationsModel(
         [StringLength(120, ErrorMessage = "La zona horaria no puede superar 120 caracteres.")]
         public string? TimeZoneId { get; set; } = "UTC";
 
-        [StringLength(6, MinimumLength = 6, ErrorMessage = "El PIN debe tener 6 numeros.")]
-        public string? AccessPin { get; set; }
+        // Validate the normalized value in OnPostSaveTripAsync, including blank edits.
+        public string? AccessPin { get; set => field = NormalizePin(value); }
 
         public static TripForm FromEntity(Trip trip)
         {
@@ -903,7 +915,6 @@ public sealed class ReservationsModel(
         public void ApplyTo(Trip trip, IPasswordHasher<Trip> pinHasher, string? normalizedPin)
         {
             trip.ExternalId = string.IsNullOrWhiteSpace(ExternalId) ? null : ExternalId.Trim();
-            trip.AppUserId = UserId;
             trip.DestinationId = DestinationId;
             trip.TravelerName = (TravelerName ?? string.Empty).Trim();
             trip.StartsOn = StartsOn;

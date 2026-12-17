@@ -32,6 +32,7 @@ public sealed class TripCalendarPage : TripScopedPage
     private TripScheduleDto? schedule;
     private IReadOnlyDictionary<Guid, RecommendationDto> recommendations = new Dictionary<Guid, RecommendationDto>();
     private UserEntitlementsDto? entitlements;
+    private CatalogAccessWatch? accessWatch;
     private bool importing;
     private bool busy;
     private bool initialized;
@@ -84,11 +85,13 @@ public sealed class TripCalendarPage : TripScopedPage
         base.OnAppearing();
         Connectivity.Current.ConnectivityChanged += ConnectivityChanged;
         sessions.StateChanged += SessionChanged;
+        (accessWatch ??= new(this, CheckExportAccess)).Start();
         if (!initialized) { initialized = true; await LoadAsync(); }
         else UpdateState();
     }
     protected override void OnDisappearing()
     {
+        accessWatch?.Stop();
         Connectivity.Current.ConnectivityChanged -= ConnectivityChanged;
         sessions.StateChanged -= SessionChanged;
         // Native file/share pickers can temporarily cover this page. Scope checks remain active on return.
@@ -236,10 +239,20 @@ public sealed class TripCalendarPage : TripScopedPage
         }
     }
 
+    private void CheckExportAccess()
+    {
+        if (importing || schedule is null || entitlements is null) return;
+        var active = CatalogAccess.Active(sessions, entitlements, DateTimeOffset.UtcNow);
+        if (ReferenceEquals(active, entitlements)) return;
+        entitlements = active;
+        UpdateState();
+    }
+
     private bool CanExport(ScheduleItemDto item)
     {
         var recommendation = item.RecommendationId is { } id ? recommendations.GetValueOrDefault(id) : null;
-        return CalendarExchange.CanExportItem(item, sessions.HasKnownValidAccess, sessions.AccessMode, recommendation, entitlements);
+        var active = CatalogAccess.Active(sessions, bootstrap.CurrentEntitlements, DateTimeOffset.UtcNow);
+        return CalendarExchange.CanExportItem(item, sessions.HasKnownValidAccess, sessions.AccessMode, recommendation, active);
     }
     private void CheckExport(TripScheduleDto snapshot, CalendarRow[] selected)
     {
@@ -286,20 +299,30 @@ public sealed class TripCalendarPage : TripScopedPage
                 interrupted = true; break;
             }
             catch (Exception exception) { ClientDiagnostics.Record("calendar_import_event_failed", exception: exception); row.Note = T("CalendarImportRetry"); failed++; continue; }
-            if (result?.Success != true || result.Item is null)
+            if (result?.Success != true)
             {
-                if (result is not null && result.Revision > snapshot.Revision) snapshot = snapshot with { Revision = result.Revision };
                 // A denial or an unavailable backend can return a JSON error body.
                 // Pause instead of repeating that failed request for the remaining rows.
                 row.Note = T("CalendarImportRetry"); interrupted = true; break;
             }
+            row.Selected = false; row.Note = T("CalendarSaved"); row.Selectable = false; saved++;
+            await bootstrap.ApplyConfirmedAsync(version, result.Revision, async () =>
+            {
+                if (result.Item is null || !await bootstrap.UpsertScheduleItemAsync(result.Item, result.Revision, lifetime.Token)
+                    || !Current()) return false;
+                await MauiProgram.Services.GetRequiredService<BuilderTripStore>().UpdateRevisionAsync(result.Revision, lifetime.Token);
+                return Current();
+            });
+            Check();
+            if (result.Item is null || result.Revision != snapshot.Revision + 1)
+            {
+                interrupted = true;
+                break;
+            }
             snapshot = snapshot with { Revision = result.Revision, Items = snapshot.Items.Where(x => x.Id != result.Item.Id).Append(result.Item).ToArray() };
             schedule = snapshot;
-            row.Selected = false; row.Note = T("CalendarSaved"); row.Selectable = false; saved++;
-            await bootstrap.ReplaceScheduleAsync(snapshot, lifetime.Token); Check();
             status.Text = string.Format(T("CalendarProgress"), saved, selected.Length);
         }
-        await MauiProgram.Services.GetRequiredService<BuilderTripStore>().UpdateRevisionAsync(snapshot.Revision, lifetime.Token); Check();
         if (saved > 0) await api.NotifyItineraryChangedAsync(); Check();
         status.Text = interrupted
             ? string.Format(T("CalendarImportPaused"), saved, selected.Length - saved)

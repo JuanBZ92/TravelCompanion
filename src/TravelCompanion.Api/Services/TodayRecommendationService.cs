@@ -13,20 +13,21 @@ public interface ITodayRecommendationService
         Guid? sessionTripId,
         DateOnly? date,
         GeoPointDto? currentLocation,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        SessionAccessMode accessMode);
 
     Task<RecommendationSignalResponse> RecordSignalAsync(
         AppUser user,
         Guid recommendationId,
         Guid? sessionTripId,
         RecommendationSignalRequest request,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        SessionAccessMode accessMode);
 }
 
 public sealed class TodayRecommendationService(
     TravelCompanionDbContext dbContext,
     ILogger<TodayRecommendationService> logger,
-    FreeTrialAccessService? freeTrialAccessService = null,
     IPlaceSource? placeSource = null) : ITodayRecommendationService
 {
     private const string AutomaticSuggestionSourcePrefix = "today_auto:";
@@ -42,10 +43,11 @@ public sealed class TodayRecommendationService(
         Guid? sessionTripId,
         DateOnly? date,
         GeoPointDto? currentLocation,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        SessionAccessMode accessMode = SessionAccessMode.Trip)
     {
         using var operation = DatabaseOperation.Begin("today", logger);
-        var trip = await LoadTripAsync(user.Id, sessionTripId, cancellationToken);
+        var trip = await LoadTripAsync(user.Id, sessionTripId, accessMode, cancellationToken);
         if (trip?.Destination is null)
         {
             return null;
@@ -65,8 +67,7 @@ public sealed class TodayRecommendationService(
             .Where(reservation => reservation.RecommendationId.HasValue)
             .Select(reservation => reservation.RecommendationId!.Value)
             .ToHashSet();
-        var trialGrant = freeTrialAccessService is null
-            ? null : await freeTrialAccessService.GetGrantAsync(user.Id, cancellationToken);
+        var restricted = RecommendationAccessQuery.IsRestrictedCatalog(accessMode);
         PlaceCatalog snapshot;
         try
         {
@@ -78,11 +79,10 @@ public sealed class TodayRecommendationService(
             snapshot = PlaceCatalog.Empty;
         }
         var catalog = snapshot.Places.AsQueryable().UnlockedFor(trip.DestinationId, entitlements);
-        if (trialGrant is not null)
-            catalog = catalog.ForFreePreview().Where(item => item.DestinationId == trialGrant.DestinationId);
+        if (restricted) catalog = catalog.ForFreePreview();
         var unlocked = catalog.ToList();
         var recommendations = unlocked.ToList();
-        if (trialGrant is null)
+        if (!restricted)
         {
             var loadedIds = unlocked.Select(r => r.Id).ToHashSet();
             recommendations.AddRange(snapshot.Places.Where(r => r.DestinationId == trip.DestinationId
@@ -293,26 +293,22 @@ public sealed class TodayRecommendationService(
         Guid recommendationId,
         Guid? sessionTripId,
         RecommendationSignalRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        SessionAccessMode accessMode)
     {
-        var trip = await LoadTripAsync(user.Id, sessionTripId, cancellationToken);
+        var trip = await LoadTripAsync(user.Id, sessionTripId, accessMode, cancellationToken);
         if (trip is null)
         {
             return new RecommendationSignalResponse(false, "No encontre un viaje activo para registrar la senal.");
         }
 
-        var recommendation = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken))
-            .Places.AsQueryable().UnlockedFor(trip.DestinationId, ToEntitlementsDto(user))
-            .FirstOrDefault(existing => existing.Id == recommendationId);
+        var catalog = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken))
+            .Places.AsQueryable().UnlockedFor(trip.DestinationId, ToEntitlementsDto(user));
+        if (RecommendationAccessQuery.IsRestrictedCatalog(accessMode)) catalog = catalog.ForFreePreview();
+        var recommendation = catalog.FirstOrDefault(existing => existing.Id == recommendationId);
         if (recommendation is null || recommendation.DestinationId != trip.DestinationId)
         {
             return new RecommendationSignalResponse(false, "La recomendacion no esta disponible para este viaje.");
-        }
-        if (freeTrialAccessService is not null
-            && await freeTrialAccessService.GetGrantAsync(user.Id, cancellationToken) is not null
-            && !await freeTrialAccessService.IsFreeRecommendationAsync(recommendation, cancellationToken))
-        {
-            return new RecommendationSignalResponse(false, "La recomendacion no esta disponible en la prueba gratuita.");
         }
 
         dbContext.RecommendationInteractionSignals.Add(new RecommendationInteractionSignal
@@ -553,8 +549,11 @@ public sealed class TodayRecommendationService(
     private async Task<Trip?> LoadTripAsync(
         Guid userId,
         Guid? sessionTripId,
+        SessionAccessMode accessMode,
         CancellationToken cancellationToken)
     {
+        // Only a curated login may leave the trip for the server to resolve.
+        if (!sessionTripId.HasValue && accessMode != SessionAccessMode.Trip) return null;
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var query = dbContext.Trips
             .AsNoTracking()
@@ -564,7 +563,7 @@ public sealed class TodayRecommendationService(
             .Include(trip => trip.Reservations).ThenInclude(reservation => reservation.TripDayBlock)
             .Include(trip => trip.DayPlans)
                 .ThenInclude(day => day.Blocks)
-            .Where(trip => trip.AppUserId == userId
+            .Where(trip => trip.AppUserId == userId && !trip.IsArchived
                 && trip.PublicationStatus == TripPublicationStatus.Published);
 
         if (sessionTripId.HasValue)

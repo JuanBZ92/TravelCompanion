@@ -7,6 +7,81 @@ namespace TravelCompanion.Mobile.Tests;
 [Collection("Free map session")]
 public sealed class ExpenseStoreTests
 {
+    [Theory]
+    [InlineData(System.Net.HttpStatusCode.Forbidden)]
+    [InlineData(System.Net.HttpStatusCode.Unauthorized)]
+    public async Task Denial_survives_offline_reopen_until_a_new_authorized_read(System.Net.HttpStatusCode status)
+    {
+        var sessions = new AuthSessionService();
+        var disk = new OfflineCacheService();
+        var api = new TravelCompanionApiClient();
+        try
+        {
+            var account = Session() with { AccessMode = SessionAccessMode.Builder, ExperienceMode = ExperienceMode.SelfServiceBuilder };
+            await sessions.SaveAsync(account);
+            var store = new ExpenseStore(disk, sessions, api);
+            var scope = store.Scope();
+            var item = Item(scope.TripId);
+            var allowed = new ExpensesDto(new("EUR", 100, 1, Guid.NewGuid()), [item], true, "UTC", []);
+            api.FetchExpenses = () => Task.FromResult(allowed);
+            await store.SyncAsync(scope);
+            var before = await store.ReadAsync(scope);
+            Assert.True(store.CanUsePremiumOffline(scope, before));
+            api.FetchExpenses = () => throw new HttpRequestException("offline");
+            await store.SyncAsync(scope);
+            Assert.True(store.CanUsePremiumOffline(scope, before));
+            api.FetchExpenses = () => throw new HttpRequestException("denied", null, status);
+            await store.SyncAsync(scope);
+            Assert.False(store.CanUsePremiumOffline(scope, before));
+            var reopened = new ExpenseStore(disk, sessions, api);
+            Assert.False((await reopened.ReadAsync(scope)).HasPremium);
+            Assert.Equal(item.Id, Assert.Single((await reopened.ReadAsync(scope)).Items).Value.Id);
+            await sessions.SaveAsync(account with { TripId = Guid.NewGuid() });
+            var other = reopened.Scope();
+            api.FetchExpenses = () => Task.FromResult(allowed with { Items = [] });
+            await reopened.SyncAsync(other);
+            Assert.True(reopened.CanUsePremiumOffline(other, await reopened.ReadAsync(other)));
+            await sessions.SaveAsync(account);
+            var current = reopened.Scope();
+            Assert.False(reopened.CanUsePremiumOffline(current, before));
+            api.FetchExpenses = () => Task.FromResult(allowed);
+            await reopened.SyncAsync(current);
+            reopened.DenyPremium(scope);
+            Assert.True(reopened.CanUsePremiumOffline(current, await reopened.ReadAsync(current)));
+            api.FetchRate = () => throw new HttpRequestException("denied", null, status);
+            await reopened.RateAsync(current, before, "JPY", item.Date);
+            Assert.False(reopened.CanUsePremiumOffline(current, before));
+        }
+        finally { sessions.Clear(); }
+    }
+
+    [Fact]
+    public async Task Earlier_read_cannot_reenable_breakdown_after_an_export_refusal_or_remove_a_pending_edit()
+    {
+        var sessions = new AuthSessionService();
+        var disk = new OfflineCacheService();
+        var api = new TravelCompanionApiClient();
+        var pending = new TaskCompletionSource<ExpensesDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            await sessions.SaveAsync(Session() with { AccessMode = SessionAccessMode.Trip });
+            var store = new ExpenseStore(disk, sessions, api);
+            var scope = store.Scope();
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            api.FetchExpenses = () => { entered.TrySetResult(); return pending.Task; };
+            var reading = store.SyncAsync(scope);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await store.SaveAsync(scope, Item(scope.TripId), null, 0);
+            store.DenyPremium(scope);
+            pending.SetResult(new(new("EUR", null, 0, Guid.Empty), [], true, "UTC", []));
+            await reading;
+            var book = await new ExpenseStore(disk, sessions, api).ReadAsync(scope);
+            Assert.False(book.HasPremium);
+            Assert.NotNull(Assert.Single(book.Items).Pending);
+        }
+        finally { pending.TrySetCanceled(); sessions.Clear(); }
+    }
+
     [Fact]
     public async Task ExpenseFromAnotherTripCannotBeSavedIntoCurrentBook()
     {
@@ -71,7 +146,7 @@ public sealed class ExpenseStoreTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            await sessions.SaveAsync(Session()); var scope = store.Scope(); var item = Item(scope.TripId);
+            await sessions.SaveAsync(SyncSession()); var scope = store.Scope(); var item = Item(scope.TripId);
             await store.SaveAsync(scope, item, null, 0);
             var sentId = Assert.Single((await store.ReadAsync(scope)).Items).Pending!.MutationId;
             api.FetchExpenses = () => Task.FromResult(new ExpensesDto(new("EUR", null, 0, Guid.Empty), [], false, "Asia/Tokyo", []));
@@ -100,7 +175,7 @@ public sealed class ExpenseStoreTests
         var store = new ExpenseStore(disk, sessions, api);
         try
         {
-            await sessions.SaveAsync(Session()); var scope = store.Scope();
+            await sessions.SaveAsync(SyncSession()); var scope = store.Scope();
             var opened = Item(scope.TripId) with { Revision = 1, Rate = null, RateDate = null, RateSource = null };
             var quote = new ExpenseRateDto("JPY", "EUR", .006m, opened.Date, "cached");
             // A conversion mutation can be pending while an editor still holds the prior snapshot.
@@ -145,7 +220,7 @@ public sealed class ExpenseStoreTests
         var store = new ExpenseStore(disk, sessions, api);
         try
         {
-            await sessions.SaveAsync(Session()); var scope = store.Scope();
+            await sessions.SaveAsync(SyncSession()); var scope = store.Scope();
             var opened = Item(scope.TripId) with { Revision = 1 };
             await disk.SaveAsync($"personal-expenses-{scope.UserId}-{scope.TripId}",
                 new ExpenseBook(new("EUR", null, 0, Guid.Empty), [new(opened)]));
@@ -179,7 +254,7 @@ public sealed class ExpenseStoreTests
         var release = new TaskCompletionSource<ExpensesDto>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            await sessions.SaveAsync(Session()); var scope = store.Scope();
+            await sessions.SaveAsync(SyncSession()); var scope = store.Scope();
             api.FetchExpenses = () => { started.TrySetResult(); return release.Task; };
             var sync = store.SyncAsync(scope); await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await store.SaveAsync(scope, Item(scope.TripId), null, 0).WaitAsync(TimeSpan.FromSeconds(5));
@@ -199,7 +274,7 @@ public sealed class ExpenseStoreTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            await sessions.SaveAsync(Session()); var scope = store.Scope();
+            await sessions.SaveAsync(SyncSession()); var scope = store.Scope();
             await store.SaveBudgetAsync(scope, new("EUR", null, 0, Guid.Empty), "EUR", 100);
             api.SaveExpenseSettings = async request => { started.SetResult(); await release.Task; return new("EUR", 100, 1, request.MutationId); };
             api.FetchExpenses = () => Task.FromResult(new ExpensesDto(new("EUR", 100, 1, Guid.Empty), [], false, "Asia/Tokyo", []));
@@ -262,6 +337,50 @@ public sealed class ExpenseStoreTests
         }
         finally { sessions.Clear(); }
     }
+    [Fact]
+    public async Task Free_preview_keeps_expense_locally_and_replays_once_after_same_trip_upgrade()
+    {
+        var sessions = new AuthSessionService();
+        var api = new TravelCompanionApiClient();
+        var store = new ExpenseStore(new(), sessions, api);
+        try
+        {
+            var paid = SyncSession();
+            await sessions.SaveAsync(paid with { AccessMode = SessionAccessMode.FreeMapPreview, ExperienceMode = ExperienceMode.FreePreview });
+            var scope = store.Scope();
+            var item = Item(scope.TripId);
+            var reads = 0;
+            var writes = 0;
+            api.FetchExpenses = () =>
+            {
+                reads++;
+                return Task.FromResult(new ExpensesDto(new("EUR", null, 0, Guid.Empty), [], false, "Asia/Tokyo", []));
+            };
+            api.SaveExpense = (_, request) =>
+            {
+                writes++;
+                return Task.FromResult(new SaveExpenseResult(true, item with { Revision = 1, MutationId = request.MutationId }));
+            };
+            await store.SaveAsync(scope, item, null, 0);
+            await store.SyncAsync(scope);
+            await store.ReplayPendingAsync(default);
+            Assert.Equal((0, 0), (reads, writes));
+            Assert.NotNull(Assert.Single((await store.ReadAsync(scope)).Items).Pending);
+            await sessions.SaveAsync(Session());
+            await store.ReplayPendingAsync(default);
+            Assert.Equal(0, writes);
+            await sessions.SaveAsync(paid);
+            await store.ReplayPendingAsync(default);
+            await store.ReplayPendingAsync(default);
+            Assert.Equal((1, 1), (reads, writes));
+            Assert.Null(Assert.Single((await store.ReadAsync(store.Scope())).Items).Pending);
+        }
+        finally { sessions.Clear(); }
+    }
+
+    // Only a session allowed through the API guard can receive a remote acknowledgement.
+    private static AuthSessionDto SyncSession() => Session() with
+        { AccessMode = SessionAccessMode.Trip, ExperienceMode = ExperienceMode.CuratedPremium };
     private static AuthSessionDto Session() => new(Guid.NewGuid(), "expenses@test.local", "Test", false, "token", Guid.NewGuid(),
         AccessMode: SessionAccessMode.FreeMapPreview, ExperienceMode: ExperienceMode.FreePreview, Capabilities: new(false, false, false, false, false));
     private static ExpenseDto Item(Guid trip) => new(Guid.NewGuid(), trip, 1000, "JPY", new(2026, 9, 29), ExpenseCategory.Food,
@@ -289,7 +408,7 @@ public sealed class ExpenseStoreTests
         var sessions = new AuthSessionService(); var api = new TravelCompanionApiClient(); var store = new ExpenseStore(new(), sessions, api);
         try
         {
-            await sessions.SaveAsync(Session()); var scope = store.Scope(); var item = Item(scope.TripId);
+            await sessions.SaveAsync(SyncSession()); var scope = store.Scope(); var item = Item(scope.TripId);
             api.FetchExpenses = () => Task.FromResult(new ExpensesDto(new("EUR", null, 0, Guid.Empty), [], false, "Asia/Tokyo", []));
             api.SaveExpense = (id, request) => Task.FromResult(new SaveExpenseResult(true, item with { Revision = 1, MutationId = request.MutationId }));
             await store.SaveAsync(scope, item, null, 0); await store.SyncAsync(scope);
@@ -310,7 +429,7 @@ public sealed class ExpenseStoreTests
         var sessions = new AuthSessionService(); var api = new TravelCompanionApiClient(); var disk = new OfflineCacheService(); var store = new ExpenseStore(disk, sessions, api);
         try
         {
-            await sessions.SaveAsync(Session()); var scope = store.Scope(); var item = Item(scope.TripId);
+            await sessions.SaveAsync(SyncSession()); var scope = store.Scope(); var item = Item(scope.TripId);
             await store.SaveAsync(scope, item, null, 0);
             api.SaveExpense = async (_, _) => { await sessions.SaveAsync(Session()); return new(true, item with { Revision = 1 }); };
             await Assert.ThrowsAsync<OperationCanceledException>(() => store.SyncAsync(scope));
@@ -336,7 +455,7 @@ public sealed class ExpenseStoreTests
         var sessions = new AuthSessionService(); var api = new TravelCompanionApiClient(); var store = new ExpenseStore(new(), sessions, api);
         try
         {
-            await sessions.SaveAsync(Session()); var scope = store.Scope(); var item = Item(scope.TripId);
+            await sessions.SaveAsync(SyncSession()); var scope = store.Scope(); var item = Item(scope.TripId);
             api.FetchExpenses = () => Task.FromResult(new ExpensesDto(new("EUR", null, 0, Guid.Empty), [], false, "Asia/Tokyo", []));
             api.SaveExpense = (_, _) => throw new HttpRequestException("Invalid activity", null, System.Net.HttpStatusCode.BadRequest);
             await store.SaveAsync(scope, item, null, 0); await store.SyncAsync(scope);
@@ -372,7 +491,7 @@ public sealed class ExpenseStoreTests
         var sessions = new AuthSessionService(); var api = new TravelCompanionApiClient(); var store = new ExpenseStore(new(), sessions, api);
         try
         {
-            await sessions.SaveAsync(Session()); var scope = store.Scope(); var item = Item(scope.TripId) with { RateSource = "manual" };
+            await sessions.SaveAsync(SyncSession()); var scope = store.Scope(); var item = Item(scope.TripId) with { RateSource = "manual" };
             api.FetchExpenses = () => Task.FromResult(new ExpensesDto(new("EUR", null, 0, Guid.Empty), [], false, "Asia/Tokyo", []));
             api.SaveExpense = (_, _) => Task.FromResult(new SaveExpenseResult(false, item with { Revision = 2, Amount = 2000 }));
             await store.SaveAsync(scope, item, item.Rate, 0); await store.SyncAsync(scope);

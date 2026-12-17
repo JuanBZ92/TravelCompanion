@@ -213,6 +213,12 @@ public sealed class ItineraryBuilderServiceTests
 
         Assert.Equal(created.Item!.Id, retried.Item!.Id);
         Assert.Equal(created.Revision, retried.Revision);
+        // A reopened editor has the latest setup revision, but the original POST key.
+        var reopened = await service.CreateAsync(httpContext, request with { ExpectedRevision = created.Revision });
+        Assert.True(reopened.Success);
+        Assert.False(reopened.HasOverlap);
+        Assert.Equal(created.Item.Id, reopened.Item!.Id);
+        Assert.Equal(setup.Revision + 1, reopened.Revision);
         var item = await dbContext.Reservations.SingleAsync(candidate => candidate.ProviderPlaceId == "google-place-1");
         Assert.Equal(ItineraryItemSource.GooglePlace, item.ItemSource);
         Assert.Equal("Kyoto", item.City);

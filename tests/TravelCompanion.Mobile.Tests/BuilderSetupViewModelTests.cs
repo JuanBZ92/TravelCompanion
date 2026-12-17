@@ -11,6 +11,23 @@ public sealed class BuilderSetupViewModelTests
     private static readonly DateOnly Start = new(2026, 10, 20);
 
     [Fact]
+    public async Task Late_setup_acknowledgement_cannot_lower_the_revision_or_copy_a_previous_trip()
+    {
+        var setup = EmptySetup() with { IsConfigured = true, TripId = Guid.NewGuid(), Revision = 4 };
+        using var fixture = await Fixture.CreateAsync(setup);
+        var cache = new OfflineCacheService();
+        var store = new BuilderTripStore(fixture.Api, fixture.Session, cache, new(), NullLogger<BuilderTripStore>.Instance);
+        await store.SaveAsync(setup);
+        await store.UpdateRevisionAsync(5);
+        await store.UpdateRevisionAsync(3);
+        Assert.Equal(5, (await store.GetAsync("first"))!.Revision);
+        await fixture.Session.SaveAsync(new(Guid.NewGuid(), "b@example.test", "B", false, "second", Guid.NewGuid()));
+        await store.UpdateRevisionAsync(6);
+        Assert.Equal(2, cache.Writes);
+        Assert.Single(cache.Entries);
+    }
+
+    [Fact]
     public async Task New_trip_loads_with_an_empty_city_and_preserves_the_trip_dates()
     {
         using var fixture = await Fixture.CreateAsync(EmptySetup());
@@ -166,7 +183,7 @@ public sealed class BuilderSetupViewModelTests
             fixture.Api.FetchBuilderSetup = () => Task.FromResult<BuilderTripSetupDto?>(setup);
             var sync = new MobileSyncStateStore();
             var store = new BuilderTripStore(fixture.Api, fixture.Session, new(), sync, NullLogger<BuilderTripStore>.Instance);
-            fixture.ViewModel = new(fixture.Api, fixture.Session, new(), fixture.Bootstrap, new(), sync, store, new());
+            fixture.ViewModel = new(fixture.Api, fixture.Session, new(), fixture.Bootstrap, new(), store, new());
             Shell.Current = new();
             return fixture;
         }

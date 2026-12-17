@@ -12,18 +12,23 @@ public static class LaunchInfrastructure
     public static void AddLaunchInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<TransactionalEmailOptions>(configuration.GetSection("TransactionalEmail"));
-        services.AddHttpClient("TransactionalEmail", client => client.Timeout = TimeSpan.FromSeconds(15))
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
-            .RemoveAllLoggers();
-        services.AddScoped<SmtpTransactionalEmailSender>();
-        services.AddScoped<ResendTransactionalEmailSender>();
-        services.AddScoped<ITransactionalEmailSender>(provider =>
-            configuration["TransactionalEmail:Provider"] switch
-            {
-                null or "" or "Smtp" => provider.GetRequiredService<SmtpTransactionalEmailSender>(),
-                "Resend" => provider.GetRequiredService<ResendTransactionalEmailSender>(),
-                _ => throw new InvalidOperationException("Unknown transactional email provider.")
-            });
+        if (configuration.GetValue<bool>("InternalTesting:Enabled"))
+            services.AddSingleton<ITransactionalEmailSender, DisabledEmailSender>();
+        else
+        {
+            services.AddHttpClient("TransactionalEmail", client => client.Timeout = TimeSpan.FromSeconds(15))
+                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+                .RemoveAllLoggers();
+            services.AddScoped<SmtpTransactionalEmailSender>();
+            services.AddScoped<ResendTransactionalEmailSender>();
+            services.AddScoped<ITransactionalEmailSender>(provider =>
+                configuration["TransactionalEmail:Provider"] switch
+                {
+                    null or "" or "Smtp" => provider.GetRequiredService<SmtpTransactionalEmailSender>(),
+                    "Resend" => provider.GetRequiredService<ResendTransactionalEmailSender>(),
+                    _ => throw new InvalidOperationException("Unknown transactional email provider.")
+                });
+        }
 
         var protection = services.AddDataProtection().SetApplicationName("TravelCompanion.Api");
         if (configuration.GetValue<bool>("DataProtection:UseDatabase"))
@@ -44,6 +49,12 @@ public static class LaunchInfrastructure
         }
         else if (configuration["DataProtection:KeysPath"] is { Length: > 0 } path)
             protection.PersistKeysToFileSystem(new DirectoryInfo(path));
+    }
+
+    private sealed class DisabledEmailSender : ITransactionalEmailSender
+    {
+        public Task SendVerificationCodeAsync(string email, string code, string locale, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Transactional email is disabled for internal testing.");
     }
 }
 

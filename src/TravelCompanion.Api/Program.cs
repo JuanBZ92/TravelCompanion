@@ -17,6 +17,28 @@ using TravelCompanion.Api.Options;
 using TravelCompanion.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+var internalTesting = builder.Configuration.GetValue<bool>("InternalTesting:Enabled");
+if (internalTesting)
+{
+    // Override inherited provider settings before binding options or reporting launch readiness.
+    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+    {
+        ["StorePurchases:NewPurchasesEnabled"] = "false",
+        ["FreePreview:PurchaseUrl"] = null,
+        ["ProductFeatures:AnalyticsEnabled"] = "false",
+        ["TransactionalEmail:Provider"] = "Disabled",
+        ["Smtp:Enabled"] = "false",
+        ["OpenAI:Enabled"] = "false",
+        ["GooglePlaces:Enabled"] = "false",
+        ["GoogleRoutes:Enabled"] = "false"
+    });
+}
+// The interceptor and request middleware log duration, failure type and trace.
+// Framework duplicates can include SQL literals and provider exception messages.
+builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.None)
+    .AddFilter("Microsoft.EntityFrameworkCore.Query", LogLevel.None)
+    .AddFilter("Microsoft.EntityFrameworkCore.Update", LogLevel.None)
+    .AddFilter("Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddleware", LogLevel.None);
 if (args.Contains("--check-launch", StringComparer.OrdinalIgnoreCase))
 {
     Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(
@@ -49,10 +71,11 @@ builder.Services.AddProblemDetails(options =>
     options.CustomizeProblemDetails = context =>
         context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
 });
-builder.Services.AddApplicationInsightsTelemetry(new ApplicationInsightsServiceOptions
-{
-    EnableAdaptiveSampling = true
-});
+if (!internalTesting)
+    builder.Services.AddApplicationInsightsTelemetry(new ApplicationInsightsServiceOptions
+    {
+        EnableAdaptiveSampling = true
+    });
 builder.Services.Configure<ApiBehaviorOptions>(options =>
 {
     options.InvalidModelStateResponseFactory = context =>
@@ -158,11 +181,14 @@ builder.Services.AddScoped<TravelerItineraryService>();
 builder.Services.AddScoped<JournalService>();
 builder.Services.AddScoped<ExpenseService>();
 builder.Services.AddMemoryCache();
-builder.Services.AddHttpClient<IExpenseRateService, ExpenseRateService>(client =>
-{
-    client.BaseAddress = new Uri("https://api.frankfurter.dev/");
-    client.Timeout = TimeSpan.FromSeconds(5);
-});
+if (internalTesting)
+    builder.Services.AddSingleton<IExpenseRateService, InternalTestRates>();
+else
+    builder.Services.AddHttpClient<IExpenseRateService, ExpenseRateService>(client =>
+    {
+        client.BaseAddress = new Uri("https://api.frankfurter.dev/");
+        client.Timeout = TimeSpan.FromSeconds(5);
+    });
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton<IGooglePlacesService, GooglePlacesService>();
 builder.Services.AddSingleton<IGoogleRoutesService, GoogleRoutesService>();
@@ -172,24 +198,27 @@ builder.Services.AddScoped<FreeTrialAccessService>();
 builder.Services.AddScoped<FreeMapPreviewService>();
 builder.Services.AddScoped<EmailAccountService>();
 builder.Services.AddScoped<ProductAnalyticsService>();
-builder.Services.AddSingleton<CommerceOperationsTelemetry>();
 builder.Services.AddScoped<PaywallOfferService>();
 builder.Services.AddScoped<StorePurchaseService>();
 builder.Services.AddScoped<DeterministicDayPlanningEngine>();
 builder.Services.AddScoped<AssistantUsageService>();
-builder.Services.AddScoped<IStoreReceiptVerifier, AppleStoreReceiptVerifier>();
-builder.Services.AddSingleton<AppleSignedDataVerifier>();
-builder.Services.AddScoped<IStoreReceiptVerifier, GooglePlayReceiptVerifier>();
-builder.Services.AddScoped<IStorePurchaseFinalizer, GooglePlayPurchaseFinalizer>();
-builder.Services.AddHttpClient("GooglePlayPublisher").RemoveAllLoggers();
-builder.Services.AddHttpClient("GooglePlayOAuth").RemoveAllLoggers();
-builder.Services.AddHttpClient("GoogleOidc").RemoveAllLoggers();
 builder.Services.AddHostedService<ExpiredTrialCleanupWorker>();
 builder.Services.AddHostedService<ProductAnalyticsRetentionWorker>();
-builder.Services.AddHostedService<StorePurchaseReconciliationWorker>();
-builder.Services.AddHostedService<StoreNotificationProcessingWorker>();
+if (!internalTesting)
+{
+    builder.Services.AddSingleton<CommerceOperationsTelemetry>();
+    builder.Services.AddScoped<IStoreReceiptVerifier, AppleStoreReceiptVerifier>();
+    builder.Services.AddSingleton<AppleSignedDataVerifier>();
+    builder.Services.AddScoped<IStoreReceiptVerifier, GooglePlayReceiptVerifier>();
+    builder.Services.AddScoped<IStorePurchaseFinalizer, GooglePlayPurchaseFinalizer>();
+    builder.Services.AddHttpClient("GooglePlayPublisher").RemoveAllLoggers();
+    builder.Services.AddHttpClient("GooglePlayOAuth").RemoveAllLoggers();
+    builder.Services.AddHttpClient("GoogleOidc").RemoveAllLoggers();
+    builder.Services.AddHostedService<StorePurchaseReconciliationWorker>();
+    builder.Services.AddHostedService<StoreNotificationProcessingWorker>();
+    builder.Services.AddHostedService<CommerceOperationsMonitoringWorker>();
+}
 builder.Services.AddHostedService<TripSynchronizationWorker>();
-builder.Services.AddHostedService<CommerceOperationsMonitoringWorker>();
 builder.Services.AddScoped<IUserInvitationSender, LoggingUserInvitationSender>();
 builder.Services.AddScoped<IUserProfileService, UserProfileService>();
 builder.Services.AddScoped<IItineraryService, ItineraryService>();
@@ -208,7 +237,9 @@ builder.Services.AddScoped<ITravelAssistantFeedbackService, TravelAssistantFeedb
 builder.Services.AddScoped<ITodayRecommendationService, TodayRecommendationService>();
 builder.Services.AddScoped<TripWorkbookImportService>();
 builder.Services.AddScoped<YukuTripSyncService>();
-if (!builder.Environment.IsEnvironment("Testing"))
+if (internalTesting)
+    builder.Services.AddSingleton<IPlaceSource, InternalTestPlaces>();
+else if (!builder.Environment.IsEnvironment("Testing"))
 {
     builder.Services.AddSingleton<PlaceDataSource>();
     builder.Services.AddScoped<IPlaceSource, SupabasePlaceSource>();
@@ -224,9 +255,10 @@ builder.Services.AddScoped<DayPlanService>();
 builder.Services.AddSingleton<SlowDbCommandLoggingInterceptor>();
 builder.Services.AddDbContext<TravelCompanionDbContext>((serviceProvider, options) =>
 {
-    options.UseNpgsql(
-        ResolvePostgresConnectionString(builder.Configuration),
-        npgsqlOptions => npgsqlOptions.EnableRetryOnFailure());
+    var connection = ResolvePostgresConnectionString(builder.Configuration);
+    if (internalTesting && new NpgsqlConnectionStringBuilder(connection).Host is not ("localhost" or "127.0.0.1" or "::1"))
+        throw new InvalidOperationException("Internal tests require local PostgreSQL.");
+    options.UseNpgsql(connection, npgsqlOptions => npgsqlOptions.EnableRetryOnFailure());
     var interceptor = serviceProvider.GetRequiredService<SlowDbCommandLoggingInterceptor>();
     options.AddInterceptors(interceptor, new DatabaseConnectionInterceptor());
 });
@@ -273,6 +305,24 @@ app.UseResponseCompression();
 app.UseRateLimiter();
 app.UseStaticFiles();
 app.UseMiddleware<RequestObservabilityMiddleware>();
+if (internalTesting)
+{
+    // Read-only offers and pass status still work. No checkout, restore, redemption, OTP or callbacks.
+    app.Use((context, next) =>
+    {
+        var path = context.Request.Path;
+        if (HttpMethods.IsPost(context.Request.Method)
+            && (path.StartsWithSegments("/api/mobile/purchases")
+                || path.StartsWithSegments("/api/mobile/pass/redeem")
+                || path.StartsWithSegments("/api/mobile/account/email")
+                || path.StartsWithSegments("/api/providers/store-notifications")))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return Task.CompletedTask;
+        }
+        return next();
+    });
+}
 app.UseMiddleware<FreePreviewSessionGuardMiddleware>();
 
 app.UseAuthentication();

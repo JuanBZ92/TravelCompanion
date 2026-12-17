@@ -139,6 +139,56 @@ public sealed class DayPlannerStoreTests
     }
 
     [Fact]
+    public async Task Queued_link_discard_does_not_remove_or_block_a_different_trip_after_reentry()
+    {
+        var sessions = new AuthSessionService();
+        var cache = new OfflineCacheService();
+        var store = new DayPlannerStore(cache, sessions);
+        var original = Session();
+        var next = Session() with { UserId = original.UserId };
+        var linked = original with { UserId = Guid.NewGuid(), LinkedFromUserId = original.UserId };
+        var trip = next.TripId!.Value;
+        var draft = Draft(trip);
+        var limit = TimeSpan.FromSeconds(5);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            await sessions.SaveAsync(next);
+            await store.SaveAsync(next.UserId, trip, draft);
+            await sessions.SaveAsync(original);
+            cache.BeforeRead = () =>
+            {
+                entered.SetResult();
+                return release.Task.WaitAsync(limit);
+            };
+            // The read owns the planner gate until the new session is active.
+            var read = store.ReadAsync(original.UserId, original.TripId!.Value);
+            await entered.Task.WaitAsync(limit);
+            var discard = store.DiscardLinkedPreviewAsync(linked);
+            Assert.False(discard.IsCompleted);
+            sessions.Clear();
+            await sessions.SaveAsync(next);
+            cache.BeforeRead = null;
+            release.TrySetResult();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read.WaitAsync(limit));
+            await discard.WaitAsync(limit);
+
+            var retained = await store.ReadAsync(next.UserId, trip);
+            Assert.Equal(draft.PendingApplication!.MutationId, retained!.PendingApplication!.MutationId);
+            var edited = Draft(trip);
+            await store.SaveAsync(next.UserId, trip, edited);
+            var reopened = await new DayPlannerStore(cache, sessions).ReadAsync(next.UserId, trip);
+            Assert.Equal(edited.PendingApplication!.MutationId, reopened!.PendingApplication!.MutationId);
+        }
+        finally
+        {
+            release.TrySetResult();
+            sessions.Clear();
+        }
+    }
+
+    [Fact]
     public async Task Older_cached_draft_without_new_settings_remains_readable()
     {
         var sessions = new AuthSessionService();

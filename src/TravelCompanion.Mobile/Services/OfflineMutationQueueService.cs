@@ -111,6 +111,7 @@ public sealed class OfflineMutationQueueService(
             }
 
             var remaining = new List<OfflineMutationItem>();
+            var total = queue.Items.Count(IsForCurrentSession);
             var succeeded = 0;
             var failed = 0;
             var permanentFailures = 0;
@@ -146,40 +147,13 @@ public sealed class OfflineMutationQueueService(
                     continue;
                 }
 
+                var version = sessionService.ContextVersion;
+                SaveItineraryItemResponse? response;
                 try
                 {
-                    var response = await apiClient
+                    response = await apiClient
                         .SaveItineraryItemAsync(token, item.SaveItineraryItem, cancellationToken)
                         .ConfigureAwait(false);
-                    if (response?.Saved == true)
-                    {
-                        succeeded++;
-                        if (response.Item is not null)
-                        {
-                            await todayStore.InvalidateAllAsync().ConfigureAwait(false);
-                            await bootstrapStore
-                                .UpsertScheduleItemAsync(response.Item, response.Revision, cancellationToken)
-                                .ConfigureAwait(false);
-                            if (response.Revision.HasValue)
-                            {
-                                await syncStateStore
-                                    .AcknowledgeItineraryVersionAsync(response.Revision.Value, cancellationToken)
-                                    .ConfigureAwait(false);
-                            }
-                        }
-
-                        continue;
-                    }
-
-                    failed++;
-                    remaining.Add(item with
-                    {
-                        AttemptCount = item.AttemptCount + 1,
-                        LastAttemptAt = DateTimeOffset.UtcNow,
-                        LastError = response?.Message ?? "The server did not confirm the save.",
-                        FailedPermanently = true
-                    });
-                    permanentFailures++;
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
                 {
@@ -190,18 +164,46 @@ public sealed class OfflineMutationQueueService(
                         LastAttemptAt = DateTimeOffset.UtcNow,
                         LastError = ex.Message
                     });
+                    continue;
                 }
+
+                if (response?.Saved == true)
+                {
+                    // Checkpoint each acknowledgement even if the remaining batch is cancelled.
+                    queue = queue with { Items = queue.Items.Where(x => !ReferenceEquals(x, item)).ToArray() };
+                    await SaveQueueAsync(queue, CancellationToken.None).ConfigureAwait(false);
+                    succeeded++;
+                    await bootstrapStore.ApplyConfirmedAsync(version, response.Revision, async () =>
+                    {
+                        await todayStore.InvalidateAllAsync().ConfigureAwait(false);
+                        return version == sessionService.ContextVersion && response.Item is not null
+                            && await bootstrapStore.UpsertScheduleItemAsync(response.Item, response.Revision,
+                                cancellationToken).ConfigureAwait(false);
+                    }).ConfigureAwait(false);
+                    continue;
+                }
+
+                failed++;
+                remaining.Add(item with
+                {
+                    AttemptCount = item.AttemptCount + 1,
+                    LastAttemptAt = DateTimeOffset.UtcNow,
+                    LastError = response?.Message ?? "The server did not confirm the save.",
+                    FailedPermanently = true
+                });
+                permanentFailures++;
             }
 
-            await SaveQueueAsync(queue with { Items = remaining }, cancellationToken).ConfigureAwait(false);
+            if (failed > 0)
+                await SaveQueueAsync(queue with { Items = remaining }, cancellationToken).ConfigureAwait(false);
             logger.LogInformation(
                 "Offline mutation replay finished. Total={Total}; Succeeded={Succeeded}; Failed={Failed}; Remaining={Remaining}.",
-                queue.Items.Count,
+                total,
                 succeeded,
                 failed,
                 remaining.Count);
 
-            return new OfflineMutationReplayResult(queue.Items.Count(IsForCurrentSession), succeeded, failed, permanentFailures);
+            return new OfflineMutationReplayResult(total, succeeded, failed, permanentFailures);
         }
         finally
         {

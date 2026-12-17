@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/TravelCompanion.Api/TravelCompanion.Api.csproj" />
     <Compile Include="../../tests/TravelCompanion.Api.Tests/DayPlanTestWorld.cs" Link="DayPlanTestWorld.cs" />
+    <Compile Include="../../tests/TravelCompanion.Api.Tests/SyntheticPlaces.cs" Link="SyntheticPlaces.cs" />
     <Compile Include="../../tests/TravelCompanion.Api.Tests/PerformanceDatabase.cs" Link="PerformanceDatabase.cs" />
   </ItemGroup>
 </Project>

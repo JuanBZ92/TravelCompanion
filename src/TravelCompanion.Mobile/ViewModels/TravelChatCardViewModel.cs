@@ -33,7 +33,6 @@ public sealed partial class TravelChatCardViewModel : ObservableObject
         TimePrecision = card.IsPeriodOnly
             ? ItineraryTimePrecision.PeriodOnly
             : ItineraryTimePrecision.Exact;
-        LocalizationResourceManager.Instance.CultureChanged += OnCultureChanged;
     }
 
     public string Title => _card.Title;
@@ -71,9 +70,9 @@ public sealed partial class TravelChatCardViewModel : ObservableObject
     public ItineraryTimePrecision TimePrecision { get; }
     private int _selectedPeriodIndex = -1;
     private static readonly string[] PeriodKeys = ["morning", "midday", "afternoon", "night"];
-    public string[] PeriodOptions => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "es"
+    public string[] PeriodOptions => LocalizationResourceManager.Instance.CurrentCulture.TwoLetterISOLanguageName == "es"
         ? ["Mañana", "Mediodía", "Tarde", "Noche"] : ["Morning", "Midday", "Afternoon", "Evening"];
-    public string PeriodLabel => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "es"
+    public string PeriodLabel => LocalizationResourceManager.Instance.CurrentCulture.TwoLetterISOLanguageName == "es"
         ? "Momento del día" : "Time of day";
     public bool CanChoosePeriod => IsDayPlanCard && !IsSaved && !ReservationId.HasValue
         && !IsSaving && !IsSearchingAlternative && TimePrecision == ItineraryTimePrecision.PeriodOnly
@@ -241,8 +240,11 @@ public sealed partial class TravelChatCardViewModel : ObservableObject
         };
     }
 
-    private void OnCultureChanged(object? sender, EventArgs e)
+    internal void RefreshLocalizedLabels()
     {
+        OnPropertyChanged(nameof(PeriodLabel));
+        OnPropertyChanged(nameof(PeriodOptions));
+        OnPropertyChanged(nameof(SelectedPeriodIndex));
         OnPropertyChanged(nameof(CostLabel));
         OnPropertyChanged(nameof(DistanceLabel));
         OnPropertyChanged(nameof(WalkingLabel));

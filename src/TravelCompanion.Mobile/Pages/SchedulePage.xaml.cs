@@ -16,6 +16,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     private async void OnExpensesSectionClicked(object? sender, EventArgs e) => await ShowExpensesAsync();
     private async void OnItinerarySectionClicked(object? sender, EventArgs e)
     {
+        var returningToItinerary = !ItineraryContent.IsVisible;
         FolderPanelView.Deactivate(); FolderPanelView.IsVisible = false;
         ExpensesPanelView.Deactivate(); ExpensesPanelView.IsVisible = false; ItineraryContent.IsVisible = true;
         UpdateSectionButtons();
@@ -25,6 +26,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
             _isHandlingAppearance = true;
             await Dispatcher.DispatchAsync(HandleAppearingAsync);
         }
+        else if (returningToItinerary) await _viewModel.UpdateOfflineStatusAsync();
     }
     private async Task ShowExpensesAsync()
     {
@@ -209,7 +211,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
         }
         finally
         {
-            try { await _viewModel.UpdateOfflineStatusAsync(); } catch { /* Optional download status must not block the itinerary. */ }
+            await _viewModel.UpdateOfflineStatusAsync();
             _isHandlingAppearance = false;
             stopwatch.Stop();
             _logger.LogInformation(

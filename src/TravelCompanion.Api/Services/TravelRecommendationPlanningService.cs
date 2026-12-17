@@ -783,50 +783,8 @@ public sealed class TravelRecommendationPlanningService(
         return builder.ToString().Normalize(NormalizationForm.FormC);
     }
 
-    private static bool IsOpenDuring(string? openingHours, TimeOnly visitStart, TimeOnly visitEnd)
-    {
-        if (string.IsNullOrWhiteSpace(openingHours))
-        {
-            return false;
-        }
-
-        foreach (var segment in openingHours.Split([',', ';', '|'], StringSplitOptions.RemoveEmptyEntries))
-        {
-            var parts = segment
-                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                .SelectMany(part => part.Split('/', StringSplitOptions.RemoveEmptyEntries))
-                .Where(part => part.Contains('-', StringComparison.Ordinal))
-                .ToList();
-
-            foreach (var part in parts)
-            {
-                var range = part.Split('-', 2, StringSplitOptions.TrimEntries);
-                if (range.Length != 2
-                    || !TimeOnly.TryParse(range[0], out var opensAt)
-                    || !TimeOnly.TryParse(range[1], out var closesAt))
-                {
-                    continue;
-                }
-
-                if (closesAt < opensAt)
-                {
-                    if (visitStart >= opensAt || visitEnd <= closesAt)
-                    {
-                        return true;
-                    }
-
-                    continue;
-                }
-
-                if (opensAt <= visitStart && closesAt >= visitEnd)
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
+    private static bool IsOpenDuring(string? openingHours, TimeOnly visitStart, TimeOnly visitEnd) =>
+        !string.IsNullOrWhiteSpace(openingHours) && RecommendationOpeningHours.IsOpenDuring(openingHours, visitStart, visitEnd);
 
     private enum FoodMeal
     {

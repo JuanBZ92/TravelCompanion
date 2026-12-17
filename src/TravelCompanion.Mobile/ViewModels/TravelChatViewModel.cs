@@ -1235,7 +1235,7 @@ public sealed partial class TravelChatViewModel(
         var savedCount = 0;
         var cardsToProcess = cards.ToList();
         var savedItems = new List<ScheduleItemDto>(cardsToProcess.Count);
-        int? latestRevision = null;
+        var revisions = new List<int>(cardsToProcess.Count);
         for (var index = 0; index < cardsToProcess.Count; index++)
         {
             var card = cardsToProcess[index];
@@ -1281,10 +1281,10 @@ public sealed partial class TravelChatViewModel(
                     card.IsSaved = true;
                     card.FeedbackStatusMessage = Resource("AssistantSavedToToday");
                     savedCount++;
+                    if (result.Revision is { } revision) revisions.Add(revision);
                     if (result.Item is not null)
                     {
                         savedItems.Add(result.Item);
-                        latestRevision = result.Revision ?? latestRevision;
                         if (_adaptationCards.Contains(card)) _adaptationRevision = result.Revision;
                     }
                 }
@@ -1307,15 +1307,13 @@ public sealed partial class TravelChatViewModel(
         else if (savedCount > 0 && cardsToProcess.Any(card => card.IsDayPlanCard))
             await analytics.TrackAsync("day_improvement_activity_saved", "assistant", tripId: sessionService.CurrentTripId);
 
-        if (savedItems.Count > 0)
+        if (savedCount > 0)
         {
             // Publish the complete day once. Publishing after every stop causes Today
             // refreshes for partial server states; a slower early response can then
             // temporarily hide the last stop (usually dinner).
-            await bootstrapStore.UpsertScheduleItemsAsync(
-                savedItems,
-                latestRevision,
-                CancellationToken.None);
+            await bootstrapStore.ApplyConfirmedAsync(contextVersion, revisions.Count == 0 ? null : revisions.Max(),
+                savedCount == savedItems.Count ? () => bootstrapStore.ApplyConfirmedBatchAsync(savedItems, revisions) : null);
         }
         return savedCount;
     }
@@ -1478,16 +1476,7 @@ public sealed partial class TravelChatViewModel(
     private async Task<bool> IsRecommendationUnlockedAsync(RecommendationDto recommendation)
     {
         var currentEntitlements = (await bootstrapStore.GetCachedAsync())?.Value.Entitlements;
-        if (currentEntitlements is null)
-        {
-            return true;
-        }
-
-        return ContentAccessPolicy.IsRecommendationUnlocked(
-            currentEntitlements,
-            recommendation.AccessLevel,
-            recommendation.DestinationId,
-            recommendation.PackageIds);
+        return CatalogAccess.Allows(CatalogAccess.Active(sessionService, currentEntitlements, DateTimeOffset.UtcNow), recommendation);
     }
 
     private TravelChatCardViewModel? FindLatestSaveableCard()
@@ -1608,8 +1597,12 @@ public sealed partial class TravelChatViewModel(
         LocalizationResourceManager.Instance.CultureChanged += OnCultureChanged;
     }
 
-    private void OnCultureChanged(object? sender, EventArgs e)
+    private void OnCultureChanged(object? sender, EventArgs e) =>
+        MainThread.BeginInvokeOnMainThread(RefreshLocalizedContent);
+
+    private void RefreshLocalizedContent()
     {
+        RefreshCardLabels();
         NotifyFreeTimeLabels();
         RefreshFreeTimeWindow();
         OnPropertyChanged(nameof(AssistantEyebrow));

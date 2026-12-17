@@ -17,12 +17,16 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\TravelCompanion.Shared\TravelCompanion.Shared.csproj" />
+    <!-- Keep the linked sync services separate from the page tests' same-name doubles. -->
+    <ProjectReference Include="..\TravelCompanion.Mobile.SyncHarness\TravelCompanion.Mobile.SyncHarness.csproj" Aliases="Sync" />
+    <ProjectReference Include="..\TravelCompanion.Mobile.LogoutHarness\TravelCompanion.Mobile.LogoutHarness.csproj" Aliases="Logout" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <ItemGroup>
     <Using Include="Xunit" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\MobileSyncCacheEntry.cs" Link="MobileSyncCacheEntry.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\Services\MobileBootstrapCopies.cs" Link="MobileBootstrapCopies.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\MobileRetryHandler.cs" Link="MobileRetryHandler.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\ReviewPerformancePolicy.cs" Link="ReviewPerformancePolicy.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\DayPlannerStore.cs" Link="DayPlannerStore.cs" />
@@ -30,18 +34,24 @@
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\DayPlannerViewModel.cs" Link="DayPlannerViewModel.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\DayPlannerViewModel.Replacement.cs" Link="DayPlannerViewModel.Replacement.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\ExpenseStore.cs" Link="ExpenseStore.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\Services\ExpenseCsvExport.cs" Link="ExpenseCsvExport.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\Services\InternalTestStore.cs" Link="InternalTestStore.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\ExpenseEditorSnapshot.cs" Link="ExpenseEditorSnapshot.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\MapContentComparison.cs" Link="MapContentComparison.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\Services\FreeMapPinStyle.cs" Link="FreeMapPinStyle.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\LocalUnlockRouting.cs" Link="LocalUnlockRouting.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\BiometricUnlockViewModel.cs" Link="BiometricUnlockViewModel.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\TripSearchIndex.cs" Link="TripSearchIndex.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\TripDayOverview.cs" Link="TripDayOverview.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\PaywallPresentation.cs" Link="PaywallPresentation.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\PaywallViewModel.cs" Link="PaywallViewModel.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\LoginViewModel.cs" Link="LoginViewModel.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\AccountViewModel.cs" Link="AccountViewModel.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\PendingStorePurchaseStore.cs" Link="PendingStorePurchaseStore.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\PendingItineraryActionStore.cs" Link="PendingItineraryActionStore.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\StorePurchaseRecoveryService.cs" Link="StorePurchaseRecoveryService.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\TripPreparationViewModel.cs" Link="TripPreparationViewModel.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\ScheduleViewModel.Offline.cs" Link="ScheduleViewModel.Offline.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\DocsViewModel.cs" Link="DocsViewModel.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\DocsViewModel.Local.cs" Link="DocsViewModel.Local.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\DocsViewModel.Presentation.cs" Link="DocsViewModel.Presentation.cs" />
@@ -49,6 +59,7 @@
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\AssistantRequestScope.cs" Link="AssistantRequestScope.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\AssistantFreeTimeWindow.cs" Link="AssistantFreeTimeWindow.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\TravelChatViewModel.FreeTime.cs" Link="TravelChatViewModel.FreeTime.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\TravelChatViewModel.CardLocalization.cs" Link="TravelChatViewModel.CardLocalization.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\TravelChatViewModel.FreeTime.Options.cs" Link="TravelChatViewModel.FreeTime.Options.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\ILocationService.cs" Link="ILocationService.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\RouteDirectionsUri.cs" Link="RouteDirectionsUri.cs" />
@@ -71,6 +82,7 @@
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\TripPreparationOrganizerStore.cs" Link="TripPreparationOrganizerStore.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\ReservationDocumentLinkStore.cs" Link="ReservationDocumentLinkStore.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\OfflineTripManifest.cs" Link="OfflineTripManifest.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\Services\OfflineTripPreparationService.cs" Link="OfflineTripPreparationService.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\TripPreparationProgress.cs" Link="TripPreparationProgress.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\SuggestionScrollOffset.cs" Link="SuggestionScrollOffset.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\PaywallPricePresentation.cs" Link="PaywallPricePresentation.cs" />
@@ -88,6 +100,10 @@
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\FreeMapStore.cs" Link="FreeMapStore.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\FavoritesService.cs" Link="FavoritesService.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\FreeMapViewModel.cs" Link="FreeMapViewModel.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\MapViewModel.cs" Link="MapViewModel.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\RecommendationDetailViewModel.cs" Link="RecommendationDetailViewModel.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\Services\CatalogAccess.cs" Link="CatalogAccess.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\Services\MobileDiscoverStore.cs" Link="MobileDiscoverStore.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\ItineraryEditorContext.cs" Link="ItineraryEditorContext.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\BuilderTripDeletionFlow.cs" Link="BuilderTripDeletionFlow.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\BuilderTripStore.cs" Link="BuilderTripStore.cs" />
@@ -103,6 +119,8 @@
 	<Compile Include="..\..\src\TravelCompanion.Mobile\Services\ItineraryShareFormatter.cs" Link="ItineraryShareFormatter.cs" />
 	<Compile Include="..\..\src\TravelCompanion.Mobile\Services\StraightLineDistanceCache.cs" Link="StraightLineDistanceCache.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\LocalizationResourceManager.cs" Link="LocalizationResourceManager.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\Services\AnalyticsConsentService.cs" Link="AnalyticsConsentService.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\Services\ProductAnalyticsQueueService.cs" Link="ProductAnalyticsQueueService.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\TravelChatCardViewModel.cs" Link="TravelChatCardViewModel.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\TravelChatMessageViewModel.cs" Link="TravelChatMessageViewModel.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\ScheduleActivityLookup.cs" Link="ScheduleActivityLookup.cs" />

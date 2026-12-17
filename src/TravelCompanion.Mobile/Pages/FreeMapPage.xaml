@@ -150,7 +150,13 @@
 
                     <VerticalStackLayout Spacing="4" IsVisible="{Binding ShowMapSummary}">
                         <Label Text="{Binding [UxFreeSelection], Source={x:Static services:LocalizationResourceManager.Instance}}" CharacterSpacing="3" FontSize="10" FontAttributes="Bold" TextColor="{StaticResource EditorialMuted}" />
-                        <Label Text="{Binding MapSummary}" FontFamily="serif" FontSize="20" TextColor="#1A1714" />
+                        <Label IsVisible="{Binding HasNoMarkers}" Text="{Binding [MapNoPlaces], Source={x:Static services:LocalizationResourceManager.Instance}}" FontFamily="serif" FontSize="20" TextColor="{StaticResource Ink}" />
+                        <Grid IsVisible="{Binding HasMarkers}" ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="4">
+                            <Image Source="pin_free.png" WidthRequest="36" HeightRequest="36" AutomationProperties.IsInAccessibleTree="False" />
+                            <Label Grid.Column="1" Text="{Binding FreeCountText}" FontFamily="serif" FontSize="18" TextColor="{StaticResource Ink}" VerticalOptions="Center" />
+                            <Image Grid.Column="2" Source="pin_pass.png" WidthRequest="36" HeightRequest="36" AutomationProperties.IsInAccessibleTree="False" />
+                            <Label Grid.Column="3" Text="{Binding PassCountText}" FontFamily="serif" FontSize="18" TextColor="{StaticResource Ink}" VerticalOptions="Center" />
+                        </Grid>
                         <Label IsVisible="{Binding HasMarkers}" Text="{Binding [UxTapPin], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="13" TextColor="#6E675F" />
                         <Button Text="{Binding [UxCreateTripTrial], Source={x:Static services:LocalizationResourceManager.Instance}}"
                                 Command="{Binding StartFreeBuilderCommand}"

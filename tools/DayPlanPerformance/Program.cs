@@ -12,7 +12,10 @@ foreach (var days in new[] { 1, 3, 7 })
     await database.InitializeAsync();
     DayPlanTestWorld world;
     await using (var seed = database.Open())
-        world = await DayPlanTestWorld.SeedAsync(seed, perCity: 500, existing: 100);
+        world = await DayPlanTestWorld.SeedAsync(seed, existing: 100);
+
+    // The relational planner uses the synthetic source. Count it before timing and filtering.
+    var recommendations = await DayPlanTestWorld.CountSourceItemsAsync(DayPlanTestWorld.Source);
 
     async Task<Sample> Measure()
     {
@@ -38,7 +41,7 @@ foreach (var days in new[] { 1, 3, 7 })
     }
     scenarios.Add(new
     {
-        dayCount = days, recommendations = 1000, existingPlans = 100, warmups = 5, repetitions = 30,
+        dayCount = days, recommendations, existingPlans = 100, warmups = 5, repetitions = 30,
         firstCall, p50Milliseconds = Percentile(sample => sample.Milliseconds, .50),
         p95Milliseconds = Percentile(sample => sample.Milliseconds, .95),
         p50Commands = Percentile(sample => sample.Commands, .50),

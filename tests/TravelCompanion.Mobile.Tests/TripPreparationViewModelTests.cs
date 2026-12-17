@@ -10,6 +10,168 @@ namespace TravelCompanion.Mobile.Tests;
 [Collection("Free map session")]
 public sealed class TripPreparationViewModelTests
 {
+    [Theory]
+    [InlineData("es-ES", "Lugares", false)]
+    [InlineData("en-US", "Places", false)]
+    [InlineData("es-ES", "Lugares", true)]
+    [InlineData("en-US", "Places", true)]
+    public async Task Folder_reports_pending_catalog_date_and_recovery_without_an_extra_download(string culture, string places, bool recoverFromToday)
+    {
+        var resources = LocalizationResourceManager.Instance;
+        var previous = resources.CurrentCulture.Name;
+        await using var f = await Fixture.CreateAsync();
+        try
+        {
+            resources.SetCulture(culture);
+            var trip = f.Session.TripId!.Value;
+            var day = new DateOnly(2026, 1, 1);
+            var destination = new DestinationSummaryDto(Guid.NewGuid(), "City", "city", "XX", "", "");
+            var snapshot = new MobileBootstrapDto(DateTimeOffset.UtcNow, destination,
+                new(f.Session.UserId, f.Session.Email, "Test", [], [], [], []), [], [],
+                new(trip, "Test", "City", day, day, [], 3));
+            f.Bootstrap.Value = snapshot with { CatalogAvailable = false };
+            var events = new List<string>();
+            f.Analytics.Tracked = name => { if (name.StartsWith("offline_download_", StringComparison.Ordinal)) events.Add(name); };
+            await f.ViewModel.LoadPreparationCommand.ExecuteAsync(null);
+            Assert.StartsWith(resources["OfflineNotPrepared"], f.ViewModel.OfflineStatus);
+            await f.ViewModel.PrepareOfflineCommand.ExecuteAsync(null);
+            Assert.Equal("offline_download_failed", Assert.Single(events));
+            Assert.StartsWith(resources["OfflineIncomplete"], f.ViewModel.OfflineStatus);
+            Assert.Contains(places, f.ViewModel.OfflineStatus);
+            var manifest = await f.Offline.GetAsync();
+            Assert.Contains(manifest!.DownloadedAt!.Value.ToLocalTime().ToString("g"), f.ViewModel.OfflineStatus);
+            Connectivity.Current.NetworkAccess = NetworkAccess.None;
+            await f.ReopenAsync();
+            await f.Today.UpdateOfflineStatusAsync();
+            Assert.True(f.Today.ShowOfflineStatus);
+            Assert.StartsWith(f.Today.OfflineStatus, f.ViewModel.OfflineStatus);
+            Assert.Contains(places, f.Today.OfflineStatus);
+            Assert.Equal(1, f.Bootstrap.RefreshRequests);
+            Connectivity.Current.NetworkAccess = NetworkAccess.Internet;
+            f.Bootstrap.Value = snapshot with
+            {
+                Destination = destination with { Id = Guid.NewGuid(), Name = "Next city", Slug = "next" },
+                Schedule = snapshot.Schedule! with { DestinationName = "Next city" }
+            };
+            if (recoverFromToday)
+            {
+                await f.Today.DownloadOfflineCommand.ExecuteAsync(null);
+                await f.ViewModel.LoadPreparationCommand.ExecuteAsync(null);
+            }
+            else
+            {
+                await f.ViewModel.PrepareOfflineCommand.ExecuteAsync(null);
+                await f.Today.UpdateOfflineStatusAsync();
+            }
+            Assert.Equal(["offline_download_failed", "offline_download_completed"], events);
+            Assert.Equal("Next city", f.ViewModel.Destination);
+            Assert.StartsWith(resources["OfflineReady"], f.ViewModel.OfflineStatus);
+            Assert.StartsWith(resources["OfflineReady"], f.Today.OfflineStatus);
+            Assert.StartsWith(f.Today.OfflineStatus, f.ViewModel.OfflineStatus);
+            Assert.DoesNotContain(places, f.ViewModel.OfflineStatus);
+            Assert.True((await f.Offline.GetAsync())!.IsComplete);
+            f.Bootstrap.Value = f.Bootstrap.Value with { Schedule = f.Bootstrap.Value.Schedule! with { Revision = 4 } };
+            await f.ViewModel.LoadPreparationCommand.ExecuteAsync(null);
+            await f.Today.UpdateOfflineStatusAsync();
+            Assert.StartsWith(resources["OfflineUpdate"], f.ViewModel.OfflineStatus);
+            Assert.StartsWith(resources["OfflineUpdate"], f.Today.OfflineStatus);
+            Assert.Equal(2, f.Bootstrap.RefreshRequests);
+            await f.Sessions.SaveAsync(Session());
+            await f.ViewModel.LoadPreparationCommand.ExecuteAsync(null);
+            await f.Today.UpdateOfflineStatusAsync();
+            Assert.Empty(f.ViewModel.OfflineStatus);
+            Assert.False(f.Today.ShowOfflineStatus);
+            Assert.Empty(f.Today.OfflineStatus);
+        }
+        finally { resources.SetCulture(previous); }
+    }
+
+    [Fact]
+    public async Task Foreign_manifest_cannot_contribute_a_date_resource_or_download_count_to_either_panel()
+    {
+        await using var f = await Fixture.CreateAsync();
+        Connectivity.Current.NetworkAccess = NetworkAccess.None;
+        var foreign = new OfflineTripManifest(Guid.NewGuid(), 3, DateTimeOffset.UtcNow,
+            [new("itinerary", "Itinerary", "available"), new("pdf", "Foreign file", "pending")]);
+        await f.Cache.SaveAsync($"offline-preparation-{f.Session.UserId:N}-{f.Session.TripId:N}", foreign);
+        await f.ViewModel.LoadPreparationCommand.ExecuteAsync(null);
+        await f.Today.UpdateOfflineStatusAsync();
+        var resources = LocalizationResourceManager.Instance;
+        Assert.Equal(resources["OfflineNotPrepared"], f.Today.OfflineStatus);
+        Assert.Equal(f.Today.OfflineStatus + "\n" + string.Format(resources["PreparationResources"], 0, 0), f.ViewModel.OfflineStatus);
+        Assert.Equal(0, f.Bootstrap.RefreshRequests);
+    }
+
+    [Fact]
+    public async Task Both_panels_retain_full_pending_document_title_offline()
+    {
+        await using var f = await Fixture.CreateAsync();
+        Connectivity.Current.NetworkAccess = NetworkAccess.None;
+        var title = string.Concat(Enumerable.Repeat("Long document title ", 24)) + "end.pdf";
+        var manifest = new OfflineTripManifest(f.Session.TripId!.Value, 3, DateTimeOffset.UtcNow,
+            [new("itinerary", "Itinerary", "available"), new("pdf", title, "pending")]);
+        await f.Cache.SaveAsync($"offline-preparation-{f.Session.UserId:N}-{f.Session.TripId:N}", manifest);
+        await f.ViewModel.LoadPreparationCommand.ExecuteAsync(null);
+        await f.Today.UpdateOfflineStatusAsync();
+        Assert.Contains(title, f.Today.OfflineStatus);
+        Assert.StartsWith(f.Today.OfflineStatus, f.ViewModel.OfflineStatus);
+        Assert.Equal(0, f.Bootstrap.RefreshRequests);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Interrupted_download_has_one_incomplete_notice_and_stays_incomplete_on_reopen(bool cancel, bool fromFolder)
+    {
+        await using var f = await Fixture.CreateAsync();
+        var events = new List<string>();
+        f.Analytics.Tracked = name => { if (name.StartsWith("offline_download_", StringComparison.Ordinal)) events.Add(name); };
+        f.Bootstrap.Refresh = (_, ct) =>
+        {
+            if (!cancel) throw new IOException("Synthetic interruption");
+            if (fromFolder) f.ViewModel.CancelLoading();
+            else f.Today.CancelLoading();
+            return Task.FromCanceled<MobileBootstrapDto?>(ct);
+        };
+        if (fromFolder)
+        {
+            await f.ViewModel.PrepareOfflineCommand.ExecuteAsync(null);
+            await f.Today.UpdateOfflineStatusAsync();
+            Assert.False(f.ViewModel.HasError);
+            if (!cancel) Assert.StartsWith(f.Today.OfflineStatus, f.ViewModel.OfflineStatus);
+        }
+        else await f.Today.DownloadOfflineCommand.ExecuteAsync(null);
+        Assert.True((await f.Offline.GetAsync())!.Interrupted);
+        Assert.True(f.Today.ShowOfflineStatus);
+        Assert.False(f.Today.HasError);
+        Assert.Equal(LocalizationResourceManager.Instance["OfflineIncomplete"], f.Today.OfflineStatus);
+        Assert.Equal("offline_download_failed", Assert.Single(events));
+
+        Connectivity.Current.NetworkAccess = NetworkAccess.None;
+        await f.ReopenAsync();
+        await f.Today.UpdateOfflineStatusAsync();
+        Assert.Equal(LocalizationResourceManager.Instance["OfflineIncomplete"], f.Today.OfflineStatus);
+        Assert.StartsWith(f.Today.OfflineStatus, f.ViewModel.OfflineStatus);
+        Assert.Equal(1, f.Bootstrap.RefreshRequests);
+    }
+
+    [Fact]
+    public async Task Delayed_today_read_cannot_publish_after_switching_accounts()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var blocked = new TaskCompletionSource<OfflineCacheResult<MobileBootstrapDto>?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Bootstrap.ReadCached = _ => blocked.Task;
+        var loading = f.Today.UpdateOfflineStatusAsync();
+        Assert.False(loading.IsCompleted);
+        await f.Sessions.SaveAsync(Session());
+        blocked.SetResult(null);
+        await loading;
+        Assert.Empty(f.Today.OfflineStatus);
+        Assert.False(f.Today.ShowOfflineStatus);
+    }
+
     [Fact]
     public async Task Pending_optional_analytics_does_not_hold_loading_or_local_mutations()
     {
@@ -132,6 +294,10 @@ public sealed class TripPreparationViewModelTests
         public AuthSessionDto Session { get; } = TripPreparationViewModelTests.Session();
         public TravelCompanionApiClient Api { get; } = new();
         public ProductAnalyticsTracker Analytics { get; } = new();
+        public MobileBootstrapStore Bootstrap { get; } = new();
+        public OfflineCacheService Cache { get; } = new();
+        public OfflineTripPreparationService Offline { get; private set; } = null!;
+        public ScheduleViewModel Today { get; private set; } = null!;
         public TripDocumentStore Documents { get; private set; } = null!;
         public TripPreparationOrganizerStore Organizer { get; private set; } = null!;
         public TripPreparationViewModel ViewModel { get; private set; } = null!;
@@ -141,13 +307,25 @@ public sealed class TripPreparationViewModelTests
             Connectivity.Current.NetworkAccess = NetworkAccess.Internet;
             Shell.Current = new();
             await fixture.Sessions.SaveAsync(fixture.Session);
-            var cache = new OfflineCacheService();
-            fixture.Organizer = new(cache, fixture.Sessions);
-            fixture.Documents = new(cache, fixture.Sessions, fixture.Api, new ReservationDocumentLinkStore(cache, fixture.Sessions));
-            var attachments = new TripDocumentAttachmentService(fixture.Documents, fixture.Organizer, fixture.Sessions, new Picker());
-            fixture.ViewModel = new(fixture.Sessions, fixture.Api, new MobileBootstrapStore(), cache,
-                new OfflineTripPreparationService(), new MobileSyncStateStore(), fixture.Documents, fixture.Organizer, attachments, fixture.Analytics);
+            fixture.BuildStores();
             return fixture;
+        }
+        public async Task ReopenAsync()
+        {
+            ViewModel.CancelLegacyImport();
+            await ViewModel.LegacyImportCompletion;
+            BuildStores();
+            await ViewModel.LoadPreparationCommand.ExecuteAsync(null);
+        }
+        private void BuildStores()
+        {
+            Organizer = new(Cache, Sessions);
+            Documents = new(Cache, Sessions, Api, new ReservationDocumentLinkStore(Cache, Sessions));
+            var attachments = new TripDocumentAttachmentService(Documents, Organizer, Sessions, new Picker());
+            var sync = new MobileSyncStateStore();
+            Offline = new(Sessions, Bootstrap, Api, Cache, Documents, Analytics, sync);
+            Today = new(Sessions, Offline, Bootstrap, sync);
+            ViewModel = new(Sessions, Api, Bootstrap, Cache, Offline, sync, Documents, Organizer, attachments, Analytics);
         }
         public async ValueTask DisposeAsync()
         {

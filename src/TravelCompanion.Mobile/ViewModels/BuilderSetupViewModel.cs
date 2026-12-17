@@ -14,7 +14,6 @@ public sealed partial class BuilderSetupViewModel(
     PendingItineraryActionStore pendingStore,
     MobileBootstrapStore bootstrapStore,
     MobileTodayStore todayStore,
-    MobileSyncStateStore syncStateStore,
     BuilderTripStore builderTripStore,
     ProductAnalyticsTracker analytics) : ViewModelBase
 {
@@ -398,8 +397,11 @@ public sealed partial class BuilderSetupViewModel(
             "Asia/Tokyo",
             _revision,
             Segments.Select(item => item.ToDto()).ToList());
+        var version = sessionService.ContextVersion;
         var token = await sessionService.GetTokenAsync();
+        if (version != sessionService.ContextVersion) return;
         var result = string.IsNullOrWhiteSpace(token) ? null : await apiClient.SaveBuilderTripSetupAsync(token, request, ct);
+        if (version != sessionService.ContextVersion) return;
         if (result?.TripId is null)
         {
             ErrorMessage = Text("SetupDateGaps");
@@ -411,14 +413,18 @@ public sealed partial class BuilderSetupViewModel(
         sessionService.ApplyTrialAccess(result.TrialAccess);
         SetTripId(result.TripId);
         sessionService.MarkTripConfigured(result.TripId.Value, result.Destination);
-        await builderTripStore.SaveAsync(result, ct);
-        await todayStore.InvalidateAllAsync();
-        var schedule = result.Schedule ?? await apiClient.GetScheduleAsync(token!, ct);
-        if (schedule is not null)
+        var configuredVersion = sessionService.ContextVersion;
+        await bootstrapStore.ApplyConfirmedAsync(configuredVersion, result.Revision, async () =>
         {
-            await bootstrapStore.RebindTripAsync(schedule, ct);
-            await syncStateStore.AcknowledgeItineraryVersionAsync(schedule.Revision, ct);
-        }
+            await builderTripStore.SaveAsync(result, ct);
+            if (configuredVersion != sessionService.ContextVersion) return false;
+            await todayStore.InvalidateAllAsync();
+            if (configuredVersion != sessionService.ContextVersion) return false;
+            var schedule = result.Schedule ?? await apiClient.GetScheduleAsync(token!, ct);
+            return configuredVersion == sessionService.ContextVersion && schedule is not null
+                && schedule.Revision >= result.Revision && await bootstrapStore.RebindTripAsync(schedule, ct);
+        });
+        if (configuredVersion != sessionService.ContextVersion || ct.IsCancellationRequested) return;
         if (Shell.Current is AppShell shell) shell.ApplySessionTabs(sessionService);
         if (isNewTrip) await analytics.TrackAsync("trip_created", "setup", tripId: result.TripId, cancellationToken: ct);
         await BuilderSetupNavigation.CloseAsync();

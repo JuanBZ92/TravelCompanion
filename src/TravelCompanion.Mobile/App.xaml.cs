@@ -7,7 +7,11 @@ public partial class App : Application
 		TravelCompanion.Mobile.Services.LocalizationResourceManager.Instance.Initialize();
         var cleanupStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var cleanupAllocation = GC.GetAllocatedBytesForCurrentThread();
-        try { TravelCompanion.Mobile.Services.TripDocumentStore.ClearPreviewsAsync().GetAwaiter().GetResult(); }
+        try
+        {
+            Services.ExpenseCsvExport.ClearAsync().GetAwaiter().GetResult();
+            Services.TripDocumentStore.ClearPreviewsAsync().GetAwaiter().GetResult();
+        }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             Services.ClientDiagnostics.Record("preview_cleanup_failed", exception: exception);
@@ -35,12 +39,15 @@ public partial class App : Application
         PageAppearing += (_, page) => Services.ClientDiagnostics.Record("page_appearing", new() { Page = page.GetType().Name });
 		var syncCoordinator = MauiProgram.Services.GetRequiredService<TravelCompanion.Mobile.Services.OfflineSyncCoordinator>();
 		var purchaseRecovery = MauiProgram.Services.GetRequiredService<TravelCompanion.Mobile.Services.StorePurchaseRecoveryService>();
+        var analytics = MauiProgram.Services.GetRequiredService<Services.ProductAnalyticsQueueService>();
+        analytics.Start();
 		syncCoordinator.Start();
 		var reminders = MauiProgram.Services.GetRequiredService<TravelCompanion.Mobile.Services.ReservationReminderService>();
 		reminders.Start();
 		window.Activated += async (_, _) =>
 		{
             Services.ClientDiagnostics.Record("window_activated");
+            _ = analytics.RetryWithdrawalAsync();
             try
             {
 			    syncCoordinator.TriggerSynchronize();

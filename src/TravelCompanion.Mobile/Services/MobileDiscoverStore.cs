@@ -9,7 +9,8 @@ public sealed class MobileDiscoverStore(
     AuthSessionService sessionService,
     OfflineCacheService offlineCacheService,
     MobileSyncStateStore syncStateStore,
-    ILogger<MobileDiscoverStore> logger)
+    ILogger<MobileDiscoverStore> logger,
+    MobileBootstrapStore? bootstrap = null)
 {
     private static readonly TimeSpan FreshSnapshotLifetime = TimeSpan.FromMinutes(10);
     private bool _invalidated;
@@ -19,6 +20,7 @@ public sealed class MobileDiscoverStore(
     private Guid? _currentUserId;
     private Guid? _currentTripId;
     private string? _currentLocale;
+    private string? _currentAccess;
     private static string Locale => System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
     private readonly InFlightRefresh<ApiCallResult<MobileDiscoverDto>> _refresh = new();
 
@@ -26,12 +28,14 @@ public sealed class MobileDiscoverStore(
         string? destinationSlug = null,
         CancellationToken cancellationToken = default)
     {
-        if (!sessionService.HasKnownValidAccess) return null;
+        if (!sessionService.HasSession || !sessionService.HasKnownValidAccess) return null;
+        var context = CaptureContext(destinationSlug);
         var stopwatch = Stopwatch.StartNew();
         var currentUserId = sessionService.CurrentUserId;
         var currentTripId = sessionService.CurrentTripId;
         var cacheScope = NormalizeCacheScope(destinationSlug);
         if (_current is not null
+            && _currentAccess == context.Access
             && _currentLocale == Locale
             && _currentUserId == currentUserId
             && _currentTripId == currentTripId
@@ -43,7 +47,7 @@ public sealed class MobileDiscoverStore(
                 "Mobile discover memory cache hit in {ElapsedMs}ms. Scope={CacheScope}.",
                 stopwatch.Elapsed.TotalMilliseconds,
                 cacheScope);
-            return new OfflineCacheResult<MobileDiscoverDto>(_current, _currentSavedAt.Value);
+            return await ProjectAsync(_current, _currentSavedAt.Value, context, cancellationToken).ConfigureAwait(false);
         }
 
         var cached = await offlineCacheService.GetAsync<MobileDiscoverDto>(
@@ -58,6 +62,7 @@ public sealed class MobileDiscoverStore(
             stopwatch.Elapsed.TotalMilliseconds,
             cacheScope);
 
+        if (!IsCurrent(context)) return null;
         if (cached is not null)
         {
             var normalized = MobilePayloadNormalizer.Normalize(cached.Value);
@@ -68,14 +73,27 @@ public sealed class MobileDiscoverStore(
             }
 
             _current = normalized;
+            _currentAccess = context.Access;
             _currentLocale = Locale;
             _currentSavedAt = cached.SavedAt;
             _currentUserId = currentUserId;
             _currentTripId = currentTripId;
-            return new OfflineCacheResult<MobileDiscoverDto>(normalized, cached.SavedAt);
+            return await ProjectAsync(normalized, cached.SavedAt, context, cancellationToken).ConfigureAwait(false);
         }
 
         return cached;
+    }
+
+    private async Task<OfflineCacheResult<MobileDiscoverDto>?> ProjectAsync(
+        MobileDiscoverDto value, DateTimeOffset savedAt, CacheContext context, CancellationToken ct)
+    {
+        // Discover contains places, not grants. Recheck against the active bootstrap
+        // before reusing a downloaded selection, including after a restart.
+        var cached = bootstrap is null ? null : await bootstrap.GetCachedAsync(cancellationToken: ct).ConfigureAwait(false);
+        if (!IsCurrent(context)) return null;
+        var grants = cached?.Value.Destination.Id == value.Destination.Id
+            ? CatalogAccess.Active(sessionService, cached.Value.Entitlements, DateTimeOffset.UtcNow) : null;
+        return new(value with { Recommendations = value.Recommendations.Where(p => CatalogAccess.Allows(grants, p)).ToArray() }, savedAt);
     }
 
     public async Task<MobileDiscoverDto?> RefreshAsync(
@@ -110,6 +128,9 @@ public sealed class MobileDiscoverStore(
         var result = await apiClient.GetMobileDiscoverResultAsync(token, destinationSlug, cancellationToken).ConfigureAwait(false);
         if (!result.IsSuccess || result.Value is not { } discover)
         {
+            if (IsCurrent(context))
+                await CatalogAccess.RecordFailureAsync(sessionService, context.UserId, context.TripId,
+                    context.ContextVersion, token, result.Status).ConfigureAwait(false);
             stopwatch.Stop();
             logger.LogWarning(
                 "Mobile discover refresh returned no data after {ElapsedMs}ms.",
@@ -131,6 +152,7 @@ public sealed class MobileDiscoverStore(
         var destinationCacheKey = GetCacheKey(currentUserId, context.TripId, destinationCacheScope);
 
         _current = discover;
+        _currentAccess = context.Access;
         _invalidated = false;
         _currentSavedAt = savedAt;
         _currentUserId = currentUserId;
@@ -165,15 +187,18 @@ public sealed class MobileDiscoverStore(
             destinationCacheScope,
             discover.Recommendations.Count);
 
-        return result;
+        var projected = await ProjectAsync(discover, savedAt, context, cancellationToken).ConfigureAwait(false);
+        return projected is null ? ApiCallResult<MobileDiscoverDto>.TransientFailure() : result with { Value = projected.Value };
     }
 
     public bool HasFreshSnapshot(string? destinationSlug = null, TimeSpan? maxAge = null)
     {
-        if (!sessionService.HasKnownValidAccess) return false;
+        if (!sessionService.HasSession || !sessionService.HasKnownValidAccess) return false;
         var currentUserId = sessionService.CurrentUserId;
         var cacheScope = NormalizeCacheScope(destinationSlug);
         return _current is not null
+            && _currentAccess == sessionService.CatalogCachePrefix
+            && CatalogAccess.Denial(currentUserId, sessionService.CurrentTripId).Length == 0
             && _currentLocale == Locale
             && _currentUserId == currentUserId
             && _currentTripId == sessionService.CurrentTripId
@@ -239,11 +264,13 @@ public sealed class MobileDiscoverStore(
         var scope = NormalizeCacheScope(destinationSlug);
         var contextVersion = sessionService.ContextVersion;
         var generation = Interlocked.Read(ref _generation);
-        return new CacheContext(userId, tripId, locale, contextVersion, generation, $"{contextVersion}:{generation}:{userId}:{tripId}:{locale}:{scope}");
+        var access = sessionService.CatalogCachePrefix;
+        return new CacheContext(userId, tripId, locale, contextVersion, generation, access, $"{contextVersion}:{generation}:{userId}:{tripId}:{locale}:{access}:{scope}");
     }
 
     private bool IsCurrent(CacheContext context) =>
-        context.UserId == sessionService.CurrentUserId
+        sessionService.HasSession && sessionService.HasKnownValidAccess && context.Access == sessionService.CatalogCachePrefix
+        && context.UserId == sessionService.CurrentUserId
         && context.TripId == sessionService.CurrentTripId
         && context.ContextVersion == sessionService.ContextVersion
         && context.Generation == Interlocked.Read(ref _generation)
@@ -251,5 +278,6 @@ public sealed class MobileDiscoverStore(
 
     private void CancelActiveRefresh() => _refresh.Cancel();
 
-    private sealed record CacheContext(Guid? UserId, Guid? TripId, string Locale, long ContextVersion, long Generation, string Key);
+    private sealed record CacheContext(Guid? UserId, Guid? TripId, string Locale, long ContextVersion, long Generation,
+        string Access, string Key);
 }

@@ -77,7 +77,15 @@ public static class MauiProgram
 #endif
 
         var apiBaseUri = ApiEndpointResolver.Resolve();
-        builder.Services.AddSingleton(new HttpClient(new DiagnosticHttpHandler(new MobileRetryHandler(new HttpClientHandler())))
+        var apiHandler = new HttpClientHandler();
+#if INTERNAL_TESTING
+        if (!apiBaseUri.IsLoopback) throw new InvalidOperationException("Internal tests require a loopback API.");
+        apiHandler.AllowAutoRedirect = false;
+        builder.Services.AddSingleton<IStorePurchaseService, InternalTestStore>();
+#else
+        builder.Services.AddSingleton<IStorePurchaseService, NativeStorePurchaseService>();
+#endif
+        builder.Services.AddSingleton(new HttpClient(new DiagnosticHttpHandler(new MobileRetryHandler(apiHandler)))
         {
             BaseAddress = apiBaseUri,
             Timeout = TimeSpan.FromSeconds(20)
@@ -120,7 +128,6 @@ public static class MauiProgram
         builder.Services.AddSingleton<PendingItineraryActionStore>();
         builder.Services.AddSingleton<SessionLogoutService>();
         builder.Services.AddSingleton<ILocationService, LocationService>();
-        builder.Services.AddSingleton<IStorePurchaseService, NativeStorePurchaseService>();
         builder.Services.AddSingleton(LocalizationResourceManager.Instance);
 
         builder.Services.AddTransient<LoginViewModel>();

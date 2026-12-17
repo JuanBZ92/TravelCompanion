@@ -384,15 +384,18 @@ public sealed partial class FreeBuilderTrialTests
     private static async Task<AuthSessionDto> LoginAsync(HttpClient client, string instanceId)
     {
         client.DefaultRequestHeaders.Authorization = null;
+        // Keep readable fixture names stable across logins, in the same format as the mobile client.
+        var installation = new Guid(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(instanceId)).AsSpan(0, 16)).ToString("N");
         var response = await client.PostAsJsonAsync(
             "/api/auth/pin-login",
-            new PinLoginRequestDto("0000", instanceId),
+            new PinLoginRequestDto("0000", installation, SupportsPersistentFree: true),
             JsonOptions);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<AuthSessionDto>(JsonOptions))!;
     }
 
-    private sealed class TrialApiFactory(string? postgresConnection = null, IPasswordHasher<BuilderAccessGrant>? hasher = null,
+    private class TrialApiFactory(string? postgresConnection = null, IPasswordHasher<BuilderAccessGrant>? hasher = null,
         ITransactionalEmailSender? emailSender = null) : WebApplicationFactory<Program>
     {
         private readonly string databaseName = $"free-builder-trial-{Guid.NewGuid():N}";

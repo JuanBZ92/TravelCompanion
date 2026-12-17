@@ -31,7 +31,7 @@ public sealed class FreeMapEndpointTests
         await factory.SeedMapAsync();
         using var client = factory.CreateClient();
 
-        var login = await client.PostAsJsonAsync("/api/auth/pin-login", new PinLoginRequestDto("0000"));
+        var login = await client.PostAsJsonAsync("/api/auth/pin-login", new PinLoginRequestDto("0000", Guid.NewGuid().ToString("N")));
         login.EnsureSuccessStatusCode();
         var session = await login.Content.ReadFromJsonAsync<AuthSessionDto>(JsonOptions);
 
@@ -147,7 +147,7 @@ public sealed class FreeMapEndpointTests
 
     private static async Task<AuthSessionDto> LoginAsync(HttpClient client)
     {
-        var login = await client.PostAsJsonAsync("/api/auth/pin-login", new PinLoginRequestDto("0000"));
+        var login = await client.PostAsJsonAsync("/api/auth/pin-login", new PinLoginRequestDto("0000", Guid.NewGuid().ToString("N")));
         login.EnsureSuccessStatusCode();
         return (await login.Content.ReadFromJsonAsync<AuthSessionDto>(JsonOptions))!;
     }

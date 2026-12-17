@@ -20,7 +20,6 @@ public static class DatabaseSeeder
         _ = passwordHasher;
 
         var japan = await EnsureJapanDestinationAsync(dbContext);
-        await EnsureFreePreviewAccountAsync(dbContext);
         await EnsureFreeMapCitiesAsync(dbContext, japan.Id);
         await EnsureBuilderDemoAccessAsync(
             dbContext,
@@ -76,23 +75,6 @@ public static class DatabaseSeeder
         grant.PinHash = pinHasher.HashPassword(grant, pin);
         dbContext.AppUsers.Add(user);
         dbContext.BuilderAccessGrants.Add(grant);
-    }
-
-    private static async Task EnsureFreePreviewAccountAsync(TravelCompanionDbContext dbContext)
-    {
-        if (await dbContext.AppUsers.AnyAsync(user => user.Email == FreePreviewAccountService.AccountEmail))
-        {
-            return;
-        }
-
-        dbContext.AppUsers.Add(new AppUser
-        {
-            Id = Guid.Parse("00000000-0000-0000-0000-000000000001"),
-            Email = FreePreviewAccountService.AccountEmail,
-            DisplayName = "YUKU Preview",
-            PasswordHash = string.Empty,
-            MustChangePassword = false
-        });
     }
 
     private static async Task EnsureFreeMapCitiesAsync(

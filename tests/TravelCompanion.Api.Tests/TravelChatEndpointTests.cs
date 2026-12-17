@@ -159,6 +159,107 @@ public sealed partial class TravelChatEndpointTests
     }
 
     [Theory]
+    [InlineData("/api/ai/save_itinerary_item", "/api/ai/save-itinerary-item")]
+    [InlineData("/api/ai/save-itinerary-item", "/api/ai/save_itinerary_item")]
+    public async Task SaveItinerary_legacy_body_and_replay_stay_in_the_selected_trip(string route, string retryRoute)
+    {
+        await using var factory = new TravelCompanionApiFactory();
+        var fixture = await factory.SeedAssistantSaveAsync();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", fixture.Token);
+        // An older client omits ExpectedTripId entirely. Only the inactive trip covers October 11.
+        var request = new
+        {
+            fixture.RecommendationId, Date = new DateOnly(2026, 10, 6), StartsAt = new TimeOnly(11, 0),
+            ClientMutationId = Guid.NewGuid()
+        };
+        using var outside = await client.PostAsJsonAsync(route, request with { Date = new DateOnly(2026, 10, 11) });
+        Assert.Equal(HttpStatusCode.BadRequest, outside.StatusCode);
+
+        using var first = await client.PostAsJsonAsync(route, request);
+        first.EnsureSuccessStatusCode();
+        // Retry through the other alias before consuming the original acknowledgement.
+        using var retry = await client.PostAsJsonAsync(retryRoute, request);
+        retry.EnsureSuccessStatusCode();
+        var saved = await retry.Content.ReadFromJsonAsync<SaveItineraryItemResponse>(SnapshotJsonOptions);
+        Assert.NotNull(saved);
+        Assert.True(saved.Saved);
+        Assert.NotNull(saved.Item);
+        Assert.Equal(1, saved.Revision);
+        var original = await first.Content.ReadFromJsonAsync<SaveItineraryItemResponse>(SnapshotJsonOptions);
+        Assert.Equal(original?.Item?.Id, saved.Item.Id);
+
+        foreach (var wrongTrip in new[] { fixture.OtherTripId, fixture.ForeignTripId })
+        {
+            using var mismatch = await client.PostAsJsonAsync(route, new SaveItineraryItemRequest(
+                request.RecommendationId, request.Date, request.StartsAt, null, request.ClientMutationId,
+                ExpectedTripId: wrongTrip), SnapshotJsonOptions);
+            Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
+            var denied = await mismatch.Content.ReadFromJsonAsync<SaveItineraryItemResponse>(SnapshotJsonOptions);
+            Assert.NotNull(denied);
+            Assert.False(denied.Saved);
+            Assert.Null(denied.Item);
+        }
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TravelCompanionDbContext>();
+        var reservation = Assert.Single(await db.Reservations.Where(item => item.RecommendationId != null).ToListAsync());
+        Assert.Equal(saved.Item.Id, reservation.Id);
+        Assert.Equal(request.ClientMutationId, reservation.ClientMutationId);
+        Assert.Equal(request.RecommendationId, reservation.RecommendationId);
+        Assert.Equal(fixture.SelectedTripId, reservation.TripId);
+        var signal = Assert.Single(await db.RecommendationInteractionSignals.ToListAsync());
+        Assert.Equal(fixture.SelectedTripId, signal.TripId);
+        Assert.Equal(request.RecommendationId, signal.RecommendationId);
+        Assert.Equal(RecommendationSignal.Saved, signal.Signal);
+        Assert.All(await db.Trips.ToListAsync(), trip =>
+            Assert.Equal(trip.Id == fixture.SelectedTripId ? 1 : 0, trip.PlanRevision));
+    }
+
+    [Theory]
+    [InlineData("anonymous", HttpStatusCode.Unauthorized)]
+    [InlineData("curated", HttpStatusCode.Forbidden)]
+    [InlineData("read-only", HttpStatusCode.Forbidden)]
+    [InlineData("unbound", HttpStatusCode.Forbidden)]
+    [InlineData("archived", HttpStatusCode.BadRequest)]
+    [InlineData("foreign", HttpStatusCode.BadRequest)]
+    public async Task SaveItinerary_cannot_fall_back_to_another_owned_trip(string scenario, HttpStatusCode expected)
+    {
+        await using var factory = new TravelCompanionApiFactory();
+        var fixture = await factory.SeedAssistantSaveAsync();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TravelCompanionDbContext>();
+        var session = await db.AppUserSessions.SingleAsync();
+        var selected = await db.Trips.SingleAsync(item => item.Id == fixture.SelectedTripId);
+        switch (scenario)
+        {
+            case "curated": session.AccessMode = SessionAccessMode.Trip; break;
+            case "read-only": session.AccessMode = SessionAccessMode.BuilderReadOnly; break;
+            case "unbound":
+                session.TripId = null;
+                (await db.BuilderAccessGrants.SingleAsync()).TripId = null;
+                break;
+            case "archived": selected.IsArchived = true; break;
+            case "foreign":
+                selected.AppUserId = (await db.Trips.SingleAsync(item => item.Id == fixture.ForeignTripId)).AppUserId;
+                break;
+        }
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var count = await db.Reservations.CountAsync();
+        using var client = factory.CreateClient();
+        if (scenario != "anonymous")
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", fixture.Token);
+        using var response = await client.PostAsJsonAsync("/api/ai/save_itinerary_item",
+            new SaveItineraryItemRequest(fixture.RecommendationId, new(2026, 10, 6), new(11, 0), null, Guid.NewGuid()),
+            SnapshotJsonOptions);
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(count, await db.Reservations.CountAsync());
+        Assert.Empty(await db.RecommendationInteractionSignals.ToListAsync());
+        Assert.All(await db.Trips.ToListAsync(), trip => Assert.Equal(0, trip.PlanRevision));
+    }
+
+    [Theory]
     [InlineData("es-ES", "Además, hay una reserva más.")]
     [InlineData("en-US", "There is 1 more reservation.")]
     public async Task Agenda_uses_only_the_selected_trip_and_preserves_legitimate_matching_reservations(
@@ -596,6 +697,29 @@ public sealed partial class TravelChatEndpointTests
             session.LastSeenAt = DateTimeOffset.UtcNow;
             await dbContext.SaveChangesAsync();
             return token;
+        }
+
+        public async Task<(string Token, Guid RecommendationId, Guid SelectedTripId, Guid OtherTripId,
+            Guid ForeignTripId)> SeedAssistantSaveAsync()
+        {
+            var fixture = await SeedOverlappingAgendaTripsAsync();
+            using var scope = Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<TravelCompanionDbContext>();
+            var session = await db.AppUserSessions.SingleAsync();
+            session.AccessMode = SessionAccessMode.Builder;
+            var recommendation = await db.Recommendations.SingleAsync();
+            foreach (var trip in await db.Trips.ToListAsync())
+            {
+                trip.ExperienceMode = ExperienceMode.SelfServiceBuilder;
+                if (trip.Id == fixture.OtherTripId) trip.EndsOn = trip.EndsOn.AddDays(1);
+            }
+            db.BuilderAccessGrants.Add(new BuilderAccessGrant
+            {
+                Id = Guid.NewGuid(), AppUserId = session.UserId, TripId = session.TripId,
+                DestinationId = recommendation.DestinationId, Status = BuilderAccessStatus.Active
+            });
+            await db.SaveChangesAsync();
+            return (fixture.Token, recommendation.Id, fixture.SelectedTripId, fixture.OtherTripId, fixture.ForeignTripId);
         }
 
         public async Task<(string Token, Guid SessionId, Guid SelectedTripId, Guid OtherTripId,

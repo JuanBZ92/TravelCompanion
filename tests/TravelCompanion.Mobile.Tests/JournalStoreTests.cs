@@ -255,6 +255,7 @@ public sealed class JournalStoreTests
             var writes = 0; disk.BeforeSave = () => ++writes == 2 ? throw new IOException("No space") : Task.CompletedTask;
             Assert.Equal(legacy.Thumbnail, await store.PhotoAsync(scope, photo.Id, true));
             Assert.True(disk.Entries.ContainsKey(prefix + photo.Id));
+            Assert.True(disk.Entries.ContainsKey(prefix + "photo-" + photo.Id));
             disk.BeforeSave = null;
             Assert.Equal(legacy.Image, await store.PhotoAsync(scope, photo.Id));
             Assert.Equal(legacy.Thumbnail, await store.PhotoAsync(scope, photo.Id, true));
@@ -284,6 +285,35 @@ public sealed class JournalStoreTests
             Assert.Equal(legacy.Thumbnail, await store.PhotoAsync(scope, photo.Id, true));
             Assert.False(disk.Entries.ContainsKey(prefix + photo.Id));
             Assert.Equal(photo.Id, Assert.Single(await store.ReadConfirmedLocalAsync(scope)).Images[0].Id);
+        }
+        finally { sessions.Clear(); }
+    }
+
+    [Fact]
+    public async Task Link_stops_before_copying_the_thumbnail_if_the_trip_changes_during_the_photo_write()
+    {
+        var sessions = new AuthSessionService();
+        var disk = new OfflineCacheService();
+        var store = new JournalStore(disk, sessions, new());
+        try
+        {
+            var account = Session();
+            await sessions.SaveAsync(account);
+            var source = store.Scope();
+            var memory = Memory(source.TripId);
+            await store.SaveAsync(source, memory, "Source");
+            await store.AddPhotosAsync(source, memory, [new FileResult()]);
+            var linked = account with { UserId = Guid.NewGuid(), LinkedFromUserId = account.UserId };
+            var next = account with { TripId = Guid.NewGuid() };
+            var started = 0;
+            disk.BeforeSave = () => ++started == 1 ? sessions.SaveAsync(next) : Task.CompletedTask;
+            await Assert.ThrowsAsync<OperationCanceledException>(() => store.TransferLinkedTripAsync(linked));
+            Assert.Equal(1, started);
+            Assert.Equal(next.TripId, sessions.CurrentTripId);
+            disk.BeforeSave = null;
+            await sessions.SaveAsync(account);
+            var retained = Assert.Single(await store.ReadConfirmedLocalAsync(store.Scope()));
+            Assert.Single(retained.Images);
         }
         finally { sessions.Clear(); }
     }
@@ -694,6 +724,48 @@ public sealed class JournalStoreTests
             await store.SaveAsync(scope, preview, "Mi recuerdo personal");
             var retained = Assert.Single(await store.LoadAsync(scope, [item with { Notes = "" }], false, default));
             Assert.Equal("Mi recuerdo personal", retained.Text);
+        }
+        finally { sessions.Clear(); }
+    }
+
+    [Fact]
+    public async Task Free_preview_keeps_journal_local_until_the_same_trip_can_synchronize()
+    {
+        var sessions = new AuthSessionService();
+        var api = new TravelCompanionApiClient();
+        var store = new JournalStore(new(), sessions, api);
+        try
+        {
+            var paid = Session();
+            await sessions.SaveAsync(paid with { AccessMode = SessionAccessMode.FreeMapPreview, ExperienceMode = ExperienceMode.FreePreview });
+            var scope = store.Scope();
+            var memory = Memory(scope.TripId);
+            var reads = 0;
+            var writes = 0;
+            api.FetchJournal = () => { reads++; return Task.FromResult(new List<JournalNoteDto>()); };
+            api.SaveJournal = request =>
+            {
+                writes++;
+                return Task.FromResult(new JournalSaveResult(true, memory.Note with { Notes = request.Notes, Revision = 1 }));
+            };
+            await store.SaveAsync(scope, memory, "Local");
+            store.RequestSynchronization(scope);
+            await store.ReplayPendingAsync(default);
+            var local = Assert.Single(await store.LoadAsync(scope, [], true, default));
+            Assert.Equal((0, 0), (reads, writes));
+            Assert.NotNull(local.Pending);
+            var state = store.GetSynchronizationState(scope);
+            Assert.Equal(JournalSynchronizationState.LocalOnly, state);
+            Assert.False(JournalText.ShouldRetrySynchronization(local, state));
+            Assert.Equal(JournalText.Get("JournalLocalOnly"), JournalText.SynchronizationStatus(local, state));
+            await sessions.SaveAsync(Session());
+            await store.ReplayPendingAsync(default);
+            Assert.Equal(0, writes);
+            await sessions.SaveAsync(paid);
+            await store.ReplayPendingAsync(default);
+            await store.ReplayPendingAsync(default);
+            Assert.Equal((1, 1), (reads, writes));
+            Assert.Null(Assert.Single(await store.LoadAsync(store.Scope(), [], false, default)).Pending);
         }
         finally { sessions.Clear(); }
     }

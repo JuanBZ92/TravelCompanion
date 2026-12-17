@@ -84,7 +84,8 @@ public sealed class TripWorkbookImportServiceTests
         var cafe = CreateRecommendation(destinationId, "Cafe One", "Tokyo", ["food", "cafe", "breakfast"]);
         dbContext.Recommendations.AddRange(ramen, cafe);
         await dbContext.SaveChangesAsync();
-        var service = CreateService(dbContext);
+        var log = new CapturedLog<TripWorkbookImportService>();
+        var service = new TripWorkbookImportService(dbContext, new PasswordHasher<Trip>(), log);
         var workbookBytes = await CreateImportWorkbookAsync(
             service,
             pin: "246802",
@@ -114,6 +115,10 @@ public sealed class TripWorkbookImportServiceTests
         Assert.True(reimport.Imported);
         Assert.True(reimport.UpdatedTrip);
         Assert.Equal(3, reimport.CreatedReservations);
+        Assert.NotNull(preview.TripExternalId);
+        Assert.Equal(2, log.Output.Count(value => value == "ReservationCount=3"));
+        Assert.DoesNotContain(log.Output, value => value.Contains(preview.TripExternalId)
+            || value.Contains("ExternalId") || value.Contains("246802"));
 
         var trip = await dbContext.Trips
             .Include(existing => existing.AppUser)

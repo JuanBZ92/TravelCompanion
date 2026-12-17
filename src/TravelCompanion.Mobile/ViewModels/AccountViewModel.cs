@@ -17,13 +17,20 @@ public sealed partial class AccountViewModel(
     PendingStorePurchaseStore pendingPurchases) : ViewModelBase
 {
     private string _email = string.Empty;
-    private bool _emailVerified;
-    private bool _behaviorAnalyticsEnabled;
+    private bool _emailVerified = sessions.EmailVerified;
+    private bool _behaviorAnalyticsEnabled = analyticsConsent.IsGranted;
+    private Guid? _consentOwner = sessions.CurrentUserId;
+    private int _consentChange;
 
     public ObservableCollection<AccountTripItem> Trips { get; } = [];
     public string PageTitle => Resource("TabAccount");
     public string Email { get => _email; private set => SetProperty(ref _email, value); }
-    public bool EmailVerified { get => _emailVerified; private set => SetProperty(ref _emailVerified, value); }
+    public bool EmailVerified
+    {
+        get => _emailVerified;
+        private set { if (SetProperty(ref _emailVerified, value)) OnPropertyChanged(nameof(CanVerifyEmail)); }
+    }
+    public bool CanVerifyEmail => !EmailVerified;
     public bool HasTrips => Trips.Count > 0;
     public bool HasNoTrips => !HasTrips;
     public string UnlockMethodLabel => Resource(sessions.PreferredUnlockMethod == DeviceUnlockMethod.Biometric
@@ -35,32 +42,57 @@ public sealed partial class AccountViewModel(
         get => _behaviorAnalyticsEnabled;
         set
         {
-            if (!SetProperty(ref _behaviorAnalyticsEnabled, value)) return;
-            analyticsConsent.IsGranted = value;
-            if (!value && sessions.CurrentUserId is { } userId)
-                _ = analyticsQueue.RemoveForUserAsync(userId);
-            _ = PersistAnalyticsConsentAsync(value);
+            if (!sessions.HasSession || sessions.CurrentUserId != _consentOwner || value == _behaviorAnalyticsEnabled) return;
+            _behaviorAnalyticsEnabled = value;
+            _ = PersistAnalyticsConsentAsync(value, ++_consentChange);
+            OnPropertyChanged();
         }
     }
 
+    private sealed class AccountContext(AuthSessionService session)
+    {
+        public long Version { get; private set; } = session.ContextVersion;
+        public Guid? UserId { get; private set; } = session.CurrentUserId;
+        public Guid? TripId { get; private set; } = session.CurrentTripId;
+
+        public bool IsCurrent(CancellationToken ct) => !ct.IsCancellationRequested && session.HasSession
+            && UserId.HasValue && session.CurrentUserId == UserId && session.CurrentTripId == TripId
+            && session.ContextVersion == Version;
+
+        public void Adopt(AuthSessionDto saved, long version)
+        {
+            UserId = saved.UserId;
+            TripId = saved.TripId;
+            Version = version;
+        }
+    }
+
+    private Task LoadForSessionAsync(Func<AccountContext, CancellationToken, Task> action)
+    {
+        var context = new AccountContext(sessions);
+        if (!context.IsCurrent(default)) return Task.CompletedTask;
+        return LoadAsync(async ct =>
+        {
+            try { await action(context, ct); }
+            catch (Exception) when (!context.IsCurrent(ct)) { }
+            finally
+            {
+                // A stale completion must not mark the page as loaded or publish an error.
+                if (!ct.IsCancellationRequested && !context.IsCurrent(ct)) CancelLoading();
+            }
+        });
+    }
+
     [RelayCommand]
-    private Task LoadAccountAsync() => LoadAsync(async cancellationToken =>
+    private Task LoadAccountAsync() => LoadForSessionAsync(async (context, ct) =>
     {
         NotifyUnlockMethod();
+        RefreshConsent();
+        _ = analyticsQueue.RetryWithdrawalAsync();
         var token = await sessions.GetTokenAsync();
+        if (!context.IsCurrent(ct)) return;
         if (string.IsNullOrWhiteSpace(token)) throw new UnauthorizedAccessException();
-        var account = await api.GetAccountAsync(token, cancellationToken)
-            ?? throw new InvalidOperationException(Resource("AccountLoadError"));
-        Email = account.Email;
-        EmailVerified = account.EmailVerified;
-        _behaviorAnalyticsEnabled = account.BehaviorAnalyticsConsent;
-        analyticsConsent.IsGranted = account.BehaviorAnalyticsConsent;
-        OnPropertyChanged(nameof(BehaviorAnalyticsEnabled));
-        Trips.Clear();
-        foreach (var trip in account.Trips)
-            Trips.Add(AccountTripItem.From(trip, sessions.CurrentTripId == trip.TripId));
-        OnPropertyChanged(nameof(HasTrips));
-        OnPropertyChanged(nameof(HasNoTrips));
+        await LoadAccountCoreAsync(context, token, ct, includeProfile: true);
     });
 
     [RelayCommand]
@@ -108,72 +140,105 @@ public sealed partial class AccountViewModel(
     }
 
     [RelayCommand]
-    private Task SelectTripAsync(AccountTripItem? item) => LoadAsync(async cancellationToken =>
+    private Task SelectTripAsync(AccountTripItem? item) => LoadForSessionAsync(async (context, ct) =>
     {
         if (item is null) return;
         var token = await sessions.GetTokenAsync();
+        if (!context.IsCurrent(ct)) return;
         if (string.IsNullOrWhiteSpace(token)) throw new UnauthorizedAccessException();
-        var session = await api.SelectAccountTripAsync(token, item.TripId, cancellationToken)
-            ?? throw new InvalidOperationException(Resource("AccountSelectTripError"));
-        await logout.ResetContentAsync(session.UserId);
-        await sessions.SaveAsync(session);
-        if (Shell.Current is AppShell shell) shell.ApplySessionTabs(sessions);
+        var session = await api.SelectAccountTripAsync(token, item.TripId, ct);
+        if (!context.IsCurrent(ct)) return;
+        if (session is null || session.UserId != context.UserId || session.TripId != item.TripId)
+            throw new InvalidOperationException(Resource("AccountSelectTripError"));
+        if (!await ApplySessionAsync(context, session, ct) || !context.IsCurrent(ct)) return;
         await Shell.Current.GoToAsync(AppShell.GetAuthenticatedLandingRoute(sessions));
     });
 
     [RelayCommand]
-    private async Task ArchiveTripAsync(AccountTripItem? item)
+    private Task ArchiveTripAsync(AccountTripItem? item) => LoadForSessionAsync(async (context, ct) =>
     {
         if (item is null || !item.CanArchive) return;
-        if (!await Shell.Current.DisplayAlertAsync(Resource("AccountArchiveTitle"),
-                Resource("AccountArchiveWarning"), Resource("AccountArchive"), Resource("CommonCancel"))) return;
-        await LoadAsync(async cancellationToken =>
+        var confirmed = await Shell.Current.DisplayAlertAsync(Resource("AccountArchiveTitle"),
+            Resource("AccountArchiveWarning"), Resource("AccountArchive"), Resource("CommonCancel"));
+        if (!confirmed || !context.IsCurrent(ct)) return;
+        var token = await sessions.GetTokenAsync();
+        if (!context.IsCurrent(ct)) return;
+        if (string.IsNullOrWhiteSpace(token)) throw new UnauthorizedAccessException();
+        var updated = await api.ArchiveAccountTripAsync(token, item.TripId, ct);
+        if (!context.IsCurrent(ct)) return;
+        if (updated is null || updated.UserId != context.UserId)
+            throw new InvalidOperationException(Resource("AccountArchiveError"));
+        if (item.TripId == context.TripId)
         {
-            var token = await sessions.GetTokenAsync();
-            if (string.IsNullOrWhiteSpace(token)) throw new UnauthorizedAccessException();
-            var updatedSession = await api.ArchiveAccountTripAsync(token, item.TripId, cancellationToken);
-            if (updatedSession is null)
-                throw new InvalidOperationException(Resource("AccountArchiveError"));
-            if (item.IsCurrent)
-            {
-                await logout.ResetContentAsync(sessions.CurrentUserId);
-                await sessions.SaveAsync(updatedSession);
-                if (Shell.Current is AppShell shell) shell.ApplySessionTabs(sessions);
-                token = updatedSession.Token;
-            }
-            await LoadAccountCoreAsync(token, cancellationToken);
-        });
-    }
+            if (!await ApplySessionAsync(context, updated, ct)) return;
+            token = updated.Token;
+        }
+        await LoadAccountCoreAsync(context, token, ct);
+    });
 
     [RelayCommand]
-    private Task VerifyEmailAsync() => LoadAsync(async cancellationToken =>
+    private Task VerifyEmailAsync() => LoadForSessionAsync(async (context, ct) =>
     {
+        if (!CanVerifyEmail || sessions.EmailVerified) return;
         var token = await sessions.GetTokenAsync();
+        if (!context.IsCurrent(ct)) return;
         if (string.IsNullOrWhiteSpace(token)) throw new UnauthorizedAccessException();
         var email = await Shell.Current.DisplayPromptAsync(
             Resource("AccountRecoverTitle"), Resource("AccountRecoverPrompt"),
             Resource("AccountSendCode"), Resource("CommonCancel"),
-            initialValue: EmailVerified ? Email : string.Empty, keyboard: Keyboard.Email);
-        if (string.IsNullOrWhiteSpace(email)) return;
-        if (await api.RequestEmailCodeAsync(token, email, System.Globalization.CultureInfo.CurrentUICulture.Name, cancellationToken) is null)
-            throw new InvalidOperationException(Resource("AccountCodeSendError"));
+            keyboard: Keyboard.Email);
+        if (!context.IsCurrent(ct) || string.IsNullOrWhiteSpace(email)) return;
+        var requested = await api.RequestEmailCodeAsync(token, email, System.Globalization.CultureInfo.CurrentUICulture.Name, ct);
+        if (!context.IsCurrent(ct)) return;
+        if (requested is null) throw new InvalidOperationException(Resource("AccountCodeSendError"));
         var code = await Shell.Current.DisplayPromptAsync(
             Resource("AccountVerifyTitle"), Resource("AccountVerifyPrompt"),
             Resource("AccountVerify"), Resource("CommonCancel"),
             keyboard: Keyboard.Numeric, maxLength: 6);
-        if (string.IsNullOrWhiteSpace(code)) return;
-        var session = await api.VerifyEmailCodeAsync(token, email, new string(code.Where(char.IsDigit).ToArray()), cancellationToken)
-            ?? throw new InvalidOperationException(Resource("AccountCodeInvalid"));
-        await MauiProgram.Services.GetRequiredService<JournalStore>().TransferLinkedTripAsync(session);
-        await MauiProgram.Services.GetRequiredService<ExpenseStore>().TransferLinkedTripAsync(session);
-        await MauiProgram.Services.GetRequiredService<DayPlannerStore>().DiscardLinkedPreviewAsync(session);
-        await logout.ResetContentAsync(sessions.CurrentUserId);
-        await sessions.SaveAsync(session);
-        if (Shell.Current is AppShell shell) shell.ApplySessionTabs(sessions);
+        if (!context.IsCurrent(ct) || string.IsNullOrWhiteSpace(code)) return;
+        var session = await api.VerifyEmailCodeAsync(token, email, new string(code.Where(char.IsDigit).ToArray()), ct);
+        if (!context.IsCurrent(ct)) return;
+        if (session is null || session.LinkedFromUserId is { } source && source != context.UserId)
+            throw new InvalidOperationException(Resource("AccountCodeInvalid"));
+
+        if (session.LinkedFromUserId.HasValue)
+        {
+            var journal = MauiProgram.Services.GetRequiredService<JournalStore>();
+            if (!context.IsCurrent(ct)) return;
+            await journal.TransferLinkedTripAsync(session);
+            if (!context.IsCurrent(ct)) return;
+            var expenses = MauiProgram.Services.GetRequiredService<ExpenseStore>();
+            if (!context.IsCurrent(ct)) return;
+            await expenses.TransferLinkedTripAsync(session);
+            if (!context.IsCurrent(ct)) return;
+            var planner = MauiProgram.Services.GetRequiredService<DayPlannerStore>();
+            if (!context.IsCurrent(ct)) return;
+            await planner.DiscardLinkedPreviewAsync(session);
+        }
+        if (!await ApplySessionAsync(context, session, ct) || !context.IsCurrent(ct)) return;
+        if (sessions.MustChangePassword)
+        {
+            await Shell.Current.GoToAsync(LocalUnlockRouting.ChangePasswordRoute);
+            return;
+        }
         Email = session.Email;
         EmailVerified = true;
-        await LoadAccountCoreAsync(session.Token, cancellationToken);
+        await LoadAccountCoreAsync(context, session.Token, ct);
     });
+
+    private async Task<bool> ApplySessionAsync(AccountContext context, AuthSessionDto session, CancellationToken ct)
+    {
+        if (!context.IsCurrent(ct)) return false;
+        await logout.ResetContentAsync(context.UserId, expectedContextVersion: context.Version, cancellationToken: ct);
+        if (!context.IsCurrent(ct)) return false;
+        var version = await sessions.SaveIfCurrentAsync(session, context.Version, ct);
+        if (!version.HasValue) return false;
+        context.Adopt(session, version.Value);
+        if (!context.IsCurrent(ct)) return false;
+        RefreshConsent();
+        if (Shell.Current is AppShell shell) shell.ApplySessionTabs(sessions);
+        return true;
+    }
 
     [RelayCommand]
     private async Task DeleteAccountAsync()
@@ -201,29 +266,46 @@ public sealed partial class AccountViewModel(
         });
     }
 
-    private async Task LoadAccountCoreAsync(string token, CancellationToken cancellationToken)
+    private async Task LoadAccountCoreAsync(AccountContext context, string token, CancellationToken ct,
+        bool includeProfile = false)
     {
-        var account = await api.GetAccountAsync(token, cancellationToken)
-            ?? throw new InvalidOperationException(Resource("AccountLoadError"));
+        if (!context.IsCurrent(ct)) return;
+        var consentAtRequest = analyticsConsent.Capture();
+        var account = await api.GetAccountAsync(token, ct);
+        if (!context.IsCurrent(ct)) return;
+        if (account is null || account.UserId != context.UserId)
+            throw new InvalidOperationException(Resource("AccountLoadError"));
+        if (includeProfile)
+        {
+            Email = account.Email;
+            EmailVerified = account.EmailVerified;
+        }
+        if (!context.IsCurrent(ct)) return;
+        if (consentAtRequest is { } snapshot && snapshot.UserId == account.UserId)
+            analyticsQueue.ApplyProfile(snapshot, account.BehaviorAnalyticsConsent);
+        RefreshConsent();
+        if (!context.IsCurrent(ct)) return;
         Trips.Clear();
         foreach (var trip in account.Trips)
-            Trips.Add(AccountTripItem.From(trip, sessions.CurrentTripId == trip.TripId));
+            Trips.Add(AccountTripItem.From(trip, context.TripId == trip.TripId));
         OnPropertyChanged(nameof(HasTrips));
         OnPropertyChanged(nameof(HasNoTrips));
     }
 
-    private async Task PersistAnalyticsConsentAsync(bool granted)
+    private void RefreshConsent()
     {
-        try
-        {
-            var token = await sessions.GetTokenAsync();
-            if (!string.IsNullOrWhiteSpace(token))
-                await api.UpdateAnalyticsConsentAsync(token, granted);
-        }
-        catch
-        {
-            // The local choice is retained and retried the next time the account screen is used.
-        }
+        _consentOwner = sessions.CurrentUserId;
+        _behaviorAnalyticsEnabled = analyticsConsent.IsGranted;
+        OnPropertyChanged(nameof(BehaviorAnalyticsEnabled));
+    }
+
+    private async Task PersistAnalyticsConsentAsync(bool granted, int change)
+    {
+        var context = new AccountContext(sessions);
+        var confirmed = await analyticsQueue.SetConsentAsync(granted);
+        if (!context.IsCurrent(default) || change != _consentChange) return;
+        RefreshConsent();
+        StatusMessage = confirmed ? null : Resource(granted ? "AccountAnalyticsNotEnabled" : "AccountAnalyticsPending");
     }
 
     private static string Resource(string key) => LocalizationResourceManager.Instance.GetString(key);

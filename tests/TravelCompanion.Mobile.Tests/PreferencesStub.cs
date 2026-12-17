@@ -20,11 +20,13 @@ public static class SecureStorage
     public sealed class SecureStore
     {
         private readonly ConcurrentDictionary<string, string> _values = new();
+        public Func<string, Task>? BeforeRead { get; set; }
         public Func<string, Task>? BeforeGet { get; set; }
         public Func<string, string, Task>? BeforeSet { get; set; }
         public Action<string>? BeforeRemove { get; set; }
         public async Task<string?> GetAsync(string key)
         {
+            if (BeforeRead is { } beforeRead) await beforeRead(key);
             var value = _values.GetValueOrDefault(key);
             if (BeforeGet is { } before) await before(key);
             return value;

@@ -10,6 +10,7 @@ public sealed class AuthSessionService
     public event EventHandler? StateChanged;
     private long _contextVersion;
     private long _sessionInvalidationVersion;
+    private Task _logoutFinished = Task.CompletedTask;
     private readonly SemaphoreSlim _sessionWriteGate = new(1, 1);
     private readonly object _sessionStateLock = new();
     private const string UserIdKey = "auth_user_id";
@@ -182,45 +183,57 @@ public sealed class AuthSessionService
         }
     }
 
-    public async Task SaveAsync(AuthSessionDto session) => await SaveCoreAsync(session, null);
+    public async Task SaveAsync(AuthSessionDto session) => await SaveCoreAsync(session, null, default);
 
-    public Task<bool> SaveIfCurrentAsync(AuthSessionDto session, long expectedContextVersion) =>
-        SaveCoreAsync(session, expectedContextVersion);
+    public async Task<bool> SaveIfCurrentAsync(AuthSessionDto session, long expectedContextVersion) =>
+        await SaveIfCurrentAsync(session, expectedContextVersion, default).ConfigureAwait(false) is not null;
 
-    private async Task<bool> SaveCoreAsync(AuthSessionDto session, long? expectedContextVersion)
+    // A continuation must follow the exact session it published, even on re-entry to the same trip.
+    internal Task<long?> SaveIfCurrentAsync(AuthSessionDto session, long expectedContextVersion, CancellationToken ct) =>
+        SaveCoreAsync(session, expectedContextVersion, ct);
+
+    private async Task<long?> SaveCoreAsync(AuthSessionDto session, long? expectedContextVersion, CancellationToken ct)
     {
         long invalidation;
-        lock (_sessionStateLock) invalidation = _sessionInvalidationVersion;
-        await _sessionWriteGate.WaitAsync().ConfigureAwait(false);
+        Task logoutFinished;
+        lock (_sessionStateLock)
+        {
+            invalidation = _sessionInvalidationVersion;
+            logoutFinished = _logoutFinished;
+        }
+        // A new login must not replace the outgoing credential during revocation or cache cleanup.
+        await logoutFinished.WaitAsync(ct).ConfigureAwait(false);
+        await _sessionWriteGate.WaitAsync(ct).ConfigureAwait(false);
         string? stagedKey = null;
         try
         {
             lock (_sessionStateLock)
             {
-                if (invalidation != _sessionInvalidationVersion
-                    || expectedContextVersion.HasValue && expectedContextVersion.Value != _contextVersion) return false;
+                if (ct.IsCancellationRequested || invalidation != _sessionInvalidationVersion
+                    || expectedContextVersion.HasValue && expectedContextVersion.Value != _contextVersion) return null;
             }
             stagedKey = StagedTokenPrefix + Guid.NewGuid().ToString("N");
             // Publish the pointer and profile together only after encrypted token persistence.
             // An obsolete secure-storage continuation never overwrites the active token slot.
             await SecureStorage.Default.SetAsync(stagedKey, session.Token).ConfigureAwait(false);
             string previousKey;
+            long publishedVersion;
             lock (_sessionStateLock)
             {
-                if (invalidation != _sessionInvalidationVersion
+                if (ct.IsCancellationRequested || invalidation != _sessionInvalidationVersion
                     || expectedContextVersion.HasValue && expectedContextVersion.Value != _contextVersion)
                 {
-                    RemoveTokenQuietly(stagedKey);
-                    return false;
+                    return null;
                 }
                 previousKey = Preferences.Default.Get(TokenStorageKey, TokenKey);
                 PublishSession(session, stagedKey);
+                publishedVersion = _contextVersion;
                 stagedKey = null;
             }
             RemoveTokenQuietly(previousKey);
             if (previousKey != TokenKey) RemoveTokenQuietly(TokenKey);
             StateChanged?.Invoke(this, EventArgs.Empty);
-            return true;
+            return publishedVersion;
         }
         finally
         {
@@ -322,6 +335,16 @@ public sealed class AuthSessionService
         }
     }
 
+    internal void ExpireIfCurrent(long expectedVersion)
+    {
+        lock (_sessionStateLock)
+        {
+            if (!HasSession || expectedVersion != _contextVersion) return;
+            Preferences.Default.Set(AccessExpiresAtUtcKey, DateTimeOffset.UnixEpoch.ToString("O"));
+        }
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     public void ApplySyncState(MobileSyncStateDto state)
     {
         lock (_sessionStateLock)
@@ -383,6 +406,54 @@ public sealed class AuthSessionService
         }
     }
 
+    internal async Task LogoutAsync(long expectedContextVersion, Func<Guid?, Task> resetContent,
+        Func<string, CancellationToken, Task> revoke)
+    {
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string storageKey;
+        Guid? userId;
+        lock (_sessionStateLock)
+        {
+            if (expectedContextVersion != _contextVersion || !HasSession) return;
+            storageKey = Preferences.Default.Get(TokenStorageKey, TokenKey);
+            userId = CurrentUserId;
+            BeginLogout();
+            _logoutFinished = finished.Task;
+        }
+
+        var revocation = TryRevokeAsync(storageKey, revoke);
+        try
+        {
+            await resetContent(userId);
+        }
+        finally
+        {
+            try
+            {
+                await revocation;
+                ClearCore(beginLogout: false);
+            }
+            finally { finished.SetResult(); }
+        }
+    }
+
+    private static async Task TryRevokeAsync(string storageKey, Func<string, CancellationToken, Task> revoke)
+    {
+        try
+        {
+            // This read is only for revocation. Ordinary reads must still reject the signed-out session.
+            var token = await SecureStorage.Default.GetAsync(storageKey)
+                .WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(token)) return;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            await revoke(token, timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Storage failure or an offline server cannot prevent local logout.
+        }
+    }
+
     public void BeginLogout()
     {
         lock (_sessionStateLock)
@@ -395,11 +466,13 @@ public sealed class AuthSessionService
         }
     }
 
-    public void Clear()
+    public void Clear() => ClearCore(beginLogout: true);
+
+    private void ClearCore(bool beginLogout)
     {
         lock (_sessionStateLock)
         {
-            BeginLogout();
+            if (beginLogout) BeginLogout();
             Preferences.Default.Remove(UserIdKey);
             Preferences.Default.Remove(EmailKey);
             Preferences.Default.Remove(EmailVerifiedKey);

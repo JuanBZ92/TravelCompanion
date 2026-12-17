@@ -79,6 +79,7 @@ public partial class ItineraryItemEditorPage : ContentPage, IQueryAttributable
     {
         _viewModel.PropertyChanged -= OnValidationChanged;
         _suggestionScroller.Stop();
+        _viewModel.CancelLoading();
         _viewModel.CancelPlaceSearches();
         base.OnDisappearing();
     }

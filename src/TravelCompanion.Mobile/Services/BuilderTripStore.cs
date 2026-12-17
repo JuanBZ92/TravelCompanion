@@ -11,6 +11,7 @@ public sealed class BuilderTripStore(
     ILogger<BuilderTripStore> logger)
 {
     private readonly SemaphoreSlim _loadLock = new(1, 1);
+    private readonly SemaphoreSlim _writes = new(1, 1);
     private BuilderTripSetupDto? _current;
     private long _contextVersion = -1;
 
@@ -26,11 +27,14 @@ public sealed class BuilderTripStore(
         await _loadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (contextVersion != sessionService.ContextVersion) return null;
             if (!forceRefresh && _current is not null && _contextVersion == contextVersion) return _current;
             var key = GetCacheKey();
             if (!forceRefresh)
             {
                 var cached = await offlineCacheService.GetAsync<BuilderTripSetupDto>(key, cancellationToken).ConfigureAwait(false);
+                if (contextVersion != sessionService.ContextVersion) return null;
+                if (_current is not null && _contextVersion == contextVersion) return _current;
                 if (cached is not null)
                 {
                     _current = cached.Value;
@@ -42,12 +46,12 @@ public sealed class BuilderTripStore(
             var setup = await apiClient.GetBuilderTripSetupAsync(token, cancellationToken).ConfigureAwait(false);
             if (setup is null || contextVersion != sessionService.ContextVersion) return null;
             await SaveAsync(setup, cancellationToken).ConfigureAwait(false);
-            return setup;
+            return _contextVersion == contextVersion && contextVersion == sessionService.ContextVersion ? _current : null;
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or IOException)
         {
             logger.LogInformation("Builder setup cache kept after transient failure ({ErrorType}).", exception.GetType().Name);
-            return _current;
+            return _contextVersion == contextVersion && contextVersion == sessionService.ContextVersion ? _current : null;
         }
         finally
         {
@@ -57,20 +61,32 @@ public sealed class BuilderTripStore(
 
     public async Task SaveAsync(BuilderTripSetupDto setup, CancellationToken cancellationToken = default)
     {
-        _current = setup;
-        _contextVersion = sessionService.ContextVersion;
-        var metadata = await syncStateStore.CreateCacheMetadataAsync(
-            "itinerary",
-            setup.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            destinationSlug: setup.Destination,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-        await offlineCacheService.SaveAsync(GetCacheKey(), setup, metadata, cancellationToken).ConfigureAwait(false);
+        var version = sessionService.ContextVersion;
+        var key = GetCacheKey();
+        await _writes.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (version != sessionService.ContextVersion || key != GetCacheKey()) return;
+            if (_contextVersion == version && _current is { } current
+                && current.TripId == setup.TripId && current.Revision > setup.Revision) return;
+            _current = setup;
+            _contextVersion = version;
+            var metadata = await syncStateStore.CreateCacheMetadataAsync(
+                "itinerary",
+                setup.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                destinationSlug: setup.Destination,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (version == sessionService.ContextVersion && ReferenceEquals(_current, setup))
+                await offlineCacheService.SaveAsync(key, setup, metadata, cancellationToken).ConfigureAwait(false);
+        }
+        finally { _writes.Release(); }
     }
 
     public async Task UpdateRevisionAsync(int revision, CancellationToken cancellationToken = default)
     {
-        if (_current is null) return;
-        await SaveAsync(_current with { Revision = revision }, cancellationToken).ConfigureAwait(false);
+        if (_current is not { TripId: { } trip } current || trip != sessionService.CurrentTripId
+            || _contextVersion != sessionService.ContextVersion || revision <= current.Revision) return;
+        await SaveAsync(current with { Revision = revision, Schedule = null }, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task ClearAsync()

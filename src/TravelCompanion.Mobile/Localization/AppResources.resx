@@ -183,7 +183,7 @@
   <data name="AccountEyebrow" xml:space="preserve"><value>YOUR ACCOUNT</value></data>
   <data name="AccountHeadline" xml:space="preserve"><value>Your trips, on every device</value></data>
   <data name="AccountVerified" xml:space="preserve"><value>Verified email</value></data>
-  <data name="AccountVerifyEmail" xml:space="preserve"><value>Verify or change email</value></data>
+  <data name="AccountVerifyEmail" xml:space="preserve"><value>Verify email</value></data>
   <data name="AccountTripsTitle" xml:space="preserve"><value>My trips</value></data>
   <data name="AccountNoTrips" xml:space="preserve"><value>No trips are linked to this account yet.</value></data>
   <data name="AccountCurrentTrip" xml:space="preserve"><value>Current trip</value></data>
@@ -214,6 +214,8 @@
   <data name="AccountAccessPaid" xml:space="preserve"><value>Japan Pass active</value></data>
   <data name="AccountAnalyticsTitle" xml:space="preserve"><value>Help improve YUKU</value></data>
   <data name="AccountAnalyticsDescription" xml:space="preserve"><value>Share anonymous product usage. Chat text, notes, booking codes, and precise locations are never included.</value></data>
+  <data name="AccountAnalyticsPending" xml:space="preserve"><value>Usage sharing is off on this device. We’ll retry notifying the server when connected.</value></data>
+  <data name="AccountAnalyticsNotEnabled" xml:space="preserve"><value>Usage sharing wasn’t enabled. Try again when you’re online.</value></data>
   <data name="CommonContinue" xml:space="preserve"><value>Continue</value></data>
   <data name="AssistantFullDaySaved" xml:space="preserve"><value>{0} plans were added directly to this day.</value></data>
   <data name="AssistantFullDayPartiallySaved" xml:space="preserve"><value>{0} of {1} plans were added. Try again to complete the day without duplicates.</value></data>
@@ -421,6 +423,7 @@ Your way.</value></data>
   <data name="TimedTrialDraft" xml:space="preserve"><value>Draft kept until {0:d MMM}. Activate a pass to continue editing.</value></data>
   <data name="TimedTrialEnded" xml:space="preserve"><value>Your trial ended. Activate a pass to continue.</value></data>
   <data name="OfflinePendingResources" xml:space="preserve"><value>Pending: {0}</value></data>
+  <data name="OfflinePlaces" xml:space="preserve"><value>Places</value></data>
   <data name="SetupSessionExpired" xml:space="preserve"><value>Your session expired. Sign in again.</value></data>
   <data name="SetupLoadFailed" xml:space="preserve"><value>We could not load your trip. Try again shortly.</value></data>
   <data name="SetupTooManyCities" xml:space="preserve"><value>You cannot add more cities than travel days.</value></data>
@@ -579,6 +582,7 @@ Your way.</value></data>
   <data name="JournalExport" xml:space="preserve"><value>Create PDF album</value></data>
   <data name="JournalDateTitle" xml:space="preserve"><value>Memory of {0}</value></data>
   <data name="JournalConflict" xml:space="preserve"><value>Conflict · compare versions</value></data>
+  <data name="JournalLocalOnly" xml:space="preserve"><value>Demo memories are saved only on this device.</value></data>
   <data name="JournalPending" xml:space="preserve"><value>Saved on this device · Text awaiting sync</value></data>
   <data name="JournalSyncing" xml:space="preserve"><value>Saved on this device · Syncing text…</value></data>
   <data name="JournalSynced" xml:space="preserve"><value>Text synced with your account</value></data>
@@ -694,7 +698,7 @@ Your way.</value></data>
   <data name="UxCreateTrip" xml:space="preserve"><value>Create my free itinerary</value></data>
   <data name="UxActivatePass" xml:space="preserve"><value>Activate pass</value></data>
   <data name="UxFreeSelection" xml:space="preserve"><value>FREE PREVIEW</value></data>
-  <data name="UxTapPin" xml:space="preserve"><value>Tap a pin to explore.</value></data>
+  <data name="UxTapPin" xml:space="preserve"><value>Tap a pin to highlight it in gold.</value></data>
   <data name="UxCreateTripTrial" xml:space="preserve"><value>Create my free itinerary · 30 min</value></data>
   <data name="UxHavePass" xml:space="preserve"><value>I already bought the pass</value></data>
   <data name="UxLocationEyebrow" xml:space="preserve"><value>PLACE · YUKU JAPAN</value></data>
@@ -768,6 +772,7 @@ Your way.</value></data>
   <data name="PlannerConnectionError" xml:space="preserve"><value>We could not complete this action. Your proposal is kept; try again.</value></data>
   <data name="PlannerCancelled" xml:space="preserve"><value>Action stopped. Your proposal and selection are kept.</value></data>
   <data name="PlannerLocalSaveFailed" xml:space="preserve"><value>We could not save the proposal on this device.</value></data>
+  <data name="ItemCreationStorageFailed" xml:space="preserve"><value>We couldn't save the change on this device. Nothing was sent. Check device storage and try again.</value></data>
   <data name="PlannerPendingSave" xml:space="preserve"><value>Save awaiting confirmation. Retry to check it without duplicating ideas.</value></data>
   <data name="PlannerSelectionHelp" xml:space="preserve"><value>Your current plans stay. Select the ideas you want to add; they remain flexible for you to choose during your trip.</value></data>
   <data name="PlannerEmptyDay" xml:space="preserve"><value>No new ideas are available for this date.</value></data>
@@ -945,7 +950,8 @@ Your way.</value></data>
   <data name="MapOfflineSaved" xml:space="preserve"><value>Offline · saved {0:dd/MM HH:mm}</value></data>
   <data name="MapRating" xml:space="preserve"><value>Rating {0:0.0}</value></data>
   <data name="MapDistanceFromCenter" xml:space="preserve"><value>{0:0.0} km from the center</value></data>
-  <data name="MapSummaryCounts" xml:space="preserve"><value>{0} free · {1} with a pass</value></data>
+  <data name="MapFreeCount" xml:space="preserve"><value>{0} free</value></data>
+  <data name="MapPassCount" xml:space="preserve"><value>{0} with a pass</value></data>
   <data name="MapLockedPinTitle" xml:space="preserve"><value>YUKU content</value></data>
   <data name="MapSessionRequired" xml:space="preserve"><value>Your session ended. Sign in again to open the map.</value></data>
   <data name="MapOpenFailed" xml:space="preserve"><value>Couldn’t open Google Maps.</value></data>

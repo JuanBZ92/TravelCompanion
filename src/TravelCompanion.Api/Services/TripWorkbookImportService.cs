@@ -262,9 +262,8 @@ public sealed partial class TripWorkbookImportService(
 
         var lodgingCount = reservations.Count(reservation => reservation.Type == ReservationType.Lodging);
         logger.LogInformation(
-            "Trip workbook import complete. TripId={TripId}; ExternalId={ExternalId}; CreatedTrip={CreatedTrip}; ReservationsCreated={ReservationCount}; LodgingCreated={LodgingCount}; AutofillRows={AutofillRows}.",
+            "Trip workbook import complete. TripId={TripId}; CreatedTrip={CreatedTrip}; ReservationsCreated={ReservationCount}; LodgingCreated={LodgingCount}; AutofillRows={AutofillRows}.",
             trip.Id,
-            metadata.TripExternalId,
             createdTrip,
             reservations.Count,
             lodgingCount,
