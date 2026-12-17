@@ -9,6 +9,28 @@ namespace TravelCompanion.Mobile.Tests;
 public sealed class LocalUnlockTests
 {
     [Fact]
+    public async Task Signing_out_blocks_return_to_authenticated_tabs_before_remote_revocation()
+    {
+        var session = new AuthSessionService();
+        try
+        {
+            await session.SaveAsync(Session());
+            var context = session.ContextVersion;
+            Assert.True(LocalUnlockRouting.CanNavigate(session, "//main/map"));
+            session.BeginLogout();
+            Assert.NotEqual(context, session.ContextVersion);
+            Assert.False(LocalUnlockRouting.CanNavigate(session, "//main"));
+            Assert.False(LocalUnlockRouting.CanNavigate(session, "//main/IMPL_schedule/schedule"));
+            Assert.True(LocalUnlockRouting.CanNavigate(session, "//login"));
+            session.Clear();
+            Assert.False(LocalUnlockRouting.CanNavigate(session, "//main/map"));
+            await session.SaveAsync(Session());
+            Assert.True(LocalUnlockRouting.CanNavigate(session, "//main/map"));
+        }
+        finally { session.Clear(); }
+    }
+
+    [Fact]
     public async Task Pin_choice_remains_protected_and_survives_session_updates_password_change_and_restart()
     {
         var session = new AuthSessionService();

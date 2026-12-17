@@ -90,7 +90,7 @@ internal sealed record DayPlanTestWorld(AppUser User, Trip Trip, BuilderAccessGr
                 Id = Guid.NewGuid(), TripId = trip.Id, Title = $"Existing manual plan {i}", Date = Start,
                 StartsAt = new(9, 0), EndsAt = new(22, 0), City = "Tokyo", LocationName = "Synthetic place",
                 Address = "", ConfirmationCode = "", Notes = "", Owner = ItineraryItemOwner.Traveler,
-                Flexibility = ItineraryFlexibility.FixedByTraveler, TimePrecision = ItineraryTimePrecision.Exact
+                Flexibility = ItineraryFlexibility.Flexible, TimePrecision = ItineraryTimePrecision.PeriodOnly
             });
         await db.SaveChangesAsync();
         return new(user, trip, grant);

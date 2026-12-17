@@ -8,8 +8,10 @@ public sealed class TravelCompanionApiClient
     public Func<Task<ApiCallResult<MobileDiscoverDto>>> Discover { get; set; } =
         () => Task.FromResult(ApiCallResult<MobileDiscoverDto>.TransientFailure());
     public Task<ApiCallResult<MobileDiscoverDto>> GetMobileDiscoverResultAsync(string token, string? slug, CancellationToken ct) => Discover();
+    public Func<PlaceSearchRequest, Task<ApiCallResult<IReadOnlyList<RecommendationDto>>>> SearchPlaces { get; set; }
+        = _ => throw new NotSupportedException();
     public Task<ApiCallResult<IReadOnlyList<RecommendationDto>>> SearchPlacesResultAsync(
-        string token, PlaceSearchRequest request, CancellationToken ct) => throw new NotSupportedException();
+        string token, PlaceSearchRequest request, CancellationToken ct) => SearchPlaces(request);
     public Task<RecommendationDto?> GetMobileRecommendationDetailAsync(string token, Guid id, CancellationToken ct) =>
         Task.FromResult<RecommendationDto?>(null);
     public Task<ApiCallResult<RecommendationDto>> GetPlaceDetailResultAsync(string token, Guid id) =>
@@ -35,14 +37,30 @@ public sealed class TravelCompanionApiClient
 
     public Func<Task<BuilderTripSetupDto?>> FetchBuilderSetup { get; set; } = () => Task.FromResult<BuilderTripSetupDto?>(null);
     public List<SaveBuilderTripSetupRequest> BuilderSaveRequests { get; } = [];
-    public Task<BuilderTripSetupDto?> GetBuilderTripSetupAsync(string token, CancellationToken ct) => FetchBuilderSetup();
+    public Task<BuilderTripSetupDto?> GetBuilderTripSetupAsync(string token, CancellationToken ct = default) => FetchBuilderSetup();
+    public Func<Guid?, ItineraryItemMutationRequest, Task<ItineraryItemMutationResponse?>> SaveItinerary { get; set; } =
+        (_, _) => throw new NotSupportedException();
+    public Task<ItineraryItemMutationResponse?> CreateItineraryItemAsync(string token, ItineraryItemMutationRequest request, CancellationToken ct) =>
+        SaveItinerary(null, request);
+    public Task<ItineraryItemMutationResponse?> UpdateItineraryItemAsync(string token, Guid id, ItineraryItemMutationRequest request, CancellationToken ct) =>
+        SaveItinerary(id, request);
     public Task<BuilderTripSetupDto?> SaveBuilderTripSetupAsync(string token, SaveBuilderTripSetupRequest request, CancellationToken ct)
     { BuilderSaveRequests.Add(request); return Task.FromResult<BuilderTripSetupDto?>(null); }
     public Task<TripScheduleDto?> GetScheduleAsync(string token, CancellationToken ct) => Task.FromResult<TripScheduleDto?>(null);
-    public Task<IReadOnlyList<PlaceSuggestionDto>> AutocompleteHotelsAsync(string token, PlaceAutocompleteRequest request, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<PlaceSuggestionDto>>([]);
+    public List<PlaceAutocompleteRequest> HotelSearches { get; } = [];
+    public Func<string, PlaceAutocompleteRequest, CancellationToken, Task<IReadOnlyList<PlaceSuggestionDto>>> Autocomplete { get; set; }
+        = (_, _, _) => Task.FromResult<IReadOnlyList<PlaceSuggestionDto>>([]);
+    public Func<string, PlaceDetailsRequest, CancellationToken, Task<RecommendationDto?>> PlaceDetails { get; set; }
+        = (_, _, _) => Task.FromResult<RecommendationDto?>(null);
+    public Task<IReadOnlyList<PlaceSuggestionDto>> AutocompletePlacesAsync(string token, PlaceAutocompleteRequest request, CancellationToken ct) =>
+        Autocomplete(token, request, ct);
+    public Task<IReadOnlyList<PlaceSuggestionDto>> AutocompleteHotelsAsync(string token, PlaceAutocompleteRequest request, CancellationToken ct)
+    {
+        HotelSearches.Add(request);
+        return AutocompletePlacesAsync(token, request, ct);
+    }
     public Task<RecommendationDto?> GetPlaceDetailsAsync(string token, PlaceDetailsRequest request, CancellationToken ct) =>
-        Task.FromResult<RecommendationDto?>(null);
+        PlaceDetails(token, request, ct);
     public Func<TravelChatRequest, CancellationToken, Task<TravelChatResponse?>> SendTravelChat { get; set; } =
         (_, _) => Task.FromResult<TravelChatResponse?>(null);
     public Task<TravelChatResponse?> SendTravelChatAsync(string token, TravelChatRequest request, CancellationToken ct) =>

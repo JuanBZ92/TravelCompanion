@@ -121,14 +121,16 @@
             IsEnabled="{Binding CanCompare}" Style="{StaticResource EditorialSecondaryButton}"
             MinimumHeightRequest="48" MinimumWidthRequest="48"/>
    </VerticalStackLayout>
-   <Button Text="{Binding RecoverProposalLabel}" Command="{Binding RecoverProposalCommand}" IsVisible="{Binding CanRecoverProposal}" Style="{StaticResource EditorialSecondaryButton}"/>
+   <Button LineBreakMode="WordWrap" Text="{Binding RecoverProposalLabel}" Command="{Binding RecoverProposalCommand}" IsVisible="{Binding CanRecoverProposal}" Style="{StaticResource EditorialSecondaryButton}"/>
+   <Button Text="{Binding RetryLabel}" Command="{Binding RefreshOptionsCommand}" IsVisible="{Binding ShowRetry}" IsEnabled="{Binding IsNotBusy}"
+           Style="{StaticResource EditorialSecondaryButton}" MinimumHeightRequest="48" MinimumWidthRequest="48"/>
    <Grid ColumnDefinitions="24,*,Auto" ColumnSpacing="8" IsVisible="{Binding IsBusy}">
     <ActivityIndicator IsRunning="{Binding IsBusy}" WidthRequest="24"/>
     <Label Grid.Column="1" Text="{Binding BusyMessage}" FontSize="13" TextColor="{StaticResource Muted}" VerticalTextAlignment="Center" LineBreakMode="WordWrap"/>
-    <Button Grid.Column="2" Text="{Binding CancelLabel}" Command="{Binding CancelCommand}" Style="{StaticResource EditorialSecondaryButton}" FontSize="13" Padding="8,10"/>
+    <Button LineBreakMode="WordWrap" Grid.Column="2" Text="{Binding CancelLabel}" Command="{Binding CancelCommand}" Style="{StaticResource EditorialSecondaryButton}" FontSize="13" Padding="8,10"/>
    </Grid>
-   <Button Text="{Binding ApplyLabel}" Command="{Binding ApplyCommand}" IsEnabled="{Binding CanApply}" IsVisible="{Binding ShowApply}" Style="{StaticResource EditorialPrimaryButton}"/>
-   <Button Text="{Binding ViewTripLabel}" Command="{Binding ViewTripCommand}" IsEnabled="{Binding IsNotBusy}" IsVisible="{Binding ShowOpenTrip}" Style="{StaticResource EditorialPrimaryButton}"/>
+   <Button LineBreakMode="WordWrap" Text="{Binding ApplyLabel}" Command="{Binding ApplyCommand}" IsEnabled="{Binding CanApply}" IsVisible="{Binding ShowApply}" Style="{StaticResource EditorialPrimaryButton}"/>
+   <Button LineBreakMode="WordWrap" Text="{Binding ViewTripLabel}" Command="{Binding ViewTripCommand}" IsEnabled="{Binding IsNotBusy}" IsVisible="{Binding ShowOpenTrip}" Style="{StaticResource EditorialPrimaryButton}"/>
   </VerticalStackLayout>
  </Grid>
 </pages:TripScopedPage>

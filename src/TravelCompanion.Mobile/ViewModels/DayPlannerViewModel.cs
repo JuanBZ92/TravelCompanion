@@ -80,6 +80,9 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         .Where(day => day.Stops.Count == 0).Select(day => $"{day.Date:d MMM}: {Text("PlannerEmptyDay")}"));
     public bool HasUnavailableDays => !string.IsNullOrWhiteSpace(UnavailableDays);
     public string NewProposalLabel => Text("PlannerAnother");
+    public string DiscardLabel => Text("PlannerDiscard");
+    public bool CanDiscard => current && IsNotBusy && HasProposal && pendingApplication is null && pendingReplacement is null
+        && (request is null || request.OperationId == proposal?.OperationId);
     public bool CanCompare => current && previousAlternative is not null && proposal is not null && IsNotBusy
         && pendingApplication is null && pendingReplacement is null;
     public string CompareLabel => Text("PlannerCompare");
@@ -120,11 +123,15 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
     public bool ShowOpenTrip => !ShowComparison && SelectedCount == 0 && Days.SelectMany(day => day).Any(stop => stop.IsSaved);
     public bool ShowApply => !ShowComparison && !ShowOpenTrip;
     public int SelectedCount => Days.SelectMany(day => day).Count(stop => stop.IsSelected && !stop.IsSaved);
-    public string ApplyLabel => string.Format(Text("PlannerAddIdeas"), SelectedCount);
+    public string ApplyLabel => SelectedCount == 1 ? Text("PlannerAddOneIdea") : string.Format(Text("PlannerAddIdeas"), SelectedCount);
     public string ResultSummary => proposal is null || proposal.Days.Count == 0 ? ""
         : proposal.Days.Count == 1 ? proposal.Days[0].Date.ToString("dddd d MMMM")
         : $"{proposal.Days[0].Date:d MMM} — {proposal.Days[^1].Date:d MMM}";
-    private static bool Online => Connectivity.Current.NetworkAccess == NetworkAccess.Internet;
+    // The isolated Android review build reaches the local API via adb reverse even without Internet.
+    // Only a successful options request for this trip establishes reachability, never a cached draft.
+    private bool localApiReachable;
+    private bool Online => client.UsesInternalLoopback ? localApiReachable
+        : Connectivity.Current.NetworkAccess == NetworkAccess.Internet;
     public static string Text(string key) => LocalizationResourceManager.Instance[key];
     protected override void OnLoadStateChanged() => NotifyActions();
     partial void OnShowComparisonChanged(bool value) => NotifyActions();
@@ -170,7 +177,8 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
 
     private async Task RefreshOptionsCoreAsync(DateOnly? date, CancellationToken ct, bool useProfile = false, bool refreshSchedule = true)
     {
-        if (!Online) { StatusMessage = Text("PlannerOffline"); NotifyActions(); return; }
+        if (!client.UsesInternalLoopback && !Online) { StatusMessage = Text("PlannerOffline"); NotifyActions(); return; }
+        localApiReachable = false;
         var token = await sessions.GetTokenAsync();
         if (token is null || !current) return;
         var fresh = await client.OptionsAsync(token, ct);
@@ -179,6 +187,7 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         {
             HasOptions = false; Stale = true; StatusMessage = Text("PlannerReadOnly"); NotifyActions(); return;
         }
+        localApiReachable = true;
         // Preserve an unacknowledged generation: the server may already have its canonical result.
         // A save whose response was lost must replay its receipt even if it advanced the revision.
         if (proposal is not null && pendingApplication is null && fresh.Revision != proposalRevision) Stale = true;
@@ -448,6 +457,24 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         _ = RefreshRemindersAsync();
     }, "PlannerSaving");
     [RelayCommand] private void Cancel() => operation?.Cancel();
+    [RelayCommand] private async Task DiscardAsync()
+    {
+        if (!CanDiscard || user is not { } userId || trip is not { } tripId) return;
+        await RunAsync(async ct =>
+        {
+            await store.SaveAsync(userId, tripId, new(options, null, null, [],
+                SelectedDate: DateOnly.FromDateTime(SelectedDate), DayCount: dayCount, Preferences: CurrentPreferences()), ct);
+            if (!current) return;
+            proposal = null;
+            request = proposalRequest = null;
+            previousAlternative = null;
+            seenRecommendations.Clear();
+            Days.Clear();
+            HasProposal = ShowComparison = Stale = false;
+            NotifySelection();
+            await Shell.Current.GoToAsync("..");
+        }, "PlannerDiscard");
+    }
     public void CancelLoadingOperation() => operation?.Cancel();
     public void NotifyNetworkState() => NotifyActions();
     public async Task SaveDraftAsync() { if (current) await PersistSelectionAsync(); }
@@ -473,6 +500,7 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
             if (error.Code == "stale") { Stale = true; request = null; pendingApplication = null; await PersistSelectionAsync(); }
             if (error.Code is "selection" or "operation") { request = null; pendingApplication = null; pendingReplacement = null; await PersistSelectionAsync(); }
             if (error.Code == "access") HasOptions = false;
+            if (error.Code == "unavailable") localApiReachable = false;
             ErrorMessage = error.Code is "stale" or "quota" or "upgrade" or "selection" or "access" or "operation"
                 ? error.Message : Text("PlannerConnectionError");
             if (error.Code is "quota" or "upgrade") await PaywallNavigation.OpenAsync(PaywallEntryPoint.Today, limitReached: true);
@@ -487,11 +515,15 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
             if (current)
             {
                 if (operation.IsCancellationRequested) StatusMessage = Text("PlannerCancelled");
-                else ErrorMessage = Text("PlannerConnectionError");
+                else { localApiReachable = false; ErrorMessage = Text("PlannerConnectionError"); }
             }
         }
         catch (Exception error) when (error is HttpRequestException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        { if (current) ErrorMessage = Text("PlannerConnectionError"); }
+        {
+            if (!current) return;
+            localApiReachable = false;
+            ErrorMessage = Text("PlannerConnectionError");
+        }
         catch (Exception error)
         {
             logger.LogWarning("Planner operation failed. FailureType={FailureType}", error.GetType().Name);
@@ -566,7 +598,8 @@ public sealed class PlannerDayGroup : ObservableCollection<PlannerStopRow>
     {
         Title = day.Date.ToString("dddd d MMMM"); Cities = string.Join(" · ", day.Cities);
         EmptyMessage = day.Stops.Count == 0 ? DayPlannerViewModel.Text("PlannerEmptyDay")
-            : day.MissingMoments.Count == 0 ? "" : DayPlannerViewModel.Text("PlannerPartialDay");
+            : day.MissingMoments.Count == 0 ? "" : string.Format(DayPlannerViewModel.Text("PlannerPartialDay"),
+                string.Join(" · ", day.MissingMoments.Distinct().Select(TripDayOverview.PeriodLabel)));
         foreach (var stop in day.Stops) Add(new(stop, selected.Contains(stop.Id), changed, Cities));
     }
 }

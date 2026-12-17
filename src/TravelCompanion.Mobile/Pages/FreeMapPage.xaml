@@ -41,7 +41,7 @@
                         <Label Text="{Binding [UxMapExplore], Source={x:Static services:LocalizationResourceManager.Instance}}" CharacterSpacing="4" FontSize="10" FontAttributes="Bold" TextColor="{StaticResource EditorialMuted}" />
                         <Label Text="{Binding [UxMapCurated], Source={x:Static services:LocalizationResourceManager.Instance}}" FontFamily="serif" FontSize="25" TextColor="#1A1714" />
                     </VerticalStackLayout>
-                    <Button Grid.Column="1"
+                    <Button LineBreakMode="WordWrap" Grid.Column="1"
                             Text="{Binding [UxChangePin], Source={x:Static services:LocalizationResourceManager.Instance}}"
                             Command="{Binding LogoutCommand}"
                             Style="{StaticResource GhostButton}"
@@ -84,7 +84,8 @@
                 <Label Text="{Binding StatusMessage}" FontSize="12" TextColor="#6E675F" />
             </Border>
 
-            <Border Grid.Row="2" Margin="0,0,0,8" VerticalOptions="End" Style="{StaticResource MapPreviewPanel}" IsVisible="{Binding HasPreview}">
+            <Border x:Name="PreviewPanel" Grid.Row="2" Margin="0,0,0,8" VerticalOptions="End" Style="{StaticResource MapPreviewPanel}"
+                    SizeChanged="OnPreviewSizeChanged" IsVisible="{Binding HasPreview}">
                 <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="6">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" HeightRequest="48" IsVisible="{Binding HasSelection}">
                         <Label Text="{Binding SelectedMarkerPosition}"
@@ -143,28 +144,37 @@
                     <VerticalStackLayout Spacing="6" IsVisible="{Binding IsLockedSelection}">
                         <Label Text="{Binding [UxLockedPlace], Source={x:Static services:LocalizationResourceManager.Instance}}" FontFamily="serif" FontSize="21" TextColor="{StaticResource Ink}" />
                         <Label Text="{Binding [UxLockedPlaceHelp], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="13" TextColor="{StaticResource Muted}" LineHeight="1.2" />
-                        <Button Text="{Binding [UxActivatePass], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding RedeemPassCommand}" Style="{StaticResource EditorialPrimaryButton}" MinimumHeightRequest="48" />
-                        <Button Text="{Binding [UxCreateTrip], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding StartFreeBuilderCommand}" Style="{StaticResource GhostButton}" MinimumHeightRequest="48" />
-                        <Button Text="{Binding [UxMoreActions], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding MoreAccessOptionsCommand}" Style="{StaticResource GhostButton}" MinimumHeightRequest="48" />
+                        <Button LineBreakMode="WordWrap" Text="{Binding [UxActivatePass], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding RedeemPassCommand}" Style="{StaticResource EditorialPrimaryButton}" MinimumHeightRequest="48" />
+                        <Button LineBreakMode="WordWrap" Text="{Binding [UxCreateTrip], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding StartFreeBuilderCommand}" Style="{StaticResource GhostButton}" MinimumHeightRequest="48" />
+                        <Button LineBreakMode="WordWrap" Text="{Binding [UxMoreActions], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding MoreAccessOptionsCommand}" Style="{StaticResource GhostButton}" MinimumHeightRequest="48" />
                     </VerticalStackLayout>
 
                     <VerticalStackLayout Spacing="4" IsVisible="{Binding ShowMapSummary}">
                         <Label Text="{Binding [UxFreeSelection], Source={x:Static services:LocalizationResourceManager.Instance}}" CharacterSpacing="3" FontSize="10" FontAttributes="Bold" TextColor="{StaticResource EditorialMuted}" />
                         <Label IsVisible="{Binding HasNoMarkers}" Text="{Binding [MapNoPlaces], Source={x:Static services:LocalizationResourceManager.Instance}}" FontFamily="serif" FontSize="20" TextColor="{StaticResource Ink}" />
-                        <Grid IsVisible="{Binding HasMarkers}" ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="4">
-                            <Image Source="pin_free.png" WidthRequest="36" HeightRequest="36" AutomationProperties.IsInAccessibleTree="False" />
-                            <Label Grid.Column="1" Text="{Binding FreeCountText}" FontFamily="serif" FontSize="18" TextColor="{StaticResource Ink}" VerticalOptions="Center" />
-                            <Image Grid.Column="2" Source="pin_pass.png" WidthRequest="36" HeightRequest="36" AutomationProperties.IsInAccessibleTree="False" />
-                            <Label Grid.Column="3" Text="{Binding PassCountText}" FontFamily="serif" FontSize="18" TextColor="{StaticResource Ink}" VerticalOptions="Center" />
+                        <Grid IsVisible="{Binding HasMarkers}" ColumnDefinitions="*,*" ColumnSpacing="6">
+                            <Button Text="{Binding FreeCountText}" Command="{Binding SelectFirstMarkerCommand}"
+                                    CommandParameter="{x:Static dtos:FreeMapMarkerAccess.Unlocked}"
+                                    Style="{StaticResource GhostButton}" Padding="32,6,4,6" FontSize="15" LineBreakMode="WordWrap" />
+                            <Image Source="pin_free.png" WidthRequest="30" HeightRequest="30" HorizontalOptions="Start" Margin="4,0"
+                                   InputTransparent="True" AutomationProperties.IsInAccessibleTree="False" />
+                            <Button Grid.Column="1" Text="{Binding PassCountText}" Command="{Binding SelectFirstMarkerCommand}"
+                                    CommandParameter="{x:Static dtos:FreeMapMarkerAccess.Locked}"
+                                    Style="{StaticResource GhostButton}" Padding="32,6,4,6" FontSize="15" LineBreakMode="WordWrap" />
+                            <Image Grid.Column="1" Source="pin_pass.png" WidthRequest="30" HeightRequest="30" HorizontalOptions="Start" Margin="4,0"
+                                   InputTransparent="True" AutomationProperties.IsInAccessibleTree="False" />
                         </Grid>
                         <Label IsVisible="{Binding HasMarkers}" Text="{Binding [UxTapPin], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="13" TextColor="#6E675F" />
                         <Button Text="{Binding [UxCreateTripTrial], Source={x:Static services:LocalizationResourceManager.Instance}}"
                                 Command="{Binding StartFreeBuilderCommand}"
+                                LineBreakMode="WordWrap"
+                                MinimumHeightRequest="48"
+                                Padding="10,12"
                                 Margin="0,8,0,0"
                                 BackgroundColor="#3D3329"
                                 TextColor="White"
                                 CornerRadius="0" />
-                        <Button Text="{Binding [UxHavePass], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                        <Button LineBreakMode="WordWrap" Text="{Binding [UxHavePass], Source={x:Static services:LocalizationResourceManager.Instance}}"
                                 Command="{Binding RedeemPassCommand}"
                                 Style="{StaticResource GhostButton}"
                                 CornerRadius="0" />
@@ -172,7 +182,7 @@
                       </VerticalStackLayout>
                     </ScrollView>
                     <Grid Grid.Row="2" ColumnDefinitions="48,*,48" ColumnSpacing="8" HeightRequest="48" IsVisible="{Binding HasSelection}">
-                        <Button Text="‹"
+                        <Button LineBreakMode="WordWrap" Text="‹"
                                 Command="{Binding SelectPreviousMarkerCommand}"
                                 IsEnabled="{Binding CanBrowseMarkers}"
                                 Style="{StaticResource MapPreviewNavigationButton}"
@@ -189,7 +199,7 @@
                                          Style="{StaticResource MapPreviewIconButton}"
                                          SemanticProperties.Description="{Binding [UxOpenMaps], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                         </HorizontalStackLayout>
-                        <Button Grid.Column="2"
+                        <Button LineBreakMode="WordWrap" Grid.Column="2"
                                 Text="›"
                                 Command="{Binding SelectNextMarkerCommand}"
                                 IsEnabled="{Binding CanBrowseMarkers}"
@@ -202,7 +212,7 @@
             <Border Grid.Row="2" Margin="0,0,0,8" Padding="16" VerticalOptions="End" BackgroundColor="{StaticResource Mist}" Stroke="#B42318" StrokeThickness="1" IsVisible="{Binding HasError}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                     <Label Text="{Binding ErrorMessage}" FontSize="13" TextColor="#B42318" VerticalOptions="Center" />
-                    <Button Grid.Column="1" Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding LoadCommand}" Style="{StaticResource GhostButton}" />
+                    <Button LineBreakMode="WordWrap" Grid.Column="1" Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding LoadCommand}" Style="{StaticResource GhostButton}" />
                 </Grid>
             </Border>
         </Grid>

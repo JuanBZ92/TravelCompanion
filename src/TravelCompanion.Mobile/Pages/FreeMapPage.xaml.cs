@@ -99,6 +99,7 @@ public partial class FreeMapPage : ContentPage
     {
         if (e.PropertyName is nameof(FreeMapViewModel.Preview) or nameof(FreeMapViewModel.SelectedMarker))
         {
+            UpdateMapViewport();
             TryUpdateMap();
             var key = _viewModel.SelectedMarker?.MarkerKey;
             if (_previewSelectionKey != key)
@@ -250,4 +251,14 @@ public partial class FreeMapPage : ContentPage
 
     private void OnPageLayoutSizeChanged(object? sender, EventArgs e) =>
         RecommendationPreviewScroll.MaximumHeightRequest = Math.Clamp(RootLayout.Height * 0.36, 100, 280);
+
+    private void OnPreviewSizeChanged(object? sender, EventArgs e) => UpdateMapViewport();
+
+    private void UpdateMapViewport()
+    {
+        // Center the selected marker in the visible area above the scrollable card.
+        var inset = _viewModel?.HasSelection == true && PreviewPanel.Height > 0
+            ? PreviewPanel.Height + PreviewPanel.Margin.Bottom + 18 : 0;
+        MapContainer.Margin = new Thickness(0, 0, 0, inset);
+    }
 }

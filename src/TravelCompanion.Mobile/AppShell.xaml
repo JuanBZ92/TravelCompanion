@@ -34,7 +34,7 @@
         ContentTemplate="{DataTemplate pages:FreeMapPage}"
         Route="free-map" />
 
-    <TabBar Route="main">
+    <TabBar x:Name="MainTabs" Route="main">
         <ShellContent
             x:Name="ScheduleTab"
             Title="Itinerario"
@@ -66,7 +66,7 @@
             ContentTemplate="{DataTemplate pages:AccountPage}"
             Route="account" />
         <ShellContent x:Name="PassTab" Title="Pase Japón" Icon="tab_pass.svg"
-                      ContentTemplate="{DataTemplate pages:PaywallPage}" Route="pass" IsVisible="False" />
+                      ContentTemplate="{DataTemplate pages:PaywallPage}" Route="pass" />
     </TabBar>
 
 </Shell>

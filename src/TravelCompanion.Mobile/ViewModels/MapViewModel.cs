@@ -43,7 +43,8 @@ public sealed partial class MapViewModel(
     private static string Text(string key) => LocalizationResourceManager.Instance[key];
 
     public string SearchText { get => _searchText; set => SetProperty(ref _searchText, value); }
-    public bool CanSearchGoogle => sessionService.CanSearchGooglePlaces;
+    public bool CanSearchGoogle => sessionService.HasSession && sessionService.HasKnownValidAccess
+        && _loadedMapScope == MapScope && sessionService.CanSearchGooglePlaces;
 
     public IReadOnlyList<RecommendationDto> VisibleNearbyRecommendations
     {
@@ -179,7 +180,7 @@ public sealed partial class MapViewModel(
     public bool CanAddToItinerary => sessionService.CanEditItinerary;
     public string PageSummary => TotalItems == 0
         ? Text("MapNoPlaces")
-        : string.Format(Text("MapPageSummary"), CurrentPage, TotalPages, TotalItems);
+        : string.Format(Text(TotalItems == 1 ? "MapPageSinglePlace" : "MapPageSummary"), CurrentPage, TotalPages, TotalItems);
 
     public void ResetForNewSession()
     {
@@ -382,16 +383,18 @@ public sealed partial class MapViewModel(
         var operation = new CancellationTokenSource();
         _searchCancellation = operation;
         var contextVersion = sessionService.ContextVersion;
+        bool Current() => !operation.IsCancellationRequested && ReferenceEquals(_searchCancellation, operation)
+            && sessionService.ContextVersion == contextVersion && CanSearchGoogle
+            && string.Equals(SearchText?.Trim(), searchQuery, StringComparison.Ordinal);
         try
         {
             var token = await sessionService.GetTokenAsync();
-            if (string.IsNullOrWhiteSpace(token)) return;
+            if (string.IsNullOrWhiteSpace(token) || !Current()) return;
             var result = await apiClient.SearchPlacesResultAsync(
                 token,
                 new PlaceSearchRequest(searchQuery, IncludeGoogle: true),
                 operation.Token);
-            if (operation.IsCancellationRequested || !ReferenceEquals(_searchCancellation, operation)
-                || sessionService.ContextVersion != contextVersion) return;
+            if (!Current()) return;
             if (result.IsUnauthorized)
             {
                 sessionService.Clear();
@@ -403,10 +406,6 @@ public sealed partial class MapViewModel(
                 StatusMessage = Text("MapGoogleUnavailable");
                 return;
             }
-            if (operation.IsCancellationRequested
-                || !ReferenceEquals(_searchCancellation, operation)
-                || sessionService.ContextVersion != contextVersion
-                || !string.Equals(SearchText.Trim(), searchQuery, StringComparison.Ordinal)) return;
             _searchResults = results.Where(IsUnlocked).ToArray();
             if (_externalSearchCache.Count >= 20)
             {
@@ -423,8 +422,7 @@ public sealed partial class MapViewModel(
         catch (Exception exception)
         {
             logger.LogError(exception, "Map place search failed.");
-            if (!operation.IsCancellationRequested && ReferenceEquals(_searchCancellation, operation)
-                && sessionService.ContextVersion == contextVersion) StatusMessage = Text("MapSearchFailed");
+            if (Current()) StatusMessage = Text("MapSearchFailed");
         }
         finally
         {

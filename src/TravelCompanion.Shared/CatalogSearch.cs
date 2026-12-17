@@ -1,10 +1,44 @@
 using System.Globalization;
 using System.Text;
+using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Shared;
 
 public static class CatalogSearch
 {
+    public static IReadOnlyList<PlaceSuggestionDto> Suggest(
+        IEnumerable<RecommendationDto> catalog, string query, IReadOnlyList<string> cities, PlaceAutocompleteMode mode)
+    {
+        static bool Contains(string value, string term) =>
+            CultureInfo.InvariantCulture.CompareInfo.IndexOf(value, term, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+
+        var score = CreateFieldScorer(query);
+        var ranked = catalog
+            .Where(item => item.Id != Guid.Empty && (mode != PlaceAutocompleteMode.Hotel
+                || Contains(item.Category, "hotel")
+                || item.Tags.Any(tag => Contains(tag, "hotel") || Contains(tag, "alojamiento"))))
+            .Where(item => cities.Count == 0 || cities.Any(city => Contains(item.Neighborhood, city)))
+            .Select(item => new
+            {
+                Item = item,
+                Score = score(item.Title,
+                    $"{item.Neighborhood} {item.Category} {item.RefinedType} {string.Join(' ', item.Tags)}",
+                    item.DisplayDescription)
+            })
+            .Where(candidate => candidate.Score > 0)
+            .OrderByDescending(candidate => candidate.Score)
+            .ThenBy(candidate => candidate.Item.Title)
+            .Select(candidate => candidate.Item)
+            .ToList();
+
+        return cities.DefaultIfEmpty().SelectMany(city => ranked
+                .Where(item => city is null || Contains(item.Neighborhood, city))
+                .Take(cities.Count > 1 ? 4 : 8)
+                .Select(item => new PlaceSuggestionDto($"yuku:{item.Id:N}", item.Title, item.Neighborhood,
+                    "YUKU", item.Id, item.Latitude, item.Longitude, city)))
+            .DistinctBy(item => item.PlaceId).ToList();
+    }
+
     public static Func<string, string, string, int> CreateFieldScorer(string query)
     {
         var normalizedScorer = CreateNormalizedFieldScorer(query);

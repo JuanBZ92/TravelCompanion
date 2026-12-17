@@ -47,7 +47,8 @@ public static class TripDayOverview
     public static string PlanTimeLabel(ScheduleItemDto item, DateOnly date) => item.Date < date
         ? LocalizationResourceManager.Instance["DayActivityInProgress"]
         : item.HasExactTime ? item.StartsAt.ToString("HH:mm")
-        : LocalizationResourceManager.Instance[item.EffectivePeriodKey switch
+        : PeriodLabel(item.EffectivePeriodKey);
+    internal static string PeriodLabel(string period) => LocalizationResourceManager.Instance[period switch
         {
             "morning" => "UXAuditPeriodMorning",
             "midday" => "UXAuditPeriodMidday",

@@ -105,6 +105,7 @@
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\CatalogAccess.cs" Link="CatalogAccess.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\MobileDiscoverStore.cs" Link="MobileDiscoverStore.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\ItineraryEditorContext.cs" Link="ItineraryEditorContext.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\ItineraryItemEditorViewModel.cs" Link="ItineraryItemEditorViewModel.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\BuilderTripDeletionFlow.cs" Link="BuilderTripDeletionFlow.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\BuilderTripStore.cs" Link="BuilderTripStore.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\BuilderSetupViewModel.cs" Link="BuilderSetupViewModel.cs" />

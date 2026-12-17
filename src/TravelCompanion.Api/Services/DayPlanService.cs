@@ -67,7 +67,6 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
             if (request.DayCount > 3 || !FreePlanningPolicy.CanPlanDate(trip.StartsOn, request.StartDate)
                 || !FreePlanningPolicy.CanPlanDate(trip.StartsOn, last))
                 throw new DayPlanException(403, "upgrade", "La prueba permite planificar los tres primeros días. Activá el pase para más días.");
-            await freeTrial.RequireEditingAsync(access.User.Id, false, ct);
         }
         var profile = EffectiveProfile(await profiles.GetProfileAsync(access.User.Id, ct), access.User.Id, request.Preferences);
         AssistantUsageLeaseResult lease;
@@ -85,7 +84,7 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
         }
         try
         {
-            var response = await chat.GenerateDayPlansAsync(access.User, request, trip, profile, planning, ct);
+            var response = await chat.GenerateDayPlansAsync(access, request, trip, profile, planning, ct);
             operation.Rows = response.Days.Sum(day => day.Stops.Count);
             var state = new DayPlanProposalState
             {
@@ -117,7 +116,6 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
         if (request.OperationId == Guid.Empty || request.MutationId == Guid.Empty || request.StopId == Guid.Empty
             || request.ExpectedRevision < 0 || request.ExpectedProposalRevision < 0 || request.Locale?.Length > 20)
             throw new DayPlanException(400, "selection", "Elegí una propuesta válida para buscar otra opción.");
-        if (IsTrial(access)) await freeTrial.RequireEditingAsync(access.User.Id, false, ct);
         await using var transaction = db.Database.IsRelational()
             ? await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct) : null;
         // Apply and replacement share the trip lock: the persisted selection can never
@@ -175,7 +173,7 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
         }
         var profile = EffectiveProfile(await profiles.GetProfileAsync(access.User.Id, ct), access.User.Id, state.Preferences);
         var locale = request.Locale ?? state.Locale ?? "es";
-        var replacement = await chat.ReplaceDayPlanStopAsync(access.User, request.OperationId, day, target, trip,
+        var replacement = await chat.ReplaceDayPlanStopAsync(access, request.OperationId, day, target, trip,
             profile, planning, state.SeenRecommendationIds, state.SeenTitles, state.SeenProviderPlaceIds, locale, ct);
         // Access can be revoked while ranking/catalog I/O is in progress; reject before persisting.
         await RequireCurrentGrantAsync(access, request.TripId, ct);
@@ -223,18 +221,12 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
             || request.SelectedStopIds.Any(id => id == Guid.Empty)
             || request.SelectedStopIds.Distinct().Count() != request.SelectedStopIds.Count)
             throw new DayPlanException(400, "selection", "Elegí al menos una propuesta válida para guardar.");
-        if (IsTrial(access)) await freeTrial.RequireEditingAsync(access.User.Id, false, ct);
         // Sort selection for identity; presentation order does not create a different mutation.
         var hash = Hash(request with { SelectedStopIds = request.SelectedStopIds.Order().ToList() });
         await using var transaction = db.Database.IsRelational()
             ? await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct) : null;
         await TripConcurrencyLock.LockAsync(db, request.TripId, ct);
-        var now = DateTimeOffset.UtcNow;
-        var currentGrant = await CurrentGrantQuery(access.User.Id, request.TripId, now).FirstOrDefaultAsync(ct);
-        if (AccessGrantPolicy.ResolveState(currentGrant, now) is not (TrialAccessState.Editing or TrialAccessState.Paid))
-            throw new DayPlanException(403, "upgrade", "El acceso al viaje cambió. Actualizá la sesión para continuar.");
-        if (currentGrant!.IsTrial != IsTrial(access))
-            throw new DayPlanException(403, "access", "El acceso de tu sesión cambió. Seleccioná otra vez el viaje.");
+        await RequireCurrentGrantAsync(access, request.TripId, ct);
         var prior = await db.PlanningApplicationReceipts.AsNoTracking().SingleOrDefaultAsync(item =>
             item.TripId == request.TripId && item.AppUserId == access.User.Id && item.MutationId == request.MutationId, ct);
         if (prior is not null)
@@ -261,10 +253,14 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
         if (IsTrial(access) && selected.Any(item => !FreePlanningPolicy.CanPlanDate(trip.StartsOn, item.Date)))
             throw new DayPlanException(403, "upgrade", "Activá el pase para guardar planes después del tercer día.");
         var ids = selected.Select(item => item.Stop.RecommendationId).ToHashSet();
-        var catalog = (await planning.LoadUnlockedRecommendationsAsync(access.User, [trip.DestinationId], string.Empty, ct, ids))
+        var catalog = (await planning.LoadUnlockedRecommendationsAsync(access.User, [trip.DestinationId],
+            string.Empty, ct, ids, access.Session.AccessMode))
             .ToDictionary(item => item.Id);
+        // The trip lock does not prevent revocation during the catalog read.
+        await RequireCurrentGrantAsync(access, trip.Id, ct);
         if (catalog.Count != ids.Count)
             throw new DayPlanException(409, "stale", "Algún lugar ya no está disponible. Actualizá la propuesta.");
+        var currentCities = TravelChatService.GetDayPlanCityDays(trip).ToDictionary(day => day.Date, day => day.Cities);
         var saved = new List<ScheduleItemDto>();
         var firstTravelerItem = !trip.Reservations.Any(item => item.Owner == ItineraryItemOwner.Traveler);
         var created = 0;
@@ -274,8 +270,14 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
             var recommendation = catalog[stop.RecommendationId];
             var existing = trip.Reservations.FirstOrDefault(item => item.ClientMutationId == stop.Id
                 || item.RecommendationId == recommendation.Id
+                || !string.IsNullOrWhiteSpace(recommendation.ProviderPlaceId) && item.ProviderPlaceId == recommendation.ProviderPlaceId
                 || string.Equals(item.Title, recommendation.Title, StringComparison.OrdinalIgnoreCase));
             if (existing is not null) { saved.Add(TravelerItineraryService.ToDto(existing)); continue; }
+            var city = cities.FirstOrDefault(name => TravelChatService.MatchesDayPlanCity(recommendation, name));
+            if (city is null || !currentCities[date].SequenceEqual(cities, StringComparer.OrdinalIgnoreCase)
+                || TimeOnly.TryParse(stop.Card.StartTime, out var time)
+                    && TravelChatService.OverlapsExactReservation(trip.Reservations, date, time, recommendation.SuggestedDurationMinutes))
+                throw new DayPlanException(409, "stale", "El lugar o el horario cambió. Actualizá la propuesta.");
             var period = TripPlanPeriods.Find(stop.PeriodKey)
                 ?? throw new DayPlanException(400, "selection", "Momento del día inválido.");
             var day = trip.DayPlans.FirstOrDefault(item => item.Date == date);
@@ -300,8 +302,7 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
                 ItemSource = ItineraryItemSource.YukuRecommendation, TimePrecision = ItineraryTimePrecision.PeriodOnly,
                 Flexibility = ItineraryFlexibility.Flexible, DurationMinutes = recommendation.SuggestedDurationMinutes,
                 Date = date, StartsAt = period.StartsAt, Title = recommendation.Title,
-                City = cities.FirstOrDefault(city => recommendation.Neighborhood.Contains(city, StringComparison.OrdinalIgnoreCase)
-                    || recommendation.Description.Contains(city, StringComparison.OrdinalIgnoreCase)) ?? day.City,
+                City = city,
                 LocationName = recommendation.Title, Address = recommendation.Neighborhood,
                 ConfirmationCode = "AI-PLAN", Notes = string.Empty, SourceName = "Yuku",
                 TimeZoneId = trip.TimeZoneId, SortOrder = block.Reservations.Count
@@ -404,9 +405,10 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
             .Select(value => value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Take(3).ToList()
     };
     private static bool IsTrial(TravelerAccessContext access) => access.Session.AccessMode == SessionAccessMode.FreeMapPreview;
-    private Task<TrialAccessStatusDto?> TrialStatusAsync(TravelerAccessContext access, CancellationToken ct) =>
-        IsTrial(access) ? TrialStatusCoreAsync(access.User.Id, ct) : Task.FromResult<TrialAccessStatusDto?>(null);
-    private async Task<TrialAccessStatusDto?> TrialStatusCoreAsync(Guid userId, CancellationToken ct) => await freeTrial.GetStatusAsync(userId, ct);
+    private async Task<TrialAccessStatusDto?> TrialStatusAsync(TravelerAccessContext access, CancellationToken ct) =>
+        IsTrial(access)
+            ? await freeTrial.GetStatusAsync(await freeTrial.GetTripGrantAsync(access.User.Id, access.TripId, ct), ct)
+            : null;
     private static string OperationKey(Guid id) => AssistantUsageService.PlannerPrefix + id.ToString("N");
     private async Task TrackSafelyAsync(Guid userId, Guid tripId, string name, Guid identity)
     {

@@ -121,6 +121,62 @@ public sealed class DayPlanServiceTests
     }
 
     [Fact]
+    public async Task Paid_plan_excludes_the_hotel_base_and_does_not_infer_a_different_city_from_editorial_text()
+    {
+        await using var db = CreateDb();
+        var world = await DayPlanTestWorld.SeedAsync(db, perCity: 1);
+        var tokyo = await db.Recommendations.SingleAsync(r => r.Neighborhood.Contains("Tokyo"));
+        tokyo.ProviderPlaceId = "hotel-sakura";
+        var kyoto = await db.Recommendations.SingleAsync(r => r.Neighborhood.Contains("Kyoto"));
+        kyoto.CitySlug = "kyoto";
+        kyoto.Description = "Travel here from Tokyo";
+        db.TripDayPlans.Add(new()
+        {
+            Id = Guid.NewGuid(), TripId = world.Trip.Id, Date = DayPlanTestWorld.Start,
+            City = "Tokyo", HotelBase = "Sakura QA", BaseProviderPlaceId = tokyo.ProviderPlaceId
+        });
+        await db.SaveChangesAsync();
+
+        var plan = await DayPlanTestWorld.Service(db).GenerateAsync(world.Access(), world.Request(7), default);
+
+        Assert.All(plan.Days.Take(4), day => Assert.Empty(day.Stops));
+        Assert.Equal(kyoto.Id, Assert.Single(plan.Days.Skip(4).SelectMany(day => day.Stops)).RecommendationId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Apply_rechecks_city_and_fixed_times_before_writing_a_selected_batch(bool placeMoved)
+    {
+        await using var db = CreateDb();
+        var world = await DayPlanTestWorld.SeedAsync(db);
+        var service = DayPlanTestWorld.Service(db);
+        var plan = await service.GenerateAsync(world.Access(), world.Request(), default);
+        var day = plan.Days.Single();
+        var target = day.Stops.Single(stop => stop.PeriodKey == "afternoon");
+        if (placeMoved)
+            (await db.Recommendations.SingleAsync(place => place.Id == target.RecommendationId)).CitySlug = "kyoto";
+        else
+        {
+            db.Reservations.Add(new()
+            {
+                Id = Guid.NewGuid(), TripId = world.Trip.Id, Title = "Fixed visit", City = "Tokyo", Date = day.Date,
+                StartsAt = new(16, 0), EndsAt = new(17, 0), TimePrecision = ItineraryTimePrecision.Exact,
+                Flexibility = ItineraryFlexibility.FixedByTraveler, Address = "", LocationName = "", ConfirmationCode = "", Notes = ""
+            });
+            world.Trip.PlanRevision++;
+        }
+        await db.SaveChangesAsync();
+
+        var error = await Assert.ThrowsAsync<DayPlanException>(() => service.ApplyAsync(world.Access(),
+            new(plan.OperationId, world.Trip.Id, world.Trip.PlanRevision, Guid.NewGuid(), [day.Stops[0].Id, target.Id]), default));
+
+        Assert.Equal("stale", error.Code);
+        Assert.False(await db.Reservations.AnyAsync(r => r.ClientMutationId != null));
+        Assert.False(await db.PlanningApplicationReceipts.AnyAsync());
+    }
+
+    [Fact]
     public async Task Legacy_city_days_use_an_ongoing_reservation_and_then_the_destination_fallback()
     {
         await using var db = CreateDb();

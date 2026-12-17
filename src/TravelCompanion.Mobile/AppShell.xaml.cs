@@ -72,32 +72,34 @@ public partial class AppShell : Shell
 
     public void ApplySessionTabs(AuthSessionService sessionService)
     {
-        var usesMainTabs = sessionService.HasSession;
-        // Android may still be rendering the previous tab after GoToAsync("//login").
-        // Removing its ShellContent during logout crashes ShellSectionRenderer.
-        if (_logoutInProgress && !usesMainTabs) return;
         FreeMapTab.IsVisible = false;
-        MapTab.IsVisible = usesMainTabs;
-        if (usesMainTabs)
+        if (!sessionService.HasSession)
         {
-            // Free builders keep the preview map, including redacted paid markers.
-            if (sessionService.IsFreeMapPreview && MapTab.Content is not FreeMapPage)
-            {
-                MapTab.ContentTemplate = null;
-                MapTab.Content = new FreeMapPage();
-            }
-            else if (!sessionService.IsFreeMapPreview && MapTab.Content is FreeMapPage)
-            {
-                MapTab.ContentTemplate = null;
-                MapTab.Content = MauiProgram.Services.GetRequiredService<MapPage>();
-            }
+            _tabHistory.Clear();
+            MainTabs.IsVisible = false;
+            return;
         }
-        ScheduleTab.IsVisible = usesMainTabs && (!sessionService.IsFreeMapPreview || sessionService.IsBuilder);
-        JournalTab.IsVisible = usesMainTabs;
-        AssistantTab.IsVisible = sessionService.IsBuilder || sessionService.CanUseAssistant;
-        PassTab.IsVisible = usesMainTabs && sessionService.IsFreeMapPreview;
-        AccountTab.IsVisible = usesMainTabs && !sessionService.IsFreeMapPreview;
+        // Keep each section's only ShellContent attached. Android can recreate a
+        // previous section while switching tabs or leaving the authenticated shell.
+        SetSectionVisible(ScheduleTab, !sessionService.IsFreeMapPreview || sessionService.IsBuilder);
+        SetSectionVisible(AssistantTab, sessionService.IsBuilder || sessionService.CanUseAssistant);
+        SetSectionVisible(PassTab, sessionService.IsFreeMapPreview);
+        SetSectionVisible(AccountTab, !sessionService.IsFreeMapPreview);
+        if (sessionService.IsFreeMapPreview && MapTab.Content is not FreeMapPage)
+        {
+            MapTab.ContentTemplate = null;
+            MapTab.Content = new FreeMapPage();
+        }
+        else if (!sessionService.IsFreeMapPreview && MapTab.Content is FreeMapPage)
+        {
+            MapTab.ContentTemplate = null;
+            MapTab.Content = MauiProgram.Services.GetRequiredService<MapPage>();
+        }
+        MainTabs.IsVisible = true;
     }
+
+    private static void SetSectionVisible(ShellContent content, bool visible) =>
+        ((ShellSection)content.Parent).IsVisible = visible;
 
     public static string GetAuthenticatedLandingRoute(AuthSessionService sessionService)
     {
@@ -115,6 +117,12 @@ public partial class AppShell : Shell
     {
         base.OnNavigating(args);
         var target = args.Target.Location.OriginalString.Split('?')[0].TrimEnd('/');
+        if (args.CanCancel && !LocalUnlockRouting.CanNavigate(
+                MauiProgram.Services.GetRequiredService<AuthSessionService>(), target))
+        {
+            args.Cancel();
+            return;
+        }
         if (target.EndsWith("/assistant", StringComparison.OrdinalIgnoreCase)
             && !MauiProgram.Services.GetRequiredService<AuthSessionService>().CanUseAssistant
             && args.CanCancel)
@@ -191,10 +199,12 @@ public partial class AppShell : Shell
 
     private void OnSessionStateChanged(object? sender, EventArgs e)
     {
+        if (_logoutInProgress || sender is not AuthSessionService session) return;
+        var version = session.ContextVersion;
         Dispatcher.Dispatch(() =>
         {
-            if (!_logoutInProgress)
-                ApplySessionTabs(MauiProgram.Services.GetRequiredService<AuthSessionService>());
+            if (!_logoutInProgress && version == session.ContextVersion)
+                ApplySessionTabs(session);
         });
     }
 

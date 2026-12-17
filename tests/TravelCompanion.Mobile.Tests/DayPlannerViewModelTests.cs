@@ -250,6 +250,7 @@ public sealed partial class DayPlannerViewModelTests
         Assert.True(restarted.Days[0][1].CanSelectRow);
         restarted.SelectDayCommand.Execute(restarted.Days[0]);
         Assert.Equal(1, restarted.SelectedCount);
+        Assert.Equal(DayPlannerViewModel.Text("PlannerAddOneIdea"), restarted.ApplyLabel);
         Assert.False(restarted.Days[0][0].IsSelected);
         await restarted.SaveDraftAsync();
     }
@@ -285,11 +286,83 @@ public sealed partial class DayPlannerViewModelTests
         Assert.Equal(2, fixture.ViewModel.Days.Count);
         Assert.True(fixture.ViewModel.Days[0].IsEmpty);
         Assert.Equal(DayPlannerViewModel.Text("PlannerEmptyDay"), fixture.ViewModel.Days[0].EmptyMessage);
-        Assert.Equal(DayPlannerViewModel.Text("PlannerPartialDay"), fixture.ViewModel.Days[1].EmptyMessage);
+        Assert.Contains(DayPlannerViewModel.Text("UXAuditPeriodNight"), fixture.ViewModel.Days[1].EmptyMessage);
+        Assert.DoesNotContain(DayPlannerViewModel.Text("UXAuditPeriodMorning"), fixture.ViewModel.Days[1].EmptyMessage);
         await fixture.ViewModel.ReviewCommand.ExecuteAsync(null);
         var query = Shell.Current.Navigations.Last().Parameters;
         Assert.Equal(Start.AddDays(1), query["ReviewStartDate"]);
         Assert.Equal(Start.AddDays(3), query["ReviewEndDate"]);
+    }
+
+    [Fact]
+    public async Task Internal_loopback_requires_a_successful_options_read_and_can_retry_with_no_public_network()
+    {
+        using var fixture = await Fixture.CreateAsync(internalTesting: true, loopback: true);
+        Connectivity.Current.NetworkAccess = NetworkAccess.None;
+        var planner = fixture.ViewModel;
+        await planner.InitializeAsync(Start);
+        Assert.Equal(1, fixture.HttpRequests);
+        Assert.True(planner.CanGenerate);
+        await planner.GenerateCommand.ExecuteAsync(null);
+        Assert.True(planner.CanApply);
+
+        fixture.OptionsUnavailable = true;
+        var restarted = fixture.NewViewModel();
+        await restarted.InitializeAsync(null);
+        Assert.True(restarted.HasProposal);
+        Assert.True(restarted.ShowRetry);
+        Assert.False(restarted.CanGenerate);
+        Assert.False(restarted.CanApply);
+        Assert.Equal(DayPlannerViewModel.Text("PlannerConnectionError"), restarted.ErrorMessage);
+        fixture.OptionsUnavailable = false;
+        await restarted.RefreshOptionsCommand.ExecuteAsync(null);
+        Assert.False(restarted.ShowRetry);
+        Assert.True(restarted.CanApply);
+
+        fixture.Apply = (_, _, _) => throw new HttpRequestException("Review API disconnected");
+        await restarted.ApplyCommand.ExecuteAsync(null);
+        Assert.False(restarted.CanApply);
+        Assert.False(restarted.CanDiscard);
+        Assert.True(restarted.ShowRetry);
+        await restarted.RefreshOptionsCommand.ExecuteAsync(null);
+        fixture.Apply = (request, _, _) => Task.FromResult(new DayPlanApplyResponse(true, "Saved", request.TripId, 6, []));
+        await restarted.ApplyCommand.ExecuteAsync(null);
+        Assert.Equal(2, fixture.ApplicationRequests.Count);
+        Assert.Equal(fixture.ApplicationRequests[0].MutationId, fixture.ApplicationRequests[1].MutationId);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Offline_options_probe_requires_both_internal_testing_and_loopback(bool internalTesting, bool loopback)
+    {
+        using var fixture = await Fixture.CreateAsync(internalTesting, loopback);
+        Connectivity.Current.NetworkAccess = NetworkAccess.None;
+        await fixture.ViewModel.InitializeAsync(Start);
+        Assert.Equal(0, fixture.HttpRequests);
+        Assert.False(fixture.ViewModel.CanGenerate);
+    }
+
+    [Fact]
+    public async Task Discard_removes_the_local_proposal_and_keeps_the_range_without_applying_anything()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        var planner = fixture.ViewModel;
+        await planner.InitializeAsync(Start);
+        await planner.SelectDurationCommand.ExecuteAsync(planner.Durations.Single(d => d.Count == 7));
+        await planner.GenerateCommand.ExecuteAsync(null);
+        Assert.True(planner.CanDiscard);
+        int requests = fixture.HttpRequests;
+        await planner.DiscardCommand.ExecuteAsync(null);
+        Assert.False(planner.HasProposal);
+        Assert.Empty(planner.Days);
+        Assert.Equal(requests, fixture.HttpRequests);
+        Assert.Empty(fixture.ApplicationRequests);
+        var restarted = fixture.NewViewModel();
+        await restarted.InitializeAsync(null);
+        Assert.False(restarted.HasProposal);
+        Assert.False(restarted.CanApply);
+        Assert.True(restarted.Durations.Single(d => d.Count == 7).IsSelected);
     }
 
     [Fact]
@@ -599,16 +672,20 @@ public sealed partial class DayPlannerViewModelTests
         public DayPlannerViewModel ViewModel { get; private set; } = null!;
         private readonly DayPlanClient client;
         private readonly TravelCompanionApiClient api = new();
-        private Fixture()
+        public bool OptionsUnavailable { get; set; }
+        private Fixture(bool internalTesting, bool loopback)
         {
             Store = new(Cache, Sessions);
-            client = new(new HttpClient(new Handler(SendAsync)) { BaseAddress = new("https://example.invalid/") });
+            client = new(new HttpClient(new Handler(SendAsync))
+            {
+                BaseAddress = new(loopback ? "http://127.0.0.1:5289/" : "https://example.invalid/")
+            }, internalTesting);
         }
-        public static async Task<Fixture> CreateAsync()
+        public static async Task<Fixture> CreateAsync(bool internalTesting = false, bool loopback = false)
         {
             Connectivity.Current.NetworkAccess = NetworkAccess.Internet;
             Shell.Current = new();
-            var fixture = new Fixture();
+            var fixture = new Fixture(internalTesting, loopback);
             await fixture.Sessions.SaveAsync(fixture.Session);
             fixture.ViewModel = fixture.NewViewModel();
             return fixture;
@@ -624,7 +701,12 @@ public sealed partial class DayPlannerViewModelTests
         {
             HttpRequests++;
             object result;
-            if (message.Method == HttpMethod.Get) result = Options();
+            if (message.Method == HttpMethod.Get)
+            {
+                Assert.Equal("/api/ai/day-plans/options", message.RequestUri!.AbsolutePath);
+                if (OptionsUnavailable) throw new HttpRequestException("Review API disconnected");
+                result = Options();
+            }
             else if (message.RequestUri!.AbsolutePath.EndsWith("/apply", StringComparison.Ordinal))
             {
                 var request = (await message.Content!.ReadFromJsonAsync<DayPlanApplyRequest>(Json, ct))!;

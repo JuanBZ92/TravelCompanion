@@ -47,6 +47,7 @@ public sealed partial class FreeMapViewModel(
                 OnPropertyChanged(nameof(ShowMapSummary));
                 OnPropertyChanged(nameof(FreeCountText));
                 OnPropertyChanged(nameof(PassCountText));
+                SelectFirstMarkerCommand.NotifyCanExecuteChanged();
                 OnPropertyChanged(nameof(HasMarkers));
                 OnPropertyChanged(nameof(HasNoMarkers));
                 OnPropertyChanged(nameof(HasContactUrl));
@@ -83,7 +84,8 @@ public sealed partial class FreeMapViewModel(
     public bool CanBrowseMarkers => SelectedMarker is not null && Preview?.Markers.Count > 1;
     public bool IsUnlockedSelection => SelectedMarker?.Access == FreeMapMarkerAccess.Unlocked;
     public bool IsLockedSelection => SelectedMarker?.Access == FreeMapMarkerAccess.Locked;
-    public bool ShowMapSummary => Preview is not null && SelectedMarker is null;
+    // Keep the header and its PIN switch available while cities load or fail.
+    public bool ShowMapSummary => SelectedMarker is null;
     public bool HasContactUrl => !string.IsNullOrWhiteSpace(Preview?.ContactUrl);
     public bool ShowPinOnlyAction => Preview is not null && !HasContactUrl;
     public RecommendationDto? SelectedRecommendation => SelectedMarker?.Recommendation;
@@ -175,6 +177,16 @@ public sealed partial class FreeMapViewModel(
     }
 
     public void SelectMarker(FreeMapMarkerDto marker) => SelectedMarker = marker;
+
+    private bool CanSelectFirstMarker(FreeMapMarkerAccess access) =>
+        Preview?.Markers.Any(marker => marker.Access == access) == true;
+
+    [RelayCommand(CanExecute = nameof(CanSelectFirstMarker))]
+    private void SelectFirstMarker(FreeMapMarkerAccess access)
+    {
+        if (Preview?.Markers.FirstOrDefault(marker => marker.Access == access) is { } marker)
+            SelectMarker(marker);
+    }
 
     [RelayCommand]
     private async Task MoreAccessOptionsAsync()

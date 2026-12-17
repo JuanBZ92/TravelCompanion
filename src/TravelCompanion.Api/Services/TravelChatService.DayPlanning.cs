@@ -125,6 +125,9 @@ public sealed partial class TravelChatService
             timeline.Insert(0, (new TimeOnly(8, 0), hotel.Title,
                 hotel.Latitude ?? hotel.Recommendation?.Latitude,
                 hotel.Longitude ?? hotel.Recommendation?.Longitude));
+        else if (loaded?.Trip.DayPlans.FirstOrDefault(day => day.Date == date) is
+            { BaseLatitude: not null, BaseLongitude: not null } dayBase)
+            timeline.Insert(0, (new TimeOnly(8, 0), dayBase.HotelBase, dayBase.BaseLatitude, dayBase.BaseLongitude));
         if (loaded?.ReplacementSlot is not null)
             foreach (var stop in loaded.VisibleStops)
                 if (loaded.FindRecommendation(stop.RecommendationId) is { } place
@@ -193,7 +196,7 @@ public sealed partial class TravelChatService
                 personalized ? new GuidedPlanCriteriaDto(Budget: request.Criteria!.Budget)
                     : new GuidedPlanCriteriaDto { IgnorePreferences = adaptation != "indoors" }, excluded, cancellationToken);
             foreach (var candidate in result.RankedRecommendations.Where(item =>
-                (!personalized && cities.Count == 1)
+                loaded is not null || (!personalized && cities.Count == 1)
                 || item.Recommendation.Neighborhood.Contains(candidateCity, StringComparison.OrdinalIgnoreCase)
                 || personalized && item.Recommendation.Description.Contains(candidateCity, StringComparison.OrdinalIgnoreCase)))
                 if (cityByRecommendation.TryAdd(candidate.Recommendation.Id, candidateCity)) ranked.Add(candidate);
@@ -275,7 +278,7 @@ public sealed partial class TravelChatService
                     && (slot is 1 or 3 || MatchesDaySlot(item.Recommendation, slot))
                     && (slot >= 3 || !IsNightlifeDayCandidate(item.Recommendation))
                     && (!personalized || HasDietaryEvidence(item.Recommendation, preferenceProfile.DietaryRestrictions))
-                    && (additiveProposal || original is not null || !OverlapsExactReservation(existing, date, time,
+                    && (loaded is null && additiveProposal || original is not null || !OverlapsExactReservation(existing, date, time,
                         item.Recommendation.SuggestedDurationMinutes)));
             if (adaptation == "indoors")
                 options = options.Where(item => IsIndoorCandidate(item.Recommendation));
@@ -427,7 +430,7 @@ public sealed partial class TravelChatService
         return [english ? "An additional idea for your chosen pace." : "Una idea adicional para el ritmo que elegiste."];
     }
 
-    private static bool OverlapsExactReservation(IReadOnlyList<Reservation> existing, DateOnly date,
+    internal static bool OverlapsExactReservation(IReadOnlyList<Reservation> existing, DateOnly date,
         TimeOnly time, int durationMinutes)
     {
         var start = date.ToDateTime(time);

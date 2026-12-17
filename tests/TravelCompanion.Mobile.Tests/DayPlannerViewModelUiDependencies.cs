@@ -49,6 +49,8 @@ public static class Clipboard { public static Task SetTextAsync(string text) => 
 public sealed class TestModalNavigation
 {
     public List<object> Modals { get; } = [];
+    public IReadOnlyList<object> NavigationStack { get; } = [];
+    public Task PopToRootAsync(bool animated = true) => Task.CompletedTask;
     public Task PushModalAsync(object page, bool animated = true) { Modals.Add(page); return Task.CompletedTask; }
     public Task PopModalAsync(bool animated = true) { if (Modals.Count > 0) Modals.RemoveAt(Modals.Count - 1); return Task.CompletedTask; }
 }
@@ -60,6 +62,7 @@ public static class SemanticScreenReader
 
 namespace TravelCompanion.Mobile.Pages
 {
+    public sealed class DayConflictPage;
     public sealed class DayPlanProposalPage;
     public sealed class RecommendationDetailPage;
     public sealed class TripReviewPage;
@@ -68,6 +71,12 @@ namespace TravelCompanion.Mobile.Pages
 
 namespace TravelCompanion.Mobile.Services
 {
+    public interface ILocalReservationNotifications
+    {
+        Task<bool> RequestPermissionAsync();
+        Task ReplaceAsync(IReadOnlyList<ReservationReminderDto> reminders);
+        Task ShowTestAsync(string title, string body);
+    }
     public sealed class MobileTodayStore
     {
         public Task InvalidateAllAsync() => Task.CompletedTask;
@@ -90,6 +99,8 @@ namespace TravelCompanion.Mobile.Services
         }
         public void Invalidate() => InvalidationCount++;
         public Task<bool> RebindTripAsync(TripScheduleDto schedule, CancellationToken ct = default) => Task.FromResult(true);
+        public Task<bool> ReplaceScheduleAsync(TripScheduleDto schedule, CancellationToken ct) => Task.FromResult(true);
+        public Task<bool> UpsertScheduleItemAsync(ScheduleItemDto item, int revision, CancellationToken ct) => Task.FromResult(true);
         public Task ApplyConfirmedAsync(long version, int? revision, Func<Task<bool>> apply) => apply();
         public async Task<ApiCallResult<MobileBootstrapDto>> RefreshResultAsync(string token, string? destinationSlug = null,
             CancellationToken cancellationToken = default)

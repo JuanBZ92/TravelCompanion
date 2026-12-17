@@ -9,12 +9,12 @@ namespace TravelCompanion.Api.Services;
 
 public sealed partial class TravelChatService
 {
-    internal async Task<DayPlanResponse> GenerateDayPlansAsync(AppUser user, DayPlanRequest request,
+    internal async Task<DayPlanResponse> GenerateDayPlansAsync(TravelerAccessContext access, DayPlanRequest request,
         Trip trip, TravelPreferenceProfile profile, TravelRecommendationPlanningService planning,
         CancellationToken cancellationToken)
     {
-        var catalog = await planning.LoadUnlockedRecommendationsAsync(user, [trip.DestinationId],
-            string.Empty, cancellationToken);
+        var catalog = await planning.LoadUnlockedRecommendationsAsync(access.User, [trip.DestinationId],
+            string.Empty, cancellationToken, dayPlanMode: access.Session.AccessMode);
         var recommendations = catalog.ToDictionary(item => item.Id);
         var loaded = new LoadedDayPlanContext(trip, profile, planning, catalog);
         loaded.ExcludeSavedPlaces();
@@ -29,7 +29,7 @@ public sealed partial class TravelChatService
             var action = new GuidedTravelActionDto(GuidedTravelActions.FullDay,
                 $"{request.OperationId:N}:{date:yyyy-MM-dd}")
             { PlanningMode = "personalized", TripId = trip.Id, ExpectedRevision = trip.PlanRevision };
-            var response = await CreateUnfilteredDayAsync(user,
+            var response = await CreateUnfilteredDayAsync(access.User,
                 new TravelChatRequest("Planificar", null, null, date, null, locale, action, criteria),
                 request.OperationId.ToString("N"), locale, cancellationToken, loaded);
             var cities = loaded.Cities(date);
@@ -56,12 +56,13 @@ public sealed partial class TravelChatService
                     : $"{count} {(count == 1 ? "idea" : "ideas")} para {days.Count} {(days.Count == 1 ? "día" : "días")}. Elegí qué añadir.");
     }
 
-    internal async Task<DayPlanStopDto?> ReplaceDayPlanStopAsync(AppUser user, Guid operationId,
+    internal async Task<DayPlanStopDto?> ReplaceDayPlanStopAsync(TravelerAccessContext access, Guid operationId,
         DayPlanDayDto day, DayPlanStopDto target, Trip trip, TravelPreferenceProfile profile,
         TravelRecommendationPlanningService planning, ISet<Guid> seen, ISet<string> seenTitles,
         ISet<string> seenProviderIds, string locale, CancellationToken ct)
     {
-        var catalog = await planning.LoadUnlockedRecommendationsAsync(user, [trip.DestinationId], string.Empty, ct);
+        var catalog = await planning.LoadUnlockedRecommendationsAsync(access.User, [trip.DestinationId],
+            string.Empty, ct, dayPlanMode: access.Session.AccessMode);
         var slot = Array.FindIndex(DayStopTimes, time => time.ToString("HH:mm") == target.Card.StartTime);
         if (slot < 0) slot = target.PeriodKey switch { "morning" => 1, "midday" => 2, "afternoon" => 3, _ => 4 };
         var loaded = new LoadedDayPlanContext(trip, profile, planning, catalog)
@@ -90,7 +91,7 @@ public sealed partial class TravelChatService
         { TravelPace = profile.TravelPace, Interests = profile.Interests };
         var action = new GuidedTravelActionDto(GuidedTravelActions.FullDay, $"{operationId:N}:{day.Date:yyyy-MM-dd}")
         { PlanningMode = "personalized", TripId = trip.Id, ExpectedRevision = trip.PlanRevision };
-        var response = await CreateUnfilteredDayAsync(user,
+        var response = await CreateUnfilteredDayAsync(access.User,
             new TravelChatRequest("Planificar", null, null, day.Date, null, locale, action, criteria),
             operationId.ToString("N"), locale, ct, loaded);
         var card = response.Cards.SingleOrDefault();
@@ -134,6 +135,12 @@ public sealed partial class TravelChatService
         return [ResolveCity(null, existing, [trip])];
     }
 
+    internal static bool MatchesDayPlanCity(Recommendation place, string city, string? slug = null) =>
+        !string.IsNullOrWhiteSpace(place.CitySlug)
+            ? string.Equals(place.CitySlug, slug ?? RecommendationCitySlug.FromCity(city), StringComparison.OrdinalIgnoreCase)
+            : place.Neighborhood.Contains(city, StringComparison.OrdinalIgnoreCase)
+                || place.Description.Contains(city, StringComparison.OrdinalIgnoreCase);
+
     private sealed class LoadedDayPlanContext(Trip trip, TravelPreferenceProfile profile,
         TravelRecommendationPlanningService planning, IReadOnlyList<Recommendation> catalog)
     {
@@ -174,6 +181,11 @@ public sealed partial class TravelChatService
         }
         public void ExcludeSavedPlaces()
         {
+            foreach (var day in Trip.DayPlans)
+            {
+                if (!string.IsNullOrWhiteSpace(day.HotelBase)) excludedTitles.Add(day.HotelBase.Trim());
+                if (!string.IsNullOrWhiteSpace(day.BaseProviderPlaceId)) excludedProviderIds.Add(day.BaseProviderPlaceId.Trim());
+            }
             var ids = Trip.Reservations.Select(item => item.RecommendationId).OfType<Guid>().ToHashSet();
             foreach (var place in catalog.Where(item => ids.Contains(item.Id) || IsExcludedPlace(item)).ToList()) ExcludePlace(place);
         }
@@ -181,9 +193,8 @@ public sealed partial class TravelChatService
         public IReadOnlyList<Recommendation> ForCity(string city)
         {
             if (cities.TryGetValue(city, out var cached)) return cached;
-            var matches = catalog.Where(item => item.Neighborhood.Contains(city, StringComparison.OrdinalIgnoreCase)
-                || item.Description.Contains(city, StringComparison.OrdinalIgnoreCase)).ToList();
-            return cities[city] = matches.Count > 0 ? matches : catalog;
+            var slug = RecommendationCitySlug.FromCity(city);
+            return cities[city] = catalog.Where(item => MatchesDayPlanCity(item, city, slug)).ToList();
         }
     }
 }

@@ -77,9 +77,9 @@
       </VerticalStackLayout>
      </VerticalStackLayout>
     </Border>
-    <Button Text="{Binding ContinueLabel}" Command="{Binding ContinueProposalCommand}" IsVisible="{Binding HasProposal}" Style="{StaticResource EditorialSecondaryButton}"/>
-    <Button Text="{Binding ReviewLabel}" Command="{Binding ReviewCommand}" Style="{StaticResource EditorialSecondaryButton}"/>
-    <Button Text="{Binding RetryLabel}" Command="{Binding RefreshOptionsCommand}" IsVisible="{Binding ShowRetry}" IsEnabled="{Binding IsNotBusy}" Style="{StaticResource EditorialSecondaryButton}"/>
+    <Button LineBreakMode="WordWrap" Text="{Binding ContinueLabel}" Command="{Binding ContinueProposalCommand}" IsVisible="{Binding HasProposal}" Style="{StaticResource EditorialSecondaryButton}"/>
+    <Button LineBreakMode="WordWrap" Text="{Binding ReviewLabel}" Command="{Binding ReviewCommand}" Style="{StaticResource EditorialSecondaryButton}"/>
+    <Button LineBreakMode="WordWrap" Text="{Binding RetryLabel}" Command="{Binding RefreshOptionsCommand}" IsVisible="{Binding ShowRetry}" IsEnabled="{Binding IsNotBusy}" Style="{StaticResource EditorialSecondaryButton}"/>
     <Label Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}" TextColor="{StaticResource Muted}" FontSize="14"/>
    </VerticalStackLayout>
   </ScrollView>
@@ -88,8 +88,8 @@
     <ActivityIndicator IsRunning="{Binding IsBusy}" WidthRequest="24"/>
     <Label Grid.Column="1" Text="{Binding BusyMessage}" FontSize="13" TextColor="{StaticResource Muted}" VerticalTextAlignment="Center"/>
    </Grid>
-   <Button Text="{Binding CancelLabel}" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" Style="{StaticResource EditorialSecondaryButton}"/>
-   <Button Text="{Binding GenerateLabel}" Command="{Binding GenerateCommand}" IsEnabled="{Binding CanGenerate}" Style="{StaticResource EditorialPrimaryButton}"/>
+   <Button LineBreakMode="WordWrap" Text="{Binding CancelLabel}" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" Style="{StaticResource EditorialSecondaryButton}"/>
+   <Button LineBreakMode="WordWrap" Text="{Binding GenerateLabel}" Command="{Binding GenerateCommand}" IsEnabled="{Binding CanGenerate}" Style="{StaticResource EditorialPrimaryButton}"/>
    <Label Text="{Binding Quota}" FontSize="11" TextColor="{StaticResource Muted}" HorizontalTextAlignment="Center"/>
   </VerticalStackLayout>
  </Grid>

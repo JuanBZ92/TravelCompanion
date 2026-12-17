@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TravelCompanion.Api.Data;
+using TravelCompanion.Api.Models;
 using TravelCompanion.Api.Services;
 using TravelCompanion.Shared.Dtos;
 
@@ -32,11 +33,36 @@ public sealed class PlacesController(
         var access = await accessService.GetAsync(HttpContext, cancellationToken);
         if (access?.Capabilities.CanSearchGooglePlaces != true) return Forbid();
         if (string.IsNullOrWhiteSpace(request.Query) || request.Query.Trim().Length < 3) return Ok(Array.Empty<PlaceSuggestionDto>());
-        if (request.Query.Length > 200 || request.City?.Length > 120 || !Guid.TryParse(request.SessionToken, out _)) return BadRequest();
-        var suggestions = await googlePlacesService.AutocompleteAsync(request, cancellationToken);
+        if (request.Query.Length > 200 || request.City?.Length > 120 || !Guid.TryParse(request.SessionToken, out _)
+            || !Enum.IsDefined(request.Mode) || request.Cities?.Count > PlaceAutocompleteRequest.MaxCities
+            || request.Cities?.Any(city => string.IsNullOrWhiteSpace(city) || city.Length > 120) == true)
+            return BadRequest();
+        var cities = (request.Cities ?? []).Append(request.City)
+            .Where(city => !string.IsNullOrWhiteSpace(city)).Select(city => city!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (cities.Count > PlaceAutocompleteRequest.MaxCities) return BadRequest();
+
+        var (_, catalog) = await GetCatalogAsync(access, cancellationToken);
+        var matches = TravelCompanion.Shared.CatalogSearch.Suggest(
+            catalog.AsEnumerable().Select(item => RecommendationPresentation.ToDto(item, locale: request.Locale)),
+            request.Query, cities, request.Mode);
+        if (matches.Count > 0) return Ok(matches);
+
+        // Check every stop locally. Bound paid requests to the departure and arrival cities.
+        var suggestions = new List<PlaceSuggestionDto>();
+        IEnumerable<string?> externalCities = request.Mode == PlaceAutocompleteMode.Hotel
+            ? [string.IsNullOrWhiteSpace(request.City) ? cities.FirstOrDefault() : request.City.Trim()]
+            : cities.Count > 1 ? [cities[0], cities[^1]] : cities.DefaultIfEmpty();
+        foreach (var city in externalCities)
+        {
+            var results = await googlePlacesService.AutocompleteAsync(
+                request with { City = city, Cities = null }, cancellationToken);
+            suggestions.AddRange(results.Select(item => item with { City = city }));
+        }
         var hidden = await HiddenPlaceIdsAsync(suggestions.Select(item => item.PlaceId),
             !access.Capabilities.CanViewFullMap, cancellationToken);
-        return Ok(suggestions.Where(item => !hidden.Contains(item.PlaceId)).ToList());
+        return Ok(suggestions.Where(item => !hidden.Contains(item.PlaceId))
+            .DistinctBy(item => item.PlaceId).ToList());
     }
 
     [HttpPost("details")]
@@ -62,17 +88,7 @@ public sealed class PlacesController(
                 or TravelCompanion.Shared.SessionAccessMode.BuilderReadOnly))) return Forbid();
         if (string.IsNullOrWhiteSpace(request.Query) || request.Query.Trim().Length < 2) return Ok(Array.Empty<RecommendationDto>());
 
-        var now = DateTimeOffset.UtcNow;
-        var destinationId = await GetDestinationIdAsync(access, now, cancellationToken);
-        var activeEntitlements = access.User.Entitlements
-            .Where(entitlement => entitlement.ExpiresAt is null || entitlement.ExpiresAt > now)
-            .ToList();
-        var entitlements = UserEntitlementProjection.Map(access.User, activeEntitlements);
-        var snapshot = await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken);
-        var catalog = snapshot.Places.AsQueryable().UnlockedFor(destinationId, entitlements);
-        if (access.Session.AccessMode is TravelCompanion.Shared.SessionAccessMode.FreeMapPreview
-            or TravelCompanion.Shared.SessionAccessMode.BuilderReadOnly)
-            catalog = catalog.ForFreePreview();
+        var (destinationId, catalog) = await GetCatalogAsync(access, cancellationToken);
         var catalogCandidates = catalog
             .Select(item => new CatalogSearchCandidate(
                 item.Id,
@@ -140,6 +156,23 @@ public sealed class PlacesController(
         var results = yuku.Concat(google.Select(item => item.ProviderPlaceId is not null && catalogByPlaceId.TryGetValue(item.ProviderPlaceId, out var curated)
             ? RecommendationPresentation.ToDto(curated) : item));
         return Ok(results.DistinctBy(item => item.SelectionKey).ToList());
+    }
+
+    private async Task<(Guid DestinationId, IQueryable<Recommendation> Catalog)> GetCatalogAsync(
+        TravelerAccessContext access, CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var destinationId = await GetDestinationIdAsync(access, now, cancellationToken);
+        var activeEntitlements = access.User.Entitlements
+            .Where(entitlement => entitlement.ExpiresAt is null || entitlement.ExpiresAt > now)
+            .ToList();
+        var entitlements = UserEntitlementProjection.Map(access.User, activeEntitlements);
+        var snapshot = await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken);
+        var catalog = snapshot.Places.AsQueryable().UnlockedFor(destinationId, entitlements);
+        if (access.Session.AccessMode is TravelCompanion.Shared.SessionAccessMode.FreeMapPreview
+            or TravelCompanion.Shared.SessionAccessMode.BuilderReadOnly)
+            catalog = catalog.ForFreePreview();
+        return (destinationId, catalog);
     }
 
     private async Task<Guid> GetDestinationIdAsync(TravelerAccessContext access, DateTimeOffset now,

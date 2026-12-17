@@ -241,7 +241,8 @@ public sealed class TravelRecommendationPlanningService(
         IReadOnlyCollection<Guid> destinationIds,
         string city,
         CancellationToken cancellationToken,
-        IReadOnlyCollection<Guid>? onlyRecommendationIds = null)
+        IReadOnlyCollection<Guid>? onlyRecommendationIds = null,
+        SessionAccessMode? dayPlanMode = null)
     {
         var entitlements = ToEntitlementsDto(user);
         var subscriptions = entitlements.Entitlements?
@@ -258,7 +259,11 @@ public sealed class TravelRecommendationPlanningService(
                         || (item.AccessLevel == ContentAccessLevel.Subscription && subscriptions.Contains(item.DestinationId))));
         if (onlyRecommendationIds is not null)
             query = query.Where(item => onlyRecommendationIds.Contains(item.Id));
-        if (freeTrialAccessService is not null &&
+        // The planner already verified the selected trip's grant. A trial on a different trip
+        // must not restrict a paid plan. Unscoped callers keep their existing account policy.
+        if (dayPlanMode == SessionAccessMode.FreeMapPreview)
+            query = query.ForFreePreview();
+        else if (dayPlanMode is null && freeTrialAccessService is not null &&
             await freeTrialAccessService.GetGrantAsync(user.Id, cancellationToken) is { } trialGrant)
             query = query.ForFreePreview().Where(item => item.DestinationId == trialGrant.DestinationId);
         var candidates = query.OrderBy(item => item.Title).ThenBy(item => item.Id).ToList();

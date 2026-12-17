@@ -14,11 +14,22 @@ public sealed class DayPlanClient : IDisposable
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     { Converters = { new JsonStringEnumConverter() } };
 
-    public DayPlanClient(TravelCompanionApiClient api) => client = new(
-        new DiagnosticHttpHandler(new MobileRetryHandler(new HttpClientHandler())))
-    { BaseAddress = api.BaseAddress, Timeout = TimeSpan.FromSeconds(45) };
+#if INTERNAL_TESTING
+    private const bool InternalBuild = true;
+#else
+    private const bool InternalBuild = false;
+#endif
+    internal bool UsesInternalLoopback { get; }
 
-    internal DayPlanClient(HttpClient client) => this.client = client;
+    public DayPlanClient(TravelCompanionApiClient api) : this(new HttpClient(
+        new DiagnosticHttpHandler(new MobileRetryHandler(new HttpClientHandler())))
+    { BaseAddress = api.BaseAddress, Timeout = TimeSpan.FromSeconds(45) }) { }
+
+    internal DayPlanClient(HttpClient client, bool internalTesting = InternalBuild)
+    {
+        this.client = client;
+        UsesInternalLoopback = internalTesting && client.BaseAddress?.IsLoopback == true;
+    }
 
     public Task<DayPlanOptionsDto> OptionsAsync(string token, CancellationToken ct) =>
         SendAsync<DayPlanOptionsDto>(HttpMethod.Get, "api/ai/day-plans/options", token, null, ct);

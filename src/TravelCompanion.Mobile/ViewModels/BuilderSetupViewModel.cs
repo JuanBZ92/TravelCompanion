@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using TravelCompanion.Mobile.Pages;
@@ -21,6 +22,7 @@ public sealed partial class BuilderSetupViewModel(
     private DateTime _departureDate = DateTime.Today.AddDays(6);
     private int _revision;
     private Guid? _tripId;
+    private long? _hotelSuggestionsVersion;
     private readonly Dictionary<string, IReadOnlyList<PlaceSuggestionDto>> _hotelSearchCache = new(StringComparer.Ordinal);
 
     public ObservableCollection<BuilderSegmentViewModel> Segments { get; } = [];
@@ -205,58 +207,37 @@ public sealed partial class BuilderSetupViewModel(
         Segments.RemoveAt(index);
     }
 
+    private bool CurrentHotelContext(BuilderSegmentViewModel segment, long version) =>
+        sessionService.HasSession && sessionService.HasKnownValidAccess && sessionService.ContextVersion == version
+        && Segments.Contains(segment);
+
     public async Task SearchHotelSuggestionsAsync(BuilderSegmentViewModel segment)
     {
-        if (segment.ApplyingHotelSelection) return;
-        if (!string.IsNullOrWhiteSpace(segment.HotelPlaceId)) return;
-        foreach (var other in Segments.Where(item => !ReferenceEquals(item, segment)))
-        {
-            other.CancelHotelSearch();
-            other.HotelSuggestions.Clear();
-        }
-        segment.CancelHotelSearch();
-        segment.HotelSuggestions.Clear();
+        if (segment.ApplyingHotelSelection || !string.IsNullOrWhiteSpace(segment.HotelPlaceId)) return;
+        var version = sessionService.ContextVersion;
+        if (!CurrentHotelContext(segment, version)) return;
+        CancelHotelSearches();
+        StatusMessage = null;
         var query = NormalizeSearchText(segment.HotelName);
         var city = segment.City.Trim();
         if (query.Length < 2 || string.IsNullOrWhiteSpace(city)) return;
 
-        var operation = new CancellationTokenSource();
+        using var operation = new CancellationTokenSource();
         segment.HotelSearch = operation;
+        var session = segment.HotelSessionToken;
+        var locale = CultureInfo.CurrentUICulture.Name;
+        bool Current() => !operation.IsCancellationRequested && ReferenceEquals(segment.HotelSearch, operation)
+            && CurrentHotelContext(segment, version) && segment.HotelSessionToken == session
+            && CultureInfo.CurrentUICulture.Name == locale && segment.City.Trim() == city
+            && NormalizeSearchText(segment.HotelName) == query;
         try
         {
             var cached = await bootstrapStore.GetCachedAsync(cancellationToken: operation.Token);
-            if (operation.IsCancellationRequested
-                || !ReferenceEquals(segment.HotelSearch, operation)
-                || !string.Equals(segment.City.Trim(), city, StringComparison.Ordinal)
-                || !string.Equals(NormalizeSearchText(segment.HotelName), query, StringComparison.Ordinal)) return;
-
-            var score = CatalogSearch.CreateFieldScorer(query);
-            var matches = cached?.Value.Recommendations
-                .Select(item => new
-                {
-                    Item = item,
-                    Score = score(item.Title,
-                        $"{item.Neighborhood} {item.Category} {item.RefinedType} {string.Join(' ', item.Tags)}",
-                        item.Description)
-                })
-                .Where(candidate => candidate.Score > 0
-                    && TextContains(candidate.Item.Neighborhood, city)
-                    && (TextContains(candidate.Item.Category, "hotel")
-                        || candidate.Item.Tags.Any(tag => TextContains(tag, "hotel") || TextContains(tag, "alojamiento"))))
-                .OrderByDescending(candidate => candidate.Score)
-                .ThenBy(candidate => candidate.Item.Title)
-                .Take(8)
-                .Select(candidate => candidate.Item)
-                .Select(item => new PlaceSuggestionDto(
-                    $"yuku:{item.Id:N}", item.Title, item.Neighborhood, item.Provider,
-                    item.Id, item.Latitude, item.Longitude))
-                .ToList() ?? [];
+            if (!Current()) return;
+            var matches = CatalogSearch.Suggest(cached?.Value.Recommendations ?? [], query, [city], PlaceAutocompleteMode.Hotel);
+            _hotelSuggestionsVersion = version;
             foreach (var match in matches) segment.HotelSuggestions.Add(match);
-            if (matches.Count > 0)
-            {
-                StatusMessage = null;
-                return;
-            }
+            if (matches.Count > 0) return;
 
             if (query.Length < 3 || !sessionService.CanSearchGooglePlaces)
             {
@@ -265,72 +246,84 @@ public sealed partial class BuilderSetupViewModel(
             }
 
             await Task.Delay(350, operation.Token);
-            var cacheKey = $"{sessionService.ContextVersion}:{System.Globalization.CultureInfo.CurrentUICulture.Name}:hotel:{city.ToUpperInvariant()}:{query.ToUpperInvariant()}";
+            if (!Current() || !sessionService.CanSearchGooglePlaces) return;
+            var cacheKey = $"{version}:{session}:{locale}:{city.ToUpperInvariant()}:{query.ToUpperInvariant()}";
             if (!_hotelSearchCache.TryGetValue(cacheKey, out var results))
             {
                 var token = await sessionService.GetTokenAsync();
-                if (string.IsNullOrWhiteSpace(token)) return;
-                results = await apiClient.AutocompleteHotelsAsync(token, new PlaceAutocompleteRequest(query, city,
-                    segment.HotelSessionToken, System.Globalization.CultureInfo.CurrentUICulture.Name), operation.Token);
-                if (_hotelSearchCache.Count >= 20) _hotelSearchCache.Remove(_hotelSearchCache.Keys.First());
-                _hotelSearchCache[cacheKey] = results;
+                if (string.IsNullOrWhiteSpace(token) || !Current() || !sessionService.CanSearchGooglePlaces) return;
+                var suggestions = await apiClient.AutocompleteHotelsAsync(token, new PlaceAutocompleteRequest(query, city,
+                    session, locale), operation.Token);
+                if (!Current() || !sessionService.CanSearchGooglePlaces) return;
+                results = suggestions.DistinctBy(item => item.PlaceId).ToList();
+                if (results.Count > 0 && results.All(item => !item.RecommendationId.HasValue))
+                {
+                    if (_hotelSearchCache.Count >= 20) _hotelSearchCache.Remove(_hotelSearchCache.Keys.First());
+                    _hotelSearchCache[cacheKey] = results;
+                }
             }
-            if (operation.IsCancellationRequested
-                || !string.Equals(segment.City.Trim(), city, StringComparison.Ordinal)
-                || !string.Equals(NormalizeSearchText(segment.HotelName), query, StringComparison.Ordinal)) return;
             foreach (var result in results.Take(5)) segment.HotelSuggestions.Add(result);
-            StatusMessage = results.Count == 0 ? Text("SetupNoResults") : null;
+            if (results.Count == 0) StatusMessage = Text("SetupNoResults");
         }
-        catch (OperationCanceledException) { }
-        catch (Exception) { if (!operation.IsCancellationRequested) StatusMessage = Text("SetupSearchUnavailable"); }
+        catch (OperationCanceledException) when (operation.IsCancellationRequested) { }
+        catch (Exception) { if (Current()) StatusMessage = Text("SetupSearchUnavailable"); }
         finally
         {
             if (ReferenceEquals(segment.HotelSearch, operation)) segment.HotelSearch = null;
-            operation.Dispose();
         }
     }
 
     public async Task SelectHotelAsync(BuilderSegmentViewModel segment, PlaceSuggestionDto suggestion)
     {
+        if (_hotelSuggestionsVersion is not { } version || !CurrentHotelContext(segment, version)
+            || !segment.HotelSuggestions.Any(item => ReferenceEquals(item, suggestion))) return;
+        var local = suggestion.RecommendationId.HasValue || suggestion.Provider.Equals("YUKU", StringComparison.OrdinalIgnoreCase);
+        if (!local && !sessionService.CanSearchGooglePlaces) return;
+
         segment.CancelHotelSearch();
         var city = segment.City;
         var session = segment.HotelSessionToken;
-        using var operation = new CancellationTokenSource();
-        segment.HotelSearch = operation;
-
+        var locale = CultureInfo.CurrentUICulture.Name;
         ApplyHotelSelection(segment, suggestion.Name, suggestion.Address, suggestion.Latitude, suggestion.Longitude, suggestion.PlaceId);
         segment.HotelSuggestions.Clear();
         StatusMessage = null;
-        if (suggestion.Provider.Equals("YUKU", StringComparison.OrdinalIgnoreCase)
-            || suggestion.Latitude.HasValue && suggestion.Longitude.HasValue)
+        if (local || suggestion.Latitude.HasValue && suggestion.Longitude.HasValue)
         {
             segment.HotelSessionToken = Guid.NewGuid().ToString();
-            segment.HotelSearch = null;
             return;
         }
+
+        using var operation = new CancellationTokenSource();
+        segment.HotelSearch = operation;
+        bool Current() => !operation.IsCancellationRequested && ReferenceEquals(segment.HotelSearch, operation)
+            && CurrentHotelContext(segment, version) && sessionService.CanSearchGooglePlaces
+            && segment.HotelSessionToken == session && CultureInfo.CurrentUICulture.Name == locale
+            && segment.City == city && segment.HotelPlaceId == suggestion.PlaceId && segment.HotelAddress == suggestion.Address;
         try
         {
             var token = await sessionService.GetTokenAsync();
-            if (string.IsNullOrWhiteSpace(token)) return;
-            var hotel = await apiClient.GetPlaceDetailsAsync(token, new PlaceDetailsRequest(suggestion.PlaceId, session,
-                System.Globalization.CultureInfo.CurrentUICulture.Name), operation.Token);
-            if (operation.IsCancellationRequested
-                || segment.City != city
-                || !string.Equals(segment.HotelPlaceId, suggestion.PlaceId, StringComparison.Ordinal)) return;
-            if (hotel is null) return;
+            if (string.IsNullOrWhiteSpace(token) || !Current()) return;
+            var hotel = await apiClient.GetPlaceDetailsAsync(token, new PlaceDetailsRequest(
+                suggestion.PlaceId, session, locale), operation.Token);
+            if (!Current()) return;
+            if (hotel is null)
+            {
+                StatusMessage = Text("SetupHotelSelected");
+                return;
+            }
 
             ApplyHotelSelection(segment, hotel.Title, hotel.Neighborhood, hotel.Latitude, hotel.Longitude,
                 hotel.ProviderPlaceId ?? suggestion.PlaceId);
         }
-        catch (OperationCanceledException) { }
-        catch (Exception) when (!operation.IsCancellationRequested)
-        {
-            StatusMessage = Text("SetupHotelSelected");
-        }
+        catch (OperationCanceledException) when (operation.IsCancellationRequested) { }
+        catch (Exception) { if (Current()) StatusMessage = Text("SetupHotelSelected"); }
         finally
         {
-            segment.HotelSessionToken = Guid.NewGuid().ToString();
-            if (ReferenceEquals(segment.HotelSearch, operation)) segment.HotelSearch = null;
+            if (ReferenceEquals(segment.HotelSearch, operation))
+            {
+                segment.HotelSessionToken = Guid.NewGuid().ToString();
+                segment.HotelSearch = null;
+            }
         }
     }
 
@@ -359,16 +352,16 @@ public sealed partial class BuilderSetupViewModel(
 
     public void CancelHotelSearches()
     {
-        foreach (var segment in Segments) segment.CancelHotelSearch();
+        _hotelSuggestionsVersion = null;
+        foreach (var segment in Segments)
+        {
+            segment.CancelHotelSearch();
+            segment.HotelSuggestions.Clear();
+        }
     }
 
     private static string NormalizeSearchText(string value) =>
         string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-
-    private static bool TextContains(string value, string query) =>
-        System.Globalization.CultureInfo.InvariantCulture.CompareInfo.IndexOf(
-            value, query,
-            System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
 
     [RelayCommand]
     private Task RetryAsync() => _saveAttempted ? SaveSetupAsync() : LoadSetupAsync();
@@ -548,14 +541,16 @@ public sealed partial class BuilderSegmentViewModel : ObservableObject
     public string HotelSessionToken { get; set; } = Guid.NewGuid().ToString();
     public bool ApplyingHotelSelection { get; set; }
     public void CancelHotelSearch() { HotelSearch?.Cancel(); HotelSearch = null; }
-    partial void OnHotelNameChanged(string value) => InvalidateHotel();
-    partial void OnCityChanged(string value) => InvalidateHotel();
-    private void InvalidateHotel()
+    partial void OnHotelNameChanged(string value) => InvalidateHotel(cityChanged: false);
+    partial void OnCityChanged(string value) => InvalidateHotel(cityChanged: true);
+    private void InvalidateHotel(bool cityChanged)
     {
         if (ApplyingHotelSelection) return;
         CancelHotelSearch();
+        // A manually entered address is independent of spelling corrections to the name.
+        if (cityChanged || !string.IsNullOrEmpty(HotelPlaceId) || HotelLatitude.HasValue || HotelLongitude.HasValue)
+            HotelAddress = string.Empty;
         HotelPlaceId = string.Empty;
-        HotelAddress = string.Empty;
         HotelLatitude = null;
         HotelLongitude = null;
         HotelSuggestions.Clear();

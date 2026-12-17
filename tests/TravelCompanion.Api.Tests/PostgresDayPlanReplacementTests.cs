@@ -138,7 +138,14 @@ public sealed class PostgresDayPlanReplacementTests
     }
 
     [PostgresItineraryIdempotencyTests.PostgresFact]
-    public async Task Revoking_access_during_catalog_io_prevents_persisting_the_replacement()
+    public Task Revoking_access_during_catalog_io_prevents_persisting_the_replacement() =>
+        CheckRevocationDuringCatalogReadAsync(applying: false);
+
+    [PostgresItineraryIdempotencyTests.PostgresFact]
+    public Task Revoking_access_during_catalog_io_prevents_applying_the_paid_plan() =>
+        CheckRevocationDuringCatalogReadAsync(applying: true);
+
+    private static async Task CheckRevocationDuringCatalogReadAsync(bool applying)
     {
         await using var database = new PerformanceDatabase();
         await database.InitializeAsync();
@@ -154,14 +161,23 @@ public sealed class PostgresDayPlanReplacementTests
         });
         await using var db = Open(database, interceptor);
 
-        var error = await Assert.ThrowsAsync<DayPlanException>(() => DayPlanTestWorld.Service(db)
-            .ReplaceAsync(world.Access(), Request(proposal, proposal.Days[0].Stops[0]), default));
+        var service = DayPlanTestWorld.Service(db);
+        var stop = proposal.Days[0].Stops[0];
+        var error = await Assert.ThrowsAsync<DayPlanException>(async () =>
+        {
+            if (applying)
+                await service.ApplyAsync(world.Access(), new(proposal.OperationId, world.Trip.Id,
+                    proposal.BasedOnRevision, Guid.NewGuid(), [stop.Id]), default);
+            else
+                await service.ReplaceAsync(world.Access(), Request(proposal, stop), default);
+        });
 
         Assert.Equal("upgrade", error.Code);
         Assert.True(interceptor.Executed);
         await using var verify = database.Open();
         Assert.Equal(before, (await verify.AssistantUsageLeases.SingleAsync()).ResponseJson);
         Assert.Empty(await verify.Reservations.ToListAsync());
+        Assert.Empty(await verify.PlanningApplicationReceipts.ToListAsync());
     }
 
     [PostgresItineraryIdempotencyTests.PostgresFact]

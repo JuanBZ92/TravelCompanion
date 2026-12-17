@@ -108,7 +108,7 @@ public sealed partial class FreeBuilderTrialTests
         }
     }
 
-    private sealed class InternalTestingFactory(string connection) : TrialApiFactory(connection)
+    private sealed class InternalTestingFactory(string? connection, bool plannerCatalog = false) : TrialApiFactory(connection)
     {
         protected override IHost CreateHost(IHostBuilder builder)
         {
@@ -116,6 +116,7 @@ public sealed partial class FreeBuilderTrialTests
             builder.ConfigureHostConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["InternalTesting:Enabled"] = "true",
+                ["InternalTesting:PlannerCatalog"] = plannerCatalog.ToString(),
                 ["StorePurchases:NewPurchasesEnabled"] = "true",
                 ["FreePreview:PurchaseUrl"] = "https://example.invalid/checkout",
                 ["ProductFeatures:AnalyticsEnabled"] = "true",

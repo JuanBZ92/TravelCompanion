@@ -40,6 +40,13 @@ public sealed class FreeMapViewModelTests
             Assert.Equal("pin_pass", Style(locked).ImageName);
             Assert.True(Style(free).Priority > Style(locked).Priority);
 
+            vm.SelectFirstMarkerCommand.Execute(FreeMapMarkerAccess.Locked);
+            Assert.True(vm.IsLockedSelection);
+            Assert.Null(vm.SelectedRecommendation);
+            vm.CloseSelectionCommand.Execute(null);
+            vm.SelectFirstMarkerCommand.Execute(FreeMapMarkerAccess.Unlocked);
+            Assert.Equal(place, vm.SelectedRecommendation);
+            vm.CloseSelectionCommand.Execute(null);
             vm.SelectMarker(free);
             Assert.Equal("pin_free_selected", Style(free).ImageName);
             Assert.Equal(place, vm.SelectedRecommendation);
@@ -80,6 +87,7 @@ public sealed class FreeMapViewModelTests
         Assert.Equal("pin_pass_selected", FreeMapPinStyle.For(vm.SelectedMarker!.Access, true).ImageName);
         vm.CloseSelectionCommand.Execute(null);
         Assert.True(vm.HasMarkers);
+        Assert.False(vm.SelectFirstMarkerCommand.CanExecute(FreeMapMarkerAccess.Unlocked));
         Assert.StartsWith("0 ", vm.FreeCountText);
         fixture.Api.FetchCity = () => Task.FromResult<FreeMapPreviewDto?>(Preview);
         await vm.RefreshCommand.ExecuteAsync(null);
@@ -250,6 +258,7 @@ public sealed class FreeMapViewModelTests
                 Assert.Empty(vm.Cities);
                 Assert.Null(vm.SelectedCity);
                 Assert.False(vm.HasPreview);
+                Assert.True(vm.ShowMapSummary);
                 Assert.False(vm.HasNoMarkers);
                 Assert.True(vm.HasError);
                 Assert.Equal(expectedMessage, vm.ErrorMessage);

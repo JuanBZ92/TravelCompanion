@@ -336,16 +336,27 @@
   <data name="ItineraryDeleteConflict" xml:space="preserve"><value>El itinerario cambió mientras confirmabas. Pulsa de nuevo Eliminar itinerario para confirmar la versión actualizada.</value></data>
   <data name="AssistantChangeReason" xml:space="preserve"><value>Podés ajustar estos filtros o buscar sin preferencias.</value></data>
   <data name="ItemReminderQuestion" xml:space="preserve"><value>¿Quieres un recordatorio?</value></data>
-  <data name="ItemReminderHint" xml:space="preserve"><value>Te avisaremos 3 horas y 45 minutos antes. Vuelos y check-in también 24 horas antes. Requiere permitir notificaciones.</value></data>
-  <data name="ItemTimeZone" xml:space="preserve"><value>Hora local del teléfono: {0}</value></data>
+  <data name="ItemAdd" xml:space="preserve"><value>Agregar</value></data>
+  <data name="ItemNewPlan" xml:space="preserve"><value>Nuevo plan</value></data>
+  <data name="ItemEditHint" xml:space="preserve"><value>Modifica los datos que quieras cambiar.</value></data>
+  <data name="ItemNewHint" xml:space="preserve"><value>Agrega una idea personal</value></data>
+  <data name="ItemNameRequired" xml:space="preserve"><value>Escribe un nombre para el plan.</value></data>
+  <data name="ItemDurationInvalid" xml:space="preserve"><value>La duración debe estar entre 15 y 1440 minutos.</value></data>
+  <data name="ItemReopenEditor" xml:space="preserve"><value>Vuelve a abrir el editor para cargar el itinerario actualizado. Tus datos siguen en el formulario.</value></data>
+  <data name="ItemSaveFailed" xml:space="preserve"><value>No pudimos confirmar el guardado. Comprueba tu conexión y vuelve a intentarlo.</value></data>
+  <data name="ItemRefreshFailed" xml:space="preserve"><value>No se pudo actualizar el itinerario. Comprueba tu conexión y vuelve a abrir el editor.</value></data>
+  <data name="ItemLoadFailed" xml:space="preserve"><value>No se pudo cargar el itinerario. Vuelve a abrir el editor para reintentar.</value></data>
+  <data name="ItemEditingUnavailable" xml:space="preserve"><value>No puedes editar este viaje. Vuelve a abrir el itinerario para comprobar tu acceso.</value></data>
+  <data name="ItemReminderHint" xml:space="preserve"><value>Recibirás un aviso 3 horas antes y otro 45 minutos antes. En vuelos y check-in también 24 horas antes. Requiere permiso de notificaciones.</value></data>
+  <data name="ItemTimeZone" xml:space="preserve"><value>Zona horaria del plan · {0}</value></data>
   <data name="ItemJapanTime" xml:space="preserve"><value>Japón (Asia/Tokyo)</value></data>
-  <data name="ItemNextReminder" xml:space="preserve"><value>Próximo aviso: {0}, hora de tu teléfono. Se programará al guardar.</value></data>
+  <data name="ItemNextReminder" xml:space="preserve"><value>Avisos previstos en la hora de tu teléfono ({0})&#10;{1}</value></data>
   <data name="ItemNoUpcomingReminder" xml:space="preserve"><value>No quedan avisos futuros para este horario. Revisa la fecha y la zona horaria de la reserva.</value></data>
   <data name="ItemReminderPermission" xml:space="preserve"><value>Permite las notificaciones en los ajustes del teléfono para recibir los avisos.</value></data>
   <data name="ItemTestReminder" xml:space="preserve"><value>Probar notificación</value></data>
   <data name="ItemTestReminderBody" xml:space="preserve"><value>Esta es una prueba de recepción. No modifica tus reservas ni comprueba la puntualidad de las alarmas.</value></data>
   <data name="ItemTestReminderSent" xml:space="preserve"><value>Prueba enviada. Revisa las notificaciones del teléfono.</value></data>
-<data name="ItemUnknownTimeZone" xml:space="preserve"><value>No se pudo convertir la zona horaria de esta reserva. Vuelve a abrir el editor con conexión antes de guardar.</value></data>
+<data name="ItemUnknownTimeZone" xml:space="preserve"><value>No podemos confirmar esta hora en la zona del plan. Prueba otra hora o vuelve a abrir el editor con conexión.</value></data>
   <data name="AssistantSearchingAlternative" xml:space="preserve"><value>Buscando otra opción…</value></data>
   <data name="AssistantAlternativeReady" xml:space="preserve"><value>Revisá esta alternativa. Se guarda solo cuando lo confirmás.</value></data>
   <data name="AssistantAlternativeHelp" xml:space="preserve"><value>Podés buscar otra opción sin guardar. Guardar confirma esta propuesta en Itinerario.</value></data>
@@ -428,9 +439,13 @@ A tu manera.</value></data>
   <data name="SetupLoadFailed" xml:space="preserve"><value>No pudimos cargar la configuración del viaje. Reintenta en unos segundos.</value></data>
   <data name="SetupTooManyCities" xml:space="preserve"><value>No puedes agregar más ciudades que días de viaje.</value></data>
   <data name="SetupNoHotels" xml:space="preserve"><value>No hay hoteles coincidentes. Puedes completarlo manualmente.</value></data>
-  <data name="SetupNoResults" xml:space="preserve"><value>Sin resultados. Puedes escribir el hotel y direccion manualmente.</value></data>
-  <data name="SetupSearchUnavailable" xml:space="preserve"><value>Busqueda no disponible. Puedes escribir el hotel y direccion manualmente.</value></data>
-  <data name="SetupHotelSelected" xml:space="preserve"><value>Hotel seleccionado. La ubicacion exacta se completara cuando este disponible.</value></data>
+  <data name="ItemPlaceCityMissing" xml:space="preserve"><value>Aún no se cargó la ciudad del itinerario. Si el problema continúa, vuelve a abrir el editor.</value></data>
+  <data name="ItemPlaceNoResults" xml:space="preserve"><value>No encontramos coincidencias. Puedes escribir el lugar y la dirección manualmente.</value></data>
+  <data name="ItemPlaceUnavailable" xml:space="preserve"><value>La búsqueda no está disponible. Puedes escribir el lugar y la dirección manualmente.</value></data>
+  <data name="ItemPlaceDetailUnavailable" xml:space="preserve"><value>No pudimos cargar ese lugar. Puedes completar los datos manualmente.</value></data>
+  <data name="SetupNoResults" xml:space="preserve"><value>Sin resultados. Puedes escribir el hotel y la dirección manualmente.</value></data>
+  <data name="SetupSearchUnavailable" xml:space="preserve"><value>Búsqueda no disponible. Puedes escribir el hotel y la dirección manualmente.</value></data>
+  <data name="SetupHotelSelected" xml:space="preserve"><value>Hotel seleccionado. Puedes completar la dirección manualmente.</value></data>
   <data name="SetupCityRequired" xml:space="preserve"><value>Agrega al menos una ciudad.</value></data>
   <data name="SetupDateGaps" xml:space="preserve"><value>Revisa las fechas: las ciudades deben cubrir todo el viaje sin huecos.</value></data>
   <data name="SetupInvalidDeparture" xml:space="preserve"><value>La fecha de salida no puede ser anterior a la llegada.</value></data>
@@ -698,7 +713,7 @@ A tu manera.</value></data>
   <data name="UxCreateTrip" xml:space="preserve"><value>Crear mi itinerario gratis</value></data>
   <data name="UxActivatePass" xml:space="preserve"><value>Activar pase</value></data>
   <data name="UxFreeSelection" xml:space="preserve"><value>SELECCIÓN GRATUITA</value></data>
-  <data name="UxTapPin" xml:space="preserve"><value>El pin que toques se resalta en dorado.</value></data>
+  <data name="UxTapPin" xml:space="preserve"><value>Tocá un pin o una categoría para explorar.</value></data>
   <data name="UxCreateTripTrial" xml:space="preserve"><value>Crear mi itinerario gratis · 30 min</value></data>
   <data name="UxHavePass" xml:space="preserve"><value>Ya compré el pase</value></data>
   <data name="UxLocationEyebrow" xml:space="preserve"><value>LUGAR · YUKU JAPAN</value></data>
@@ -751,6 +766,7 @@ A tu manera.</value></data>
   <data name="PlannerResult" xml:space="preserve"><value>Tus próximos días</value></data>
   <data name="PlannerResultIntro" xml:space="preserve"><value>Elegí las ideas que querés añadir. Tus planes actuales se conservan.</value></data>
   <data name="PlannerAnother" xml:space="preserve"><value>Crear otra propuesta</value></data>
+  <data name="PlannerDiscard" xml:space="preserve"><value>Descartar propuesta</value></data>
   <data name="PlannerRelaxed" xml:space="preserve"><value>Tranquilo</value></data>
   <data name="PlannerBalanced" xml:space="preserve"><value>Equilibrado</value></data>
   <data name="PlannerActive" xml:space="preserve"><value>Intenso</value></data>
@@ -767,6 +783,7 @@ A tu manera.</value></data>
   <data name="PlannerChecking" xml:space="preserve"><value>Comprobando fechas y preferencias…</value></data>
   <data name="PlannerGenerating" xml:space="preserve"><value>Buscando ideas para tus días…</value></data>
   <data name="PlannerSaving" xml:space="preserve"><value>Añadiendo tus ideas al viaje…</value></data>
+  <data name="PlannerAddOneIdea" xml:space="preserve"><value>Añadir 1 idea al viaje</value></data>
   <data name="PlannerAddIdeas" xml:space="preserve"><value>Añadir {0} ideas al viaje</value></data>
   <data name="PlannerOffline" xml:space="preserve"><value>Sin conexión. Podés consultar tu propuesta guardada; conectate para generar o añadir ideas.</value></data>
   <data name="PlannerConnectionError" xml:space="preserve"><value>No pudimos completar la operación. Tu propuesta se conserva; volvé a intentar.</value></data>
@@ -776,7 +793,7 @@ A tu manera.</value></data>
   <data name="PlannerPendingSave" xml:space="preserve"><value>Guardado pendiente de confirmar. Reintentá para comprobarlo sin duplicar ideas.</value></data>
   <data name="PlannerSelectionHelp" xml:space="preserve"><value>Tus planes actuales se conservan. Marcá las ideas que quieras añadir; quedan flexibles para elegir durante el viaje.</value></data>
   <data name="PlannerEmptyDay" xml:space="preserve"><value>No encontramos ideas nuevas disponibles para esta fecha.</value></data>
-  <data name="PlannerPartialDay" xml:space="preserve"><value>Hay menos ideas disponibles para algunos momentos del día.</value></data>
+  <data name="PlannerPartialDay" xml:space="preserve"><value>Faltan ideas para {0}.</value></data>
   <data name="PlannerOpenIdea" xml:space="preserve"><value>Ver {0}</value></data>
   <data name="PlannerSelectIdea" xml:space="preserve"><value>Seleccionar {0}</value></data>
   <data name="PlannerSelectDay" xml:space="preserve"><value>Seleccionar o quitar todas las ideas de este día</value></data>
@@ -969,6 +986,7 @@ A tu manera.</value></data>
   <data name="TripSearchPartial" xml:space="preserve"><value>Parte del contenido no está disponible. Reintenta; se conservó lo que pudimos leer.</value></data>
   <data name="TomorrowMetadataFailed" xml:space="preserve"><value>Parte de la información no está disponible. Puedes reintentar; el itinerario sigue accesible.</value></data>
   <data name="MapNoPlaces" xml:space="preserve"><value>0 lugares</value></data>
+  <data name="MapPageSinglePlace" xml:space="preserve"><value>Página {0} de {1} · 1 lugar</value></data>
   <data name="MapPageSummary" xml:space="preserve"><value>Página {0} de {1} · {2} lugares</value></data>
   <data name="MapGoogleUnavailable" xml:space="preserve"><value>Google no está disponible. Conservamos los resultados del catálogo.</value></data>
   <data name="MapSearchEmpty" xml:space="preserve"><value>No encontramos lugares con esa búsqueda.</value></data>

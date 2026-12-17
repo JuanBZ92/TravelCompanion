@@ -50,10 +50,12 @@ public partial class DayPlanProposalPage : TripScopedPage, IQueryAttributable
         var context = sessions.ContextVersion;
         var appearance = appearanceVersion;
         var actions = planner.CanCompare ? new[] { planner.CompareLabel, planner.NewProposalLabel } : new[] { planner.NewProposalLabel };
-        var choice = await DisplayActionSheetAsync(DayPlannerViewModel.Text("UxMoreActions"), planner.CancelLabel, null, actions);
+        var choice = await DisplayActionSheetAsync(DayPlannerViewModel.Text("UxMoreActions"), planner.CancelLabel,
+            planner.CanDiscard ? planner.DiscardLabel : null, actions);
         if (!sessions.HasSession || context != sessions.ContextVersion || appearance != appearanceVersion
             || !ReferenceEquals(viewModel, planner) || Shell.Current.CurrentPage != this || planner.IsBusy) return;
         if (choice == planner.CompareLabel) planner.ToggleComparisonCommand.Execute(null);
+        else if (choice == planner.DiscardLabel) await planner.DiscardCommand.ExecuteAsync(null);
         else if (choice == planner.NewProposalLabel) await Shell.Current.GoToAsync("..");
     }
 }

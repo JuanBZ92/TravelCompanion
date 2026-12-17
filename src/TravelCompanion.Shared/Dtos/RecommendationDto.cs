@@ -57,7 +57,11 @@ public sealed record PlaceAutocompleteRequest(
     string? City,
     string SessionToken,
     string? Locale = null,
-    PlaceAutocompleteMode Mode = PlaceAutocompleteMode.Hotel);
+    PlaceAutocompleteMode Mode = PlaceAutocompleteMode.Hotel,
+    IReadOnlyList<string>? Cities = null)
+{
+    public const int MaxCities = 8;
+}
 public sealed record PlaceSuggestionDto(
     string PlaceId,
     string Name,
@@ -65,7 +69,8 @@ public sealed record PlaceSuggestionDto(
     string Provider = "Google",
     Guid? RecommendationId = null,
     decimal? Latitude = null,
-    decimal? Longitude = null);
+    decimal? Longitude = null,
+    string? City = null);
 public sealed record PlaceDetailsRequest(string PlaceId, string SessionToken, string? Locale = null);
 
 public sealed record RecommendationTagDto(

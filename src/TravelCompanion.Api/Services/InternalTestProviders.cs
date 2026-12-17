@@ -3,17 +3,35 @@ using TravelCompanion.Shared.Dtos;
 namespace TravelCompanion.Api.Services;
 
 // Fixtures for the opt-in internal run. Tokyo has both marker states and Osaka is empty.
-internal sealed class InternalTestPlaces : IPlaceSource
+internal sealed class InternalTestPlaces(IConfiguration configuration) : IPlaceSource
 {
+    private readonly bool plannerCatalog = configuration.GetValue<bool>("InternalTesting:Enabled")
+        && configuration.GetValue<bool>("InternalTesting:PlannerCatalog");
+
     public Task<PlaceSelection> ReadAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(new PlaceSelection(
+        List<YukuCatalogItem> items =
         [
             new("test-tokyo-1", "Demo A", "Tokyo", "place", 35.6812m, 139.7671m, Free: true),
             new("test-tokyo-2", "Demo B", "Tokyo", "place", 35.7042m, 139.7750m),
             new("test-kyoto-1", "Demo C", "Kyoto", "place", 35.0037m, 135.7688m, Free: true)
-        ], new HashSet<string>()));
+        ];
+        if (plannerCatalog)
+        {
+            foreach (var city in new[] { "Tokyo", "Kyoto" })
+            for (var index = 1; index <= 60; index++)
+            {
+                var food = index % 2 == 0;
+                var latitude = city == "Tokyo" ? 35.6812m : 35.0037m;
+                var longitude = city == "Tokyo" ? 139.7671m : 135.7688m;
+                items.Add(new($"test-planner-{city}-{index}", $"{city} QA {index:00}", city,
+                    food ? "restaurant" : "place", latitude + index * 0.0001m, longitude + index * 0.0001m,
+                    food ? ["food", "restaurant", "breakfast", "lunch", "dinner"] : ["culture", "museum"],
+                    FoodType: food ? "Ramen" : "Museo", FoodTypeEn: food ? "Ramen" : "Museum"));
+            }
+        }
+        return Task.FromResult(new PlaceSelection(items, new HashSet<string>()));
     }
 }
 

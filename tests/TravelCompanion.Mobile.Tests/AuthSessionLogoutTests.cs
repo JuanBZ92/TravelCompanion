@@ -69,11 +69,31 @@ public sealed class AuthSessionLogoutTests
                 Capabilities = new(access == TravelCompanion.Shared.SessionAccessMode.Builder, true, true, false, false)
             });
             Assert.Equal(expected, session.CanUseAssistant);
-            if (mode == ExperienceMode.CuratedPremium) Assert.False(session.CanEditItinerary);
+            Assert.Equal(access == TravelCompanion.Shared.SessionAccessMode.Builder, session.CanEditItinerary);
             Preferences.Default.Set("auth_access_expires_at_utc", DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O"));
             Assert.False(session.CanUseAssistant);
+            Assert.False(session.CanEditItinerary);
             session.Clear();
             Assert.False(session.CanUseAssistant);
+        }
+        finally { session.Clear(); }
+    }
+
+    [Fact]
+    public async Task Beginning_logout_withdraws_edit_permission_before_credential_cleanup()
+    {
+        var session = new AuthSessionService();
+        try
+        {
+            await session.SaveAsync(Session() with
+            {
+                AccessMode = TravelCompanion.Shared.SessionAccessMode.Builder,
+                ExperienceMode = ExperienceMode.SelfServiceBuilder
+            });
+            Assert.True(session.CanEditItinerary);
+            session.BeginLogout();
+            Assert.False(session.CanEditItinerary);
+            Assert.False(new AuthSessionService().CanEditItinerary);
         }
         finally { session.Clear(); }
     }

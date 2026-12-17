@@ -11,6 +11,29 @@ public sealed class BuilderSetupViewModelTests
     private static readonly DateOnly Start = new(2026, 10, 20);
 
     [Fact]
+    public void Correcting_a_manual_hotel_name_keeps_its_address_but_changing_city_clears_it()
+    {
+        var segment = BuilderSegmentViewModel.FromDto(new("Tokyo", Start, Start, "Sakura", "Base A Tokyo"));
+        segment.HotelName = "";
+        segment.HotelName = "Sakura II";
+        Assert.Equal("Base A Tokyo", segment.ToDto().HotelAddress);
+        segment.City = "Kyoto";
+        Assert.Null(segment.ToDto().HotelAddress);
+    }
+
+    [Fact]
+    public void Renaming_a_linked_hotel_drops_the_old_location_and_provider_reference()
+    {
+        var segment = BuilderSegmentViewModel.FromDto(new("Tokyo", Start, Start, "Sakura", "Base A", 35, 139, "hotel-qa"));
+        segment.HotelName = "Another hotel";
+        var updated = segment.ToDto();
+        Assert.Null(updated.HotelAddress);
+        Assert.Null(updated.HotelPlaceId);
+        Assert.Null(updated.HotelLatitude);
+        Assert.Null(updated.HotelLongitude);
+    }
+
+    [Fact]
     public async Task Late_setup_acknowledgement_cannot_lower_the_revision_or_copy_a_previous_trip()
     {
         var setup = EmptySetup() with { IsConfigured = true, TripId = Guid.NewGuid(), Revision = 4 };
@@ -145,6 +168,9 @@ public sealed class BuilderSetupViewModelTests
     public async Task Yuku_hotel_search_uses_downloaded_places_and_tracks_refresh_by_id()
     {
         using var fixture = await Fixture.CreateAsync(EmptySetup());
+        await fixture.Session.SaveAsync(new(Guid.NewGuid(), "paid@example.test", "Builder", false, "paid-token",
+            AccessMode: Shared.SessionAccessMode.Builder, ExperienceMode: ExperienceMode.SelfServiceBuilder,
+            Capabilities: new(true, true, true, false, true)));
         var city = new DestinationSummaryDto(Guid.NewGuid(), "Japan", "japon", "Japan", "", "");
         var hotel = new RecommendationDto(Guid.NewGuid(), city.Id, "Sakura Inn", "Hotel", "Tokyo, Japan",
             "Ryokan", ["hotel"], "medium", 35.68m, 139.76m, 60, null, null, Shared.ContentAccessLevel.Free, [], null);
@@ -166,6 +192,14 @@ public sealed class BuilderSetupViewModelTests
         Assert.Equal(hotel.Id, updated.RecommendationId);
         Assert.Equal("Sakura Ryokan", updated.Name);
         Assert.Equal(0, fixture.Bootstrap.RefreshRequests);
+        Assert.Empty(fixture.Api.HotelSearches);
+
+        segment.HotelName = "Kamo";
+        await fixture.ViewModel.SearchHotelSuggestionsAsync(segment);
+        var fallback = Assert.Single(fixture.Api.HotelSearches);
+        Assert.Equal("Kamo", fallback.Query);
+        Assert.Equal("Tokyo", fallback.City);
+        Assert.Empty(segment.HotelSuggestions);
     }
 
     private sealed class Fixture : IDisposable

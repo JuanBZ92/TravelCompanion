@@ -228,6 +228,70 @@ public sealed class CatalogAccessTests : IDisposable
     }
 
     [Fact]
+    public async Task Paid_map_uses_local_results_first_and_ignores_a_late_external_response()
+    {
+        await session.SaveAsync(account with
+        {
+            AccessMode = SessionAccessMode.Builder,
+            ExperienceMode = ExperienceMode.SelfServiceBuilder,
+            Capabilities = new(true, true, true, false, false)
+        });
+        var snapshot = Snapshot(account.UserId, account.TripId!.Value, DateTimeOffset.UtcNow.AddDays(1));
+        var museum = snapshot.Recommendations[0] with { Title = "Museo Sakura" };
+        var bootstrap = new MobileBootstrapStore { Value = snapshot with { Recommendations = [museum] } };
+        var external = museum with
+        {
+            Id = Guid.Empty, Title = "Ramen Nube", PackageIds = [], Provider = "Google", ProviderPlaceId = "test-ramen"
+        };
+        var pending = new TaskCompletionSource<ApiCallResult<IReadOnlyList<RecommendationDto>>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var queries = new List<PlaceSearchRequest>();
+        var api = new TravelCompanionApiClient
+        {
+            SearchPlaces = query =>
+            {
+                queries.Add(query);
+                return pending.Task;
+            }
+        };
+        Connectivity.Current.NetworkAccess = NetworkAccess.None;
+        var map = new MapViewModel(session, bootstrap, new(), api, NullLogger<MapViewModel>.Instance);
+        await map.EnsureLoadedAsync();
+        Connectivity.Current.NetworkAccess = NetworkAccess.Internet;
+        map.SearchText = "Sakura";
+        await map.SearchCommand.ExecuteAsync(null);
+        Assert.Equal(museum.Id, Assert.Single(map.VisibleNearbyRecommendations).Id);
+        Assert.Equal(string.Format(LocalizationResourceManager.Instance["MapPageSinglePlace"], 1, 1), map.PageSummary);
+        Assert.Empty(queries);
+
+        map.SearchText = "Ramen Nube";
+        var delayed = map.SearchCommand.ExecuteAsync(null);
+        var search = Assert.Single(queries);
+        Assert.True(search.IncludeGoogle);
+        Assert.Equal("Ramen Nube", search.Query);
+        map.SearchText = "Museo";
+        await map.SearchCommand.ExecuteAsync(null);
+        pending.SetResult(ApiCallResult<IReadOnlyList<RecommendationDto>>.Success([external]));
+        await delayed;
+        Assert.Equal(museum.Id, Assert.Single(map.VisibleNearbyRecommendations).Id);
+        Assert.Single(queries);
+
+        map.SearchText = "Ramen Nube";
+        await map.SearchCommand.ExecuteAsync(null);
+        Assert.Equal(external.SelectionKey, Assert.Single(map.VisibleNearbyRecommendations).SelectionKey);
+
+        api.SearchPlaces = _ => Task.FromResult(ApiCallResult<IReadOnlyList<RecommendationDto>>.TransientFailure());
+        map.SearchText = "Bosque";
+        await map.SearchCommand.ExecuteAsync(null);
+        Assert.Empty(map.VisibleNearbyRecommendations);
+        Assert.False(string.IsNullOrWhiteSpace(map.StatusMessage));
+        map.SearchText = "Sakura";
+        await map.SearchCommand.ExecuteAsync(null);
+        Assert.Equal(museum.Id, Assert.Single(map.VisibleNearbyRecommendations).Id);
+        Assert.True(string.IsNullOrWhiteSpace(map.StatusMessage));
+    }
+
+    [Fact]
     public async Task OfflineClockRemovesOpenMapSelectionAndDetailButKeepsOtherGrantAndPublicPlaces()
     {
         await session.SaveAsync(account);

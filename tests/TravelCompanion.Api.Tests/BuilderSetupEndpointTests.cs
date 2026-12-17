@@ -14,7 +14,7 @@ using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Api.Tests;
 
-public sealed class BuilderSetupEndpointTests
+public sealed partial class BuilderSetupEndpointTests
 {
     [Fact]
     public async Task Transfer_day_can_be_shared_and_original_city_dates_survive_reload()
@@ -260,6 +260,15 @@ public sealed class BuilderSetupEndpointTests
     private sealed class FakeGooglePlacesService : IGooglePlacesService
     {
         public int SearchCount { get; private set; }
+        public List<PlaceAutocompleteRequest> AutocompleteCalls { get; } = [];
+
+        public Task<IReadOnlyList<PlaceSuggestionDto>> AutocompleteAsync(
+            PlaceAutocompleteRequest request, CancellationToken cancellationToken)
+        {
+            AutocompleteCalls.Add(request);
+            return Task.FromResult<IReadOnlyList<PlaceSuggestionDto>>(
+                [new("same", "Shared", "Japan"), new($"only-{request.City}", "Unique", "Japan")]);
+        }
 
         public Task<IReadOnlyList<RecommendationDto>> SearchAsync(
             Guid destinationId,
