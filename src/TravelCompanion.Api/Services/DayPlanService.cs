@@ -90,6 +90,7 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
             {
                 Preferences = new(profile.TravelPace, profile.BudgetLevel, profile.Interests.ToList()),
                 Locale = request.Locale,
+                Transfers = DayPlanProposalState.CaptureTransfers(trip, response),
                 SeenRecommendationIds = response.Days.SelectMany(day => day.Stops).Select(stop => stop.RecommendationId).ToHashSet()
             };
             var json = await usage.CompletePlanAsync(lease.LeaseId, trip.Id, trip.PlanRevision,
@@ -149,6 +150,7 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
         RequireRevision(trip, request.ExpectedRevision);
         if (proposal.TripId != trip.Id || proposal.ProposalRevision != request.ExpectedProposalRevision)
             throw new DayPlanException(409, "stale", "La propuesta cambió. Recuperala antes de buscar otra opción.");
+        state.RequireCurrentTransfers(trip, proposal);
         var day = proposal.Days.SingleOrDefault(item => item.Stops.Any(stop => stop.Id == request.StopId));
         var target = day?.Stops.SingleOrDefault(stop => stop.Id == request.StopId);
         if (day is null || target is null || day.Date < trip.StartsOn || day.Date > trip.EndsOn)
@@ -252,6 +254,8 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
             throw new DayPlanException(400, "selection", "La selección contiene propuestas que no pertenecen a este viaje.");
         if (IsTrial(access) && selected.Any(item => !FreePlanningPolicy.CanPlanDate(trip.StartsOn, item.Date)))
             throw new DayPlanException(403, "upgrade", "Activá el pase para guardar planes después del tercer día.");
+        var proposalState = DayPlanProposalState.Read(lease.ResponseJson!, proposal);
+        proposalState.RequireCurrentTransfers(trip, proposal);
         var ids = selected.Select(item => item.Stop.RecommendationId).ToHashSet();
         var catalog = (await planning.LoadUnlockedRecommendationsAsync(access.User, [trip.DestinationId],
             string.Empty, ct, ids, access.Session.AccessMode))
@@ -274,9 +278,11 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
                 || string.Equals(item.Title, recommendation.Title, StringComparison.OrdinalIgnoreCase));
             if (existing is not null) { saved.Add(TravelerItineraryService.ToDto(existing)); continue; }
             var city = cities.FirstOrDefault(name => TravelChatService.MatchesDayPlanCity(recommendation, name));
+            var transfer = proposalState.Transfers.FirstOrDefault(item => item.Date == date);
+            var hasTime = TimeOnly.TryParse(stop.Card.StartTime, out var time);
             if (city is null || !currentCities[date].SequenceEqual(cities, StringComparer.OrdinalIgnoreCase)
-                || TimeOnly.TryParse(stop.Card.StartTime, out var time)
-                    && TravelChatService.OverlapsExactReservation(trip.Reservations, date, time, recommendation.SuggestedDurationMinutes))
+                || transfer is not null && (!hasTime || !transfer.Allows(city, time))
+                || hasTime && TravelChatService.OverlapsExactReservation(trip.Reservations, date, time, recommendation.SuggestedDurationMinutes))
                 throw new DayPlanException(409, "stale", "El lugar o el horario cambió. Actualizá la propuesta.");
             var period = TripPlanPeriods.Find(stop.PeriodKey)
                 ?? throw new DayPlanException(400, "selection", "Momento del día inválido.");
@@ -301,7 +307,7 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
                 PlanningKind = ScheduleItemKind.Recommendation, Owner = ItineraryItemOwner.Traveler,
                 ItemSource = ItineraryItemSource.YukuRecommendation, TimePrecision = ItineraryTimePrecision.PeriodOnly,
                 Flexibility = ItineraryFlexibility.Flexible, DurationMinutes = recommendation.SuggestedDurationMinutes,
-                Date = date, StartsAt = period.StartsAt, Title = recommendation.Title,
+                Date = date, StartsAt = transfer is null ? period.StartsAt : time, Title = recommendation.Title,
                 City = city,
                 LocationName = recommendation.Title, Address = recommendation.Neighborhood,
                 ConfirmationCode = "AI-PLAN", Notes = string.Empty, SourceName = "Yuku",
@@ -327,7 +333,6 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
             Id = Guid.NewGuid(), TripId = trip.Id, AppUserId = access.User.Id, MutationId = request.MutationId,
             RequestHash = hash, ResultJson = JsonSerializer.Serialize(response), CreatedAtUtc = DateTimeOffset.UtcNow
         });
-        var proposalState = DayPlanProposalState.Read(lease.ResponseJson!, proposal);
         proposalState.AppliedStopIds.UnionWith(request.SelectedStopIds);
         lease.ResponseJson = proposalState.Serialize(proposal);
         await db.SaveChangesAsync(ct);

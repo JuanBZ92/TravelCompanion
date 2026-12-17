@@ -1,5 +1,5 @@
 using System.Security.Cryptography;
-using System.Text.Json;
+using TravelCompanion.Shared;
 using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Mobile.Services;
@@ -57,11 +57,7 @@ public sealed class DayPlannerStore(OfflineCacheService cache, AuthSessionServic
     {
         var (user, trip) = CreationScope();
         var path = Key(user, trip) + "-creations";
-        var content = request with { ExpectedRevision = 0, IdempotencyKey = "", ConfirmOverlap = false };
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(content);
-        string fingerprint;
-        try { fingerprint = Convert.ToHexString(SHA256.HashData(bytes)); }
-        finally { CryptographicOperations.ZeroMemory(bytes); }
+        var fingerprint = ItineraryCreationIdentity.ContentHash(request);
         await gate.WaitAsync(ct);
         try
         {

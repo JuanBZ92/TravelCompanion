@@ -25,7 +25,7 @@ public sealed class TravelerItineraryController(TravelerItineraryService service
         try
         {
             var result = await action();
-            return result.HasOverlap ? Conflict(result) : Ok(result);
+            return result.Success ? Ok(result) : Conflict(result);
         }
         catch (UnauthorizedAccessException)
         {

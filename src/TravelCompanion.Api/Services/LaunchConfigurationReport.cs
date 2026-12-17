@@ -7,6 +7,7 @@ public static class LaunchConfigurationReport
     {
         Environment = environment,
         InternalTestingEnabled = configuration.GetValue<bool>("InternalTesting:Enabled"),
+        RemoteBetaEnabled = configuration.GetValue<bool>("BetaTesting:Enabled"),
         NewPurchasesEnabled = configuration.GetValue<bool>("StorePurchases:NewPurchasesEnabled"),
         PersistentFreePercent = configuration.GetValue<int>("FreePreview:PersistentFreePercent"),
         EmailProvider = configuration["TransactionalEmail:Provider"] ?? "Smtp",

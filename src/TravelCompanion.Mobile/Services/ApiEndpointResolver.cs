@@ -14,6 +14,9 @@ internal static class ApiEndpointResolver
     {
         var configuredValue = System.Environment.GetEnvironmentVariable(ApiBaseUrlEnvironmentVariable);
         var buildConfiguredValue = GetBuildConfiguredBaseUrl();
+#if INTERNAL_BETA
+        return TravelCompanion.Shared.BetaApiOrigin.Require(buildConfiguredValue, configuredValue);
+#else
         var rawBaseUrl = !string.IsNullOrWhiteSpace(configuredValue)
             ? configuredValue.Trim()
             : !string.IsNullOrWhiteSpace(buildConfiguredValue)
@@ -38,6 +41,7 @@ internal static class ApiEndpointResolver
         }
 
         return baseUri;
+#endif
     }
 
     private static string? GetBuildConfiguredBaseUrl()

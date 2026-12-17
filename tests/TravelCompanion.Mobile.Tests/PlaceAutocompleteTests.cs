@@ -24,6 +24,57 @@ public sealed class PlaceAutocompleteTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task An_unreadable_catalog_is_not_an_authorized_empty_search(bool throws)
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        Cache(f, Museum());
+        f.Bootstrap.Value = f.Bootstrap.Value! with { CatalogAvailable = false };
+        if (throws) f.Bootstrap.ReadCached = _ => throw new IOException("unavailable");
+        var requests = 0;
+        f.Api.SearchPlaces = _ => { requests++; throw new InvalidOperationException(); };
+        f.Api.Autocomplete = (_, _, _) => { requests++; throw new InvalidOperationException(); };
+        var map = new MapViewModel(f.Session, f.Bootstrap, new(), f.Api, NullLogger<MapViewModel>.Instance);
+        await map.EnsureLoadedAsync();
+        map.SearchText = "Unlisted";
+        await map.SearchCommand.ExecuteAsync(null);
+        Assert.Equal(LocalizationResourceManager.Instance["MapSearchFailed"], map.StatusMessage);
+        var hotels = Hotels(f);
+        var segment = new BuilderSegmentViewModel { City = "Tokyo", HotelName = "Unlisted" };
+        hotels.Segments.Add(segment);
+        await hotels.SearchHotelSuggestionsAsync(segment);
+        Assert.Equal(LocalizationResourceManager.Instance["SetupSearchUnavailable"], hotels.StatusMessage);
+        await f.Editor.InitializeManualAsync(Transfer, "afternoon");
+        f.Editor.LocationName = "Unlisted";
+        await f.Editor.SearchPlaceSuggestionsAsync();
+        Assert.Equal(LocalizationResourceManager.Instance["ItemPlaceUnavailable"], f.Editor.PlaceSearchMessage);
+        Assert.True(f.Editor.ShowTitleInput);
+        Assert.Equal(0, requests);
+    }
+
+    [Fact]
+    public async Task Map_allows_retrying_an_empty_search_and_deduplicates_by_provider_id()
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        var place = Museum();
+        Cache(f, place);
+        var map = new MapViewModel(f.Session, f.Bootstrap, new(), f.Api, NullLogger<MapViewModel>.Instance);
+        await map.EnsureLoadedAsync();
+        var requests = 0;
+        var external = place with { Id = Guid.Empty, Title = "Ramen Nube", Provider = "Google", ProviderPlaceId = "external" };
+        f.Api.SearchPlaces = _ => Task.FromResult(ApiCallResult<IReadOnlyList<RecommendationDto>>.Success(
+            ++requests == 1 ? [] : [external, external]));
+        map.SearchText = "Ramen Nube";
+        await map.SearchCommand.ExecuteAsync(null);
+        Assert.Equal(LocalizationResourceManager.Instance["MapSearchEmpty"], map.StatusMessage);
+        await map.SearchCommand.ExecuteAsync(null);
+        Assert.Equal(external.SelectionKey, Assert.Single(map.VisibleNearbyRecommendations).SelectionKey);
+        await map.SearchCommand.ExecuteAsync(null);
+        Assert.Equal(2, requests);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task One_catalog_match_on_transfer_day_suppresses_external_details_and_saves_the_catalog_id(bool warm)
     {
         using var f = await ItineraryEditorFixture.CreateAsync();

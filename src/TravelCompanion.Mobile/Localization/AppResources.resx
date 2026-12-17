@@ -349,6 +349,18 @@
   <data name="ItemEditingUnavailable" xml:space="preserve"><value>You can’t edit this trip. Reopen the itinerary to check your access.</value></data>
   <data name="ItemReminderHint" xml:space="preserve"><value>You’ll get one reminder 3 hours before and another 45 minutes before. Flights and check-in also get a reminder 24 hours before. Notification permission is required.</value></data>
   <data name="ItemTimeZone" xml:space="preserve"><value>Plan time zone · {0}</value></data>
+  <data name="ItemTypeEvent" xml:space="preserve"><value>Event</value></data>
+  <data name="ItemTypeLodging" xml:space="preserve"><value>Lodging</value></data>
+  <data name="ItemTypeRecommendation" xml:space="preserve"><value>Recommendation</value></data>
+  <data name="ItemAddressMissing" xml:space="preserve"><value>Address not available</value></data>
+  <data name="ItemMapDescription" xml:space="preserve"><value>Map of {0}</value></data>
+  <data name="ItemCheckIn" xml:space="preserve"><value>Check-in</value></data>
+  <data name="ItemCheckOut" xml:space="preserve"><value>Check-out</value></data>
+  <data name="ItemTransferChoice" xml:space="preserve"><value>Transfer from {0} to {1}</value></data>
+  <data name="ItemTransferStart" xml:space="preserve"><value>Departure time</value></data>
+  <data name="ItemTransferEnd" xml:space="preserve"><value>Arrival time</value></data>
+  <data name="ItemTransferDayInvalid" xml:space="preserve"><value>Choose a day shared by two cities. To remove the transfer, return to that day and turn it off.</value></data>
+  <data name="ItemTransferTimeInvalid" xml:space="preserve"><value>Choose an arrival time after departure on the same day.</value></data>
   <data name="ItemJapanTime" xml:space="preserve"><value>Japan (Asia/Tokyo)</value></data>
   <data name="ItemNextReminder" xml:space="preserve"><value>Expected reminders in your phone’s time zone ({0})&#10;{1}</value></data>
   <data name="ItemNoUpcomingReminder" xml:space="preserve"><value>No future reminders remain for this time. Check the reservation date and time zone.</value></data>
@@ -421,6 +433,11 @@ Your way.</value></data>
   <data name="SetupAddress" xml:space="preserve"><value>Hotel address (optional)</value></data>
   <data name="SetupAddCity" xml:space="preserve"><value>+ Add another city</value></data>
   <data name="SetupRetry" xml:space="preserve"><value>Try again</value></data>
+  <data name="SetupReviewChanges" xml:space="preserve"><value>The itinerary changed. We kept your edits. Review them and save again.</value></data>
+  <data name="SetupConflict" xml:space="preserve"><value>Trip dates or bases changed elsewhere. Reload the current trip and discard your unsaved edits?</value></data>
+  <data name="SetupReload" xml:space="preserve"><value>Reload trip</value></data>
+  <data name="SetupKeepDraft" xml:space="preserve"><value>Keep edits</value></data>
+  <data name="SetupDraftKept" xml:space="preserve"><value>Your edits are still here. Try again to review the conflict before saving.</value></data>
   <data name="SetupEditEyebrow" xml:space="preserve"><value>EDIT ITINERARY · JAPAN</value></data>
   <data name="SetupCreateEyebrow" xml:space="preserve"><value>CREATE ITINERARY · JAPAN</value></data>
   <data name="SetupEditTitle" xml:space="preserve"><value>Edit itinerary</value></data>
@@ -907,8 +924,10 @@ Your way.</value></data>
   <data name="AssistantFreeTimeRequest" xml:space="preserve"><value>What can I do in this free time?</value></data>
   <data name="AssistantRequestCancelled" xml:space="preserve"><value>Cancelled. Your message is still available.</value></data>
   <data name="LocationRationaleTitle" xml:space="preserve"><value>Location</value></data>
-  <data name="LocationRationaleMessage" xml:space="preserve"><value>Location helps rank places near you.</value></data>
-  <data name="LocationRationaleOk" xml:space="preserve"><value>Got it</value></data>
+  <data name="LocationRationaleMessage" xml:space="preserve"><value>Use your current location as a starting point? You can also choose another origin or search by city.</value></data>
+  <data name="LocationRationaleOk" xml:space="preserve"><value>Continue</value></data>
+  <data name="LocationDeniedHelp" xml:space="preserve"><value>To use your location, allow access in settings. You can continue with another origin or search by city.</value></data>
+  <data name="LocationOpenSettings" xml:space="preserve"><value>Open settings</value></data>
   <data name="DocsEmptyTitle" xml:space="preserve"><value>No documents saved yet</value></data>
   <data name="DocsEmptyBody" xml:space="preserve"><value>Add tickets, bookings or personal documents to find them during your trip.</value></data>
   <data name="DocsCategoryEmptyTitle" xml:space="preserve"><value>This category is empty</value></data>
@@ -1115,4 +1134,5 @@ Your way.</value></data>
   <data name="PlaceRemoveFavorite" xml:space="preserve"><value>Remove favorite</value></data>
   <data name="PlaceUnavailable" xml:space="preserve"><value>This place is no longer available with your current access.</value></data>
   <data name="PlaceOffline" xml:space="preserve"><value>We couldn't refresh this place. You're viewing the last saved details.</value></data>
+  <data name="ItemReminderPreviewOnly" xml:space="preserve"><value>You can preview reminder times here. Notifications are disabled in this version.</value></data>
 </root>

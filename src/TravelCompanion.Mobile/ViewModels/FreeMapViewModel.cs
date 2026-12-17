@@ -88,7 +88,7 @@ public sealed partial class FreeMapViewModel(
     public bool ShowMapSummary => SelectedMarker is null;
     public bool HasContactUrl => !string.IsNullOrWhiteSpace(Preview?.ContactUrl);
     public bool ShowPinOnlyAction => Preview is not null && !HasContactUrl;
-    public RecommendationDto? SelectedRecommendation => SelectedMarker?.Recommendation;
+    public RecommendationDto? SelectedRecommendation => IsUnlockedSelection ? SelectedMarker?.Recommendation : null;
     public string SelectedRecommendationType =>
         SelectedRecommendation?.RefinedType ?? SelectedRecommendation?.Category ?? string.Empty;
     public string SelectedTagsText => SelectedRecommendation is null
@@ -176,7 +176,13 @@ public sealed partial class FreeMapViewModel(
         });
     }
 
-    public void SelectMarker(FreeMapMarkerDto marker) => SelectedMarker = marker;
+    public void SelectMarker(FreeMapMarkerDto marker)
+    {
+        // A native click can arrive after a marker was withdrawn or its access changed.
+        if (_loadedContext != freeMapStore.ContextKey || !sessionService.HasSession || !sessionService.HasKnownValidAccess) return;
+        if (Preview?.Markers.FirstOrDefault(current => current.MarkerKey == marker.MarkerKey) is { } current)
+            SelectedMarker = current;
+    }
 
     private bool CanSelectFirstMarker(FreeMapMarkerAccess access) =>
         Preview?.Markers.Any(marker => marker.Access == access) == true;
@@ -463,7 +469,7 @@ public sealed partial class FreeMapViewModel(
         }
 
         var nextIndex = (currentIndex + offset + Preview.Markers.Count) % Preview.Markers.Count;
-        SelectedMarker = Preview.Markers[nextIndex];
+        SelectMarker(Preview.Markers[nextIndex]);
     }
 
     private int FindSelectedMarkerIndex()

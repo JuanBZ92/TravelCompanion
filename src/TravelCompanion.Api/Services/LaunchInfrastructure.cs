@@ -12,7 +12,7 @@ public static class LaunchInfrastructure
     public static void AddLaunchInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<TransactionalEmailOptions>(configuration.GetSection("TransactionalEmail"));
-        if (configuration.GetValue<bool>("InternalTesting:Enabled"))
+        if (configuration.GetValue<bool>("InternalTesting:Enabled") || configuration.GetValue<bool>("BetaTesting:Enabled"))
             services.AddSingleton<ITransactionalEmailSender, DisabledEmailSender>();
         else
         {

@@ -201,7 +201,7 @@ public sealed partial class BuilderSetupEndpointTests
         Assert.True(loginJson.RootElement.GetProperty("capabilities").GetProperty("requiresTripSetup").GetBoolean());
     }
 
-    private sealed class BuilderApiFactory : WebApplicationFactory<Program>
+    private sealed class BuilderApiFactory(IPlaceSource? places = null) : WebApplicationFactory<Program>
     {
         private readonly string databaseName = $"builder-endpoint-{Guid.NewGuid():N}";
         public FakeGooglePlacesService GooglePlaces { get; } = new();
@@ -216,6 +216,7 @@ public sealed partial class BuilderSetupEndpointTests
                 services.AddDbContext<TravelCompanionDbContext>(options => options.UseInMemoryDatabase(databaseName));
                 services.RemoveAll<IGooglePlacesService>();
                 services.AddSingleton<IGooglePlacesService>(GooglePlaces);
+                if (places is not null) services.AddSingleton(places);
             });
         }
 
@@ -227,7 +228,7 @@ public sealed partial class BuilderSetupEndpointTests
             {
                 Id = Guid.NewGuid(),
                 Name = "Japon",
-                Slug = $"japon-{Guid.NewGuid():N}",
+                Slug = places is null ? $"japon-{Guid.NewGuid():N}" : "japon",
                 Country = "Japan",
                 TimeZoneId = "Asia/Tokyo",
                 HeroImageUrl = string.Empty,
@@ -261,6 +262,16 @@ public sealed partial class BuilderSetupEndpointTests
     {
         public int SearchCount { get; private set; }
         public List<PlaceAutocompleteRequest> AutocompleteCalls { get; } = [];
+        public List<PlaceDetailsRequest> DetailsCalls { get; } = [];
+
+        public Task<RecommendationDto?> DetailsAsync(Guid destinationId, PlaceDetailsRequest request, CancellationToken ct)
+        {
+            DetailsCalls.Add(request);
+            return Task.FromResult<RecommendationDto?>(new RecommendationDto(
+                Guid.Empty, destinationId, "Selected place", "Culture", "Kyoto, Japan", "", [], "unknown",
+                35m, 135m, 60, null, null, ContentAccessLevel.Free, [], null)
+            { Provider = "Google", ProviderPlaceId = request.PlaceId });
+        }
 
         public Task<IReadOnlyList<PlaceSuggestionDto>> AutocompleteAsync(
             PlaceAutocompleteRequest request, CancellationToken cancellationToken)

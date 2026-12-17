@@ -40,6 +40,7 @@ public static class ClientDiagnostics { public static void Record(string name, E
 public sealed class LocalizationResourceManager
 {
     public static LocalizationResourceManager Instance { get; } = new();
+    public string this[string key] => key;
     public event EventHandler CultureChanged { add { } remove { } }
 }
 public sealed class Shell

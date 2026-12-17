@@ -108,27 +108,37 @@ public partial class ScheduleItemDetailPage : TripScopedPage
 #if !WINDOWS
         var requestVersion = ++_mapRequestVersion;
         var item = _viewModel.ScheduleItem;
-        if (item is null || string.IsNullOrWhiteSpace(item.Address))
-        {
-            return;
-        }
+        MapFallback.IsVisible = true;
+        _map.IsVisible = false;
+        _map.Pins.Clear();
+        if (item is null || !_viewModel.CanOpenMaps) return;
 
         try
         {
-            var locations = await Geocoding.Default.GetLocationsAsync(item.Address);
-            var location = locations?.FirstOrDefault();
+            Location? location = _viewModel.HasCoordinates
+                ? new Location((double)item.Latitude!.Value, (double)item.Longitude!.Value) : null;
+#if !INTERNAL_TESTING && !INTERNAL_BETA
+            if (location is null && Connectivity.Current.NetworkAccess == NetworkAccess.Internet)
+                location = (await Geocoding.Default.GetLocationsAsync(item.Address))?.FirstOrDefault();
+#else
+            // Internal reviews must not send a traveler's address to a geocoder.
+            await Task.CompletedTask;
+#endif
             if (requestVersion != _mapRequestVersion || location is null)
             {
                 return;
             }
 
-            _map.Pins.Clear();
+            SemanticProperties.SetDescription(_map, _viewModel.MapDescription);
             _map.Pins.Add(CreatePin(item, location));
+            _map.IsVisible = true;
             _map.MoveToRegion(MapSpan.FromCenterAndRadius(location, Distance.FromKilometers(1.2)));
             MapFallback.IsVisible = false;
         }
         catch
         {
+            if (requestVersion != _mapRequestVersion) return;
+            _map.IsVisible = false;
             MapFallback.IsVisible = true;
         }
 #else

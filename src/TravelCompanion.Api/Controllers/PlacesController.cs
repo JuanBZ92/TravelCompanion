@@ -70,7 +70,9 @@ public sealed class PlacesController(
     {
         var access = await accessService.GetAsync(HttpContext, cancellationToken);
         if (access?.Capabilities.CanSearchGooglePlaces != true) return Forbid();
-        if (string.IsNullOrWhiteSpace(request.PlaceId) || request.PlaceId.Length > 256 || !Guid.TryParse(request.SessionToken, out _)) return BadRequest();
+        if (string.IsNullOrWhiteSpace(request.PlaceId) || request.PlaceId.Length > 256
+            || request.PlaceId.TrimStart().StartsWith("yuku:", StringComparison.OrdinalIgnoreCase)
+            || !Guid.TryParse(request.SessionToken, out _)) return BadRequest();
         if ((await HiddenPlaceIdsAsync([request.PlaceId], !access.Capabilities.CanViewFullMap, cancellationToken)).Count > 0)
             return NotFound();
         var now = DateTimeOffset.UtcNow;
@@ -86,6 +88,7 @@ public sealed class PlacesController(
         if (access is null || (!access.Capabilities.CanViewFullMap
             && access.Session.AccessMode is not (TravelCompanion.Shared.SessionAccessMode.FreeMapPreview
                 or TravelCompanion.Shared.SessionAccessMode.BuilderReadOnly))) return Forbid();
+        if (request.Query?.Length > 200 || request.City?.Length > 120) return BadRequest();
         if (string.IsNullOrWhiteSpace(request.Query) || request.Query.Trim().Length < 2) return Ok(Array.Empty<RecommendationDto>());
 
         var (destinationId, catalog) = await GetCatalogAsync(access, cancellationToken);

@@ -18,7 +18,11 @@ using TravelCompanion.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 var internalTesting = builder.Configuration.GetValue<bool>("InternalTesting:Enabled");
-if (internalTesting)
+var migrationOnly = args.Contains("--migrate", StringComparer.OrdinalIgnoreCase);
+var betaOrigin = RemoteBeta.Validate(builder.Configuration, builder.Environment.EnvironmentName,
+    migrationOnly, () => ResolvePostgresConnectionString(builder.Configuration));
+var isolated = internalTesting || betaOrigin is not null;
+if (isolated)
 {
     // Override inherited provider settings before binding options or reporting launch readiness.
     builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -32,6 +36,12 @@ if (internalTesting)
         ["GooglePlaces:Enabled"] = "false",
         ["GoogleRoutes:Enabled"] = "false"
     });
+    if (betaOrigin is not null)
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Database:ApplyMigrationsOnStartup"] = "false",
+            ["BetaTesting:Enabled"] = "true"
+        });
 }
 // The interceptor and request middleware log duration, failure type and trace.
 // Framework duplicates can include SQL literals and provider exception messages.
@@ -46,7 +56,6 @@ if (args.Contains("--check-launch", StringComparer.OrdinalIgnoreCase))
         new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
     return;
 }
-var migrationOnly = args.Contains("--migrate", StringComparer.OrdinalIgnoreCase);
 builder.Services.Configure<RequestLocalizationOptions>(options =>
 {
     options.SetDefaultCulture("en-US").AddSupportedCultures("en-US")
@@ -71,7 +80,7 @@ builder.Services.AddProblemDetails(options =>
     options.CustomizeProblemDetails = context =>
         context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
 });
-if (!internalTesting)
+if (!isolated)
     builder.Services.AddApplicationInsightsTelemetry(new ApplicationInsightsServiceOptions
     {
         EnableAdaptiveSampling = true
@@ -181,7 +190,7 @@ builder.Services.AddScoped<TravelerItineraryService>();
 builder.Services.AddScoped<JournalService>();
 builder.Services.AddScoped<ExpenseService>();
 builder.Services.AddMemoryCache();
-if (internalTesting)
+if (isolated)
     builder.Services.AddSingleton<IExpenseRateService, InternalTestRates>();
 else
     builder.Services.AddHttpClient<IExpenseRateService, ExpenseRateService>(client =>
@@ -204,7 +213,7 @@ builder.Services.AddScoped<DeterministicDayPlanningEngine>();
 builder.Services.AddScoped<AssistantUsageService>();
 builder.Services.AddHostedService<ExpiredTrialCleanupWorker>();
 builder.Services.AddHostedService<ProductAnalyticsRetentionWorker>();
-if (!internalTesting)
+if (!isolated)
 {
     builder.Services.AddSingleton<CommerceOperationsTelemetry>();
     builder.Services.AddScoped<IStoreReceiptVerifier, AppleStoreReceiptVerifier>();
@@ -218,7 +227,8 @@ if (!internalTesting)
     builder.Services.AddHostedService<StoreNotificationProcessingWorker>();
     builder.Services.AddHostedService<CommerceOperationsMonitoringWorker>();
 }
-builder.Services.AddHostedService<TripSynchronizationWorker>();
+if (betaOrigin is null)
+    builder.Services.AddHostedService<TripSynchronizationWorker>();
 builder.Services.AddScoped<IUserInvitationSender, LoggingUserInvitationSender>();
 builder.Services.AddScoped<IUserProfileService, UserProfileService>();
 builder.Services.AddScoped<IItineraryService, ItineraryService>();
@@ -237,7 +247,7 @@ builder.Services.AddScoped<ITravelAssistantFeedbackService, TravelAssistantFeedb
 builder.Services.AddScoped<ITodayRecommendationService, TodayRecommendationService>();
 builder.Services.AddScoped<TripWorkbookImportService>();
 builder.Services.AddScoped<YukuTripSyncService>();
-if (internalTesting)
+if (isolated)
     builder.Services.AddSingleton<IPlaceSource, InternalTestPlaces>();
 else if (!builder.Environment.IsEnvironment("Testing"))
 {
@@ -277,6 +287,14 @@ if (app.Environment.IsDevelopment())
 
 app.UseForwardedHeaders();
 
+if (betaOrigin is not null)
+    app.Use((context, next) =>
+    {
+        if (RemoteBeta.Allows(context.Request, betaOrigin)) return next();
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return Task.CompletedTask;
+    });
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler();
@@ -305,7 +323,7 @@ app.UseResponseCompression();
 app.UseRateLimiter();
 app.UseStaticFiles();
 app.UseMiddleware<RequestObservabilityMiddleware>();
-if (internalTesting)
+if (isolated)
 {
     // Read-only offers and pass status still work. No checkout, restore, redemption, OTP or callbacks.
     app.Use((context, next) =>
@@ -431,6 +449,10 @@ static async Task InitializeDatabaseAsync(WebApplication app)
                 builderDemo?.Enabled == true ? builderPinHasher : null,
                 builderDemo?.Enabled == true ? builderDemo.Pin : null,
                 builderDemo?.CustomerName);
+            if (app.Environment.IsEnvironment(RemoteBeta.EnvironmentName))
+                await InternalBetaAccounts.SeedRemoteAsync(dbContext, builderPinHasher, app.Configuration);
+            else
+                await InternalBetaAccounts.SeedAsync(dbContext, builderPinHasher, app.Configuration, app.Environment.EnvironmentName);
             return;
         }
         catch (Exception) when (app.Environment.IsDevelopment() && attempt < maxAttempts)

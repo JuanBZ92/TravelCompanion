@@ -22,7 +22,7 @@ public sealed class DayPlanClient : IDisposable
     internal bool UsesInternalLoopback { get; }
 
     public DayPlanClient(TravelCompanionApiClient api) : this(new HttpClient(
-        new DiagnosticHttpHandler(new MobileRetryHandler(new HttpClientHandler())))
+        new DiagnosticHttpHandler(new MobileRetryHandler(new HttpClientHandler { AllowAutoRedirect = false })))
     { BaseAddress = api.BaseAddress, Timeout = TimeSpan.FromSeconds(45) }) { }
 
     internal DayPlanClient(HttpClient client, bool internalTesting = InternalBuild)

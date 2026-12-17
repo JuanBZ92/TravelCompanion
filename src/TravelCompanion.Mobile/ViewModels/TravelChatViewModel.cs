@@ -697,7 +697,7 @@ public sealed partial class TravelChatViewModel(
                 && _pendingRetryRequest.Date == activeRequest.Date && _pendingRetryInput == retryInput;
             var currentLocation = retry ? _pendingRetryRequest!.CurrentLocation
                 : ((guidedAction is not null && guidedCriteria?.MaxWalkingMinutes is not null) || ShouldAttachLocation(message))
-                    ? await activeRequest.AwaitAsync(ct => locationService.GetCurrentLocationAsync(ct)) : null;
+                    ? await activeRequest.AwaitAsync(ct => locationService.GetCurrentLocationIfGrantedAsync(ct)) : null;
             if (guidedCriteria?.WindowStartsAtLocal is not null && currentLocation is null)
                 guidedCriteria = guidedCriteria with { MaxWalkingMinutes = null, WalkingMinuteOptions = [] };
             var outbound = retry ? _pendingRetryRequest! : new TravelChatRequest(

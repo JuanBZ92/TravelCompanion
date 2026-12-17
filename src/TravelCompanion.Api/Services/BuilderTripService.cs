@@ -93,6 +93,7 @@ public sealed class BuilderTripService(
                 throw new BuilderRevisionConflictException(trip.PlanRevision);
             }
 
+            TripTransfer.RequireCompatibleSetup(httpContext, trip, request);
             var excludedDates = trip.Reservations
                 .Where(item => item.Date < request.ArrivalDate || item.Date > request.DepartureDate)
                 .Select(item => item.Date)
@@ -291,7 +292,7 @@ public sealed class BuilderTripService(
         }
     }
 
-    private static void SynchronizeDays(Trip trip, IReadOnlyList<BuilderTripSetupSegmentDto> segments)
+    private void SynchronizeDays(Trip trip, IReadOnlyList<BuilderTripSetupSegmentDto> segments)
     {
         var desiredDates = Enumerable.Range(0, trip.EndsOn.DayNumber - trip.StartsOn.DayNumber + 1)
             .Select(offset => trip.StartsOn.AddDays(offset)).ToHashSet();
@@ -306,6 +307,8 @@ public sealed class BuilderTripService(
             {
                 day = new TripDayPlan { Id = Guid.NewGuid(), TripId = trip.Id, Date = date };
                 trip.DayPlans.Add(day);
+                // A preassigned key on a new child of a tracked trip would otherwise look like an update.
+                dbContext.TripDayPlans.Add(day);
             }
 
             day.DayNumber = date.DayNumber - trip.StartsOn.DayNumber + 1;
@@ -320,14 +323,16 @@ public sealed class BuilderTripService(
                 var block = day.Blocks.FirstOrDefault(item => item.PeriodKey == period.Key);
                 if (block is null)
                 {
-                    day.Blocks.Add(new TripDayBlock
+                    block = new TripDayBlock
                     {
                         Id = Guid.NewGuid(),
                         TripDayPlanId = day.Id,
                         PeriodKey = period.Key,
                         SortOrder = period.SortOrder,
                         AutofillEnabled = false
-                    });
+                    };
+                    day.Blocks.Add(block);
+                    dbContext.TripDayBlocks.Add(block);
                 }
                 else
                 {

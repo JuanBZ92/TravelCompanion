@@ -42,7 +42,11 @@ public sealed partial class MapViewModel(
     private readonly Dictionary<string, RecommendationDto> _detailCache = new(StringComparer.Ordinal);
     private static string Text(string key) => LocalizationResourceManager.Instance[key];
 
-    public string SearchText { get => _searchText; set => SetProperty(ref _searchText, value); }
+    public string SearchText
+    {
+        get => _searchText;
+        set { if (SetProperty(ref _searchText, value)) CancelSearch(); }
+    }
     public bool CanSearchGoogle => sessionService.HasSession && sessionService.HasKnownValidAccess
         && _loadedMapScope == MapScope && sessionService.CanSearchGooglePlaces;
 
@@ -367,8 +371,15 @@ public sealed partial class MapViewModel(
         StatusMessage = null;
         ApplySearchPage(1);
 
-        if (_searchResults.Count > 0 || !CanSearchGoogle || searchQuery.Length < 3)
+        if (_searchResults.Count > 0) return;
+        if (_appliedBootstrap?.CatalogAvailable != true)
         {
+            StatusMessage = Text("MapSearchFailed");
+            return;
+        }
+        if (!CanSearchGoogle || searchQuery.Length is < 3 or > 200)
+        {
+            StatusMessage = Text("MapSearchEmpty");
             return;
         }
 
@@ -406,13 +417,13 @@ public sealed partial class MapViewModel(
                 StatusMessage = Text("MapGoogleUnavailable");
                 return;
             }
-            _searchResults = results.Where(IsUnlocked).ToArray();
-            if (_externalSearchCache.Count >= 20)
+            _searchResults = results.Where(IsUnlocked).DistinctBy(place => place.SelectionKey).ToArray();
+            if (_searchResults.Count > 0 && _searchResults.All(place => place.Id == Guid.Empty))
             {
-                _externalSearchCache.Remove(_externalSearchCache.Keys.First());
+                if (_externalSearchCache.Count >= 20) _externalSearchCache.Remove(_externalSearchCache.Keys.First());
+                _externalSearchCache[searchKey] = _searchResults;
             }
-            _externalSearchCache[searchKey] = results;
-            StatusMessage = results.Count == 0 ? Text("MapSearchEmpty") : null;
+            StatusMessage = _searchResults.Count == 0 ? Text("MapSearchEmpty") : null;
             ApplySearchPage(1);
         }
         catch (OperationCanceledException)
@@ -421,7 +432,7 @@ public sealed partial class MapViewModel(
         }
         catch (Exception exception)
         {
-            logger.LogError(exception, "Map place search failed.");
+            logger.LogWarning("Map place search failed ({Reason}).", exception.GetType().Name);
             if (Current()) StatusMessage = Text("MapSearchFailed");
         }
         finally

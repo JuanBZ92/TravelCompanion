@@ -90,6 +90,11 @@ public sealed partial class ScheduleItemDetailViewModel(
                 OnPropertyChanged(nameof(ReservationReferenceLabel));
                 OnPropertyChanged(nameof(HasReservationReference));
                 OnPropertyChanged(nameof(ReservationTimeLabel));
+                OnPropertyChanged(nameof(ReservationTypeLabel));
+                OnPropertyChanged(nameof(TransferLabel));
+                OnPropertyChanged(nameof(HasTransfer));
+                OnPropertyChanged(nameof(MapDescription));
+                OnPropertyChanged(nameof(CanOpenMaps));
                 OnPropertyChanged(nameof(AddressText));
                 OnPropertyChanged(nameof(NotesText));
                 OnPropertyChanged(nameof(HasNotes));
@@ -115,7 +120,7 @@ public sealed partial class ScheduleItemDetailViewModel(
 
             return string.IsNullOrWhiteSpace(ScheduleItem.ConfirmationCode)
                 ? ScheduleItem.LocationName
-                : $"Codigo {ScheduleItem.ConfirmationCode}";
+                : string.Format(LocalizationResourceManager.Instance["UXAuditConfirmationCode"], ScheduleItem.ConfirmationCode);
         }
     }
 
@@ -135,15 +140,25 @@ public sealed partial class ScheduleItemDetailViewModel(
         }
 
         var startDate = item.Date.ToString("dddd d MMMM");
-        if (!item.HasExactTime) return $"{startDate} · {item.PeriodDisplay}";
+        if (!item.HasExactTime) return $"{startDate} · {TripDayOverview.PeriodLabel(item.EffectivePeriodKey)}";
         return item.HasEnd
-            ? $"{startDate} · {item.StartsAt:HH\\:mm} - {item.EndDisplay.Replace("Hasta: ", string.Empty).Replace("Horario de llegada: ", string.Empty)}"
+            ? $"{startDate} · {item.StartsAt:HH\\:mm} - {item.EndLabel}"
             : $"{startDate} · {item.StartsAt:HH\\:mm}";
     }
 
+    public string ReservationTypeLabel => ScheduleItem is { } item ? TripDayOverview.TypeLabel(item) : string.Empty;
+    public bool HasTransfer => !string.IsNullOrWhiteSpace(ScheduleItem?.TransferDestinationCity);
+    public string TransferLabel => HasTransfer && ScheduleItem is { } item
+        ? string.Format(LocalizationResourceManager.Instance["ItemTransferChoice"], item.City, item.TransferDestinationCity)
+        : string.Empty;
     public string AddressText => ScheduleItem is null || string.IsNullOrWhiteSpace(ScheduleItem.Address)
-        ? "Direccion no disponible"
+        ? LocalizationResourceManager.Instance["ItemAddressMissing"]
         : ScheduleItem.Address;
+    public string MapDescription => ScheduleItem is { } item
+        ? string.Format(LocalizationResourceManager.Instance["ItemMapDescription"], item.Title) : string.Empty;
+    public bool CanOpenMaps => HasAddress || HasCoordinates;
+    internal bool HasCoordinates => ScheduleItem is { Latitude: >= -90 and <= 90, Longitude: >= -180 and <= 180 }
+        && (ScheduleItem.Latitude != 0 || ScheduleItem.Longitude != 0);
 
     public string NotesText => personalNote ?? (ScheduleItem is { IsTravelerOwned: true } item
         && !ItineraryNotePreview.IsAssistantPlaceholder(item.Notes) ? item.Notes : string.Empty);
@@ -297,11 +312,8 @@ public sealed partial class ScheduleItemDetailViewModel(
     [RelayCommand]
     private async Task OpenMapsAsync()
     {
-        if (ScheduleItem is null)
-        {
-            return;
-        }
-
-        await GoogleMapsLauncher.OpenAsync($"{ScheduleItem.LocationName}, {ScheduleItem.Address}", ScheduleItem.ProviderPlaceId);
+        if (ScheduleItem is not { } item) return;
+        if (HasAddress) await GoogleMapsLauncher.OpenAsync($"{item.LocationName}, {item.Address}", item.ProviderPlaceId);
+        else if (HasCoordinates) await GoogleMapsLauncher.OpenAsync(item.Latitude!.Value, item.Longitude!.Value);
     }
 }

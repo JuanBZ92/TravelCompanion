@@ -20,7 +20,9 @@ public sealed partial class BuilderSetupViewModel(
 {
     private DateTime _arrivalDate = DateTime.Today;
     private DateTime _departureDate = DateTime.Today.AddDays(6);
-    private int _revision;
+    private BuilderTripSetupDto? _baseline;
+    private long? _setupContext;
+    private bool _refreshRequired;
     private Guid? _tripId;
     private long? _hotelSuggestionsVersion;
     private readonly Dictionary<string, IReadOnlyList<PlaceSuggestionDto>> _hotelSearchCache = new(StringComparer.Ordinal);
@@ -71,42 +73,70 @@ public sealed partial class BuilderSetupViewModel(
     [RelayCommand]
     private Task LoadSetupAsync() => LoadAsync(async ct =>
     {
-        var preserveDraft = Segments.Count > 0;
+        var version = sessionService.ContextVersion;
         var token = await sessionService.GetTokenAsync();
+        if (ct.IsCancellationRequested || version != sessionService.ContextVersion) return;
         if (string.IsNullOrWhiteSpace(token))
         {
             ErrorMessage = Text("SetupSessionExpired");
             return;
         }
 
-        var setup = await builderTripStore.GetAsync(token, cancellationToken: ct);
-        if (setup is null)
+        // Applying a day plan advances the trip revision without editing its bases.
+        var setup = await builderTripStore.GetAsync(token, forceRefresh: sessionService.CurrentTripId.HasValue, cancellationToken: ct);
+        if (ct.IsCancellationRequested || version != sessionService.ContextVersion) return;
+        if (setup is null || setup.TripId != sessionService.CurrentTripId)
         {
-            if (Segments.Count == 0)
-            {
-                AddDefaultSegment();
-            }
-
             ErrorMessage = Text("SetupLoadFailed");
             return;
         }
-        sessionService.ApplyTrialAccess(setup.TrialAccess);
-        SetTripId(setup.TripId);
-        _revision = setup.Revision;
-        if (!preserveDraft)
-        {
-            Segments.Clear();
-            ArrivalDate = setup.ArrivalDate?.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today;
-            DepartureDate = setup.DepartureDate?.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today.AddDays(6);
-            foreach (var segment in setup.Segments)
-            {
-                Segments.Add(BuilderSegmentViewModel.FromDto(segment));
-            }
-            if (Segments.Count == 0) AddDefaultSegment();
-        }
-        // City suggestions must not delay rendering the locally saved trip.
+        ApplySetup(setup);
         await LoadSuggestedCitiesAsync(token, ct);
     });
+
+    private void ApplySetup(BuilderTripSetupDto setup)
+    {
+        CancelHotelSearches();
+        sessionService.ApplyTrialAccess(setup.TrialAccess);
+        _setupContext = sessionService.ContextVersion;
+        SetTripId(setup.TripId);
+        _baseline = setup;
+        _refreshRequired = false;
+        _saveAttempted = false;
+        Segments.Clear();
+        ArrivalDate = setup.ArrivalDate?.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today;
+        DepartureDate = setup.DepartureDate?.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today.AddDays(6);
+        foreach (var segment in setup.Segments) Segments.Add(BuilderSegmentViewModel.FromDto(segment));
+        if (Segments.Count == 0) AddDefaultSegment();
+    }
+
+    private async Task RecoverConflictAsync(string token, CancellationToken ct)
+    {
+        _refreshRequired = true;
+        bool Current() => !ct.IsCancellationRequested && _setupContext == sessionService.ContextVersion;
+        // Do not accept the offline fallback as evidence that the conflict is resolved.
+        var fresh = await apiClient.GetBuilderTripSetupAsync(token, ct);
+        if (!Current()) return;
+        if (fresh is null || _baseline is not { } original || fresh.TripId != original.TripId
+            || fresh.Revision <= original.Revision)
+        {
+            ErrorMessage = Text("SetupLoadFailed");
+            return;
+        }
+        if (fresh.ArrivalDate == original.ArrivalDate && fresh.DepartureDate == original.DepartureDate
+            && fresh.TimeZoneId == original.TimeZoneId && fresh.Segments.SequenceEqual(original.Segments))
+        {
+            _baseline = fresh;
+            _refreshRequired = false;
+            ErrorMessage = Text("SetupReviewChanges");
+            return;
+        }
+        var reload = await Shell.Current.DisplayAlertAsync(Text("SetupEditTitle"), Text("SetupConflict"),
+            Text("SetupReload"), Text("SetupKeepDraft"));
+        if (!Current()) return;
+        if (reload) ApplySetup(fresh);
+        else ErrorMessage = Text("SetupDraftKept");
+    }
 
     private async Task LoadSuggestedCitiesAsync(string token, CancellationToken cancellationToken)
     {
@@ -239,7 +269,12 @@ public sealed partial class BuilderSetupViewModel(
             foreach (var match in matches) segment.HotelSuggestions.Add(match);
             if (matches.Count > 0) return;
 
-            if (query.Length < 3 || !sessionService.CanSearchGooglePlaces)
+            if (cached?.Value.CatalogAvailable == false)
+            {
+                StatusMessage = Text("SetupSearchUnavailable");
+                return;
+            }
+            if (query.Length is < 3 or > 200 || city.Length > 120 || !sessionService.CanSearchGooglePlaces)
             {
                 StatusMessage = Text("SetupNoHotels");
                 return;
@@ -371,7 +406,29 @@ public sealed partial class BuilderSetupViewModel(
     [RelayCommand]
     private Task SaveSetupAsync() => LoadAsync(async ct =>
     {
+        if (_baseline is null)
+        {
+            ErrorMessage = Text("SetupLoadFailed");
+            return;
+        }
+        if (_setupContext != sessionService.ContextVersion || _tripId != sessionService.CurrentTripId)
+        {
+            ErrorMessage = Text("SetupSessionExpired");
+            return;
+        }
         _saveAttempted = true;
+        var token = await sessionService.GetTokenAsync();
+        if (ct.IsCancellationRequested || _setupContext != sessionService.ContextVersion) return;
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            ErrorMessage = Text("SetupSessionExpired");
+            return;
+        }
+        if (_refreshRequired)
+        {
+            await RecoverConflictAsync(token, ct);
+            return;
+        }
         if (Segments.Count == 0)
         {
             ErrorMessage = Text("SetupCityRequired");
@@ -387,14 +444,18 @@ public sealed partial class BuilderSetupViewModel(
         var request = new SaveBuilderTripSetupRequest(
             DateOnly.FromDateTime(ArrivalDate),
             DateOnly.FromDateTime(DepartureDate),
-            "Asia/Tokyo",
-            _revision,
+            _baseline.TimeZoneId,
+            _baseline.Revision,
             Segments.Select(item => item.ToDto()).ToList());
-        var version = sessionService.ContextVersion;
-        var token = await sessionService.GetTokenAsync();
-        if (version != sessionService.ContextVersion) return;
-        var result = string.IsNullOrWhiteSpace(token) ? null : await apiClient.SaveBuilderTripSetupAsync(token, request, ct);
-        if (version != sessionService.ContextVersion) return;
+        BuilderTripSetupDto? result;
+        try { result = await apiClient.SaveBuilderTripSetupAsync(token, request, ct); }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            if (!ct.IsCancellationRequested && _setupContext == sessionService.ContextVersion)
+                await RecoverConflictAsync(token, ct);
+            return;
+        }
+        if (_setupContext != sessionService.ContextVersion) return;
         if (result?.TripId is null)
         {
             ErrorMessage = Text("SetupDateGaps");
@@ -402,7 +463,7 @@ public sealed partial class BuilderSetupViewModel(
         }
 
         var isNewTrip = !_tripId.HasValue;
-        _revision = result.Revision;
+        _baseline = result;
         sessionService.ApplyTrialAccess(result.TrialAccess);
         SetTripId(result.TripId);
         sessionService.MarkTripConfigured(result.TripId.Value, result.Destination);

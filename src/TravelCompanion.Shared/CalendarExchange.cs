@@ -17,6 +17,7 @@ public static class CalendarExchange
 {
     public const int MaximumBytes = 1024 * 1024;
     public const int MaximumEvents = 500;
+    private const string ImportKeyPrefix = "ics-";
     private static readonly string[] DateTimeFormats = ["yyyyMMdd'T'HHmmss", "yyyyMMdd'T'HHmm"];
 
     // Bookings and personal plans are the traveler's data, regardless of editor.
@@ -86,6 +87,10 @@ public static class CalendarExchange
         if (cancelled) return new([], [new("", "CalendarCancelledEvent")]);
         return new(events.OrderBy(item => item.Date).ThenBy(item => item.StartsAt).ToArray(), issues);
     }
+
+    public static bool IsImportKey(string key) =>
+        key.StartsWith(ImportKeyPrefix, StringComparison.Ordinal) && key.Length == ImportKeyPrefix.Length + 64
+        && key.AsSpan(ImportKeyPrefix.Length).IndexOfAnyExcept("0123456789abcdef") < 0;
 
     public static ItineraryItemMutationRequest Mutation(CalendarEvent item, int revision, bool confirmOverlap = false) =>
         new(null, null, item.Title, item.Date, Period(item.StartsAt), item.StartsAt.HasValue,
@@ -177,7 +182,7 @@ public static class CalendarExchange
         if (uid.Length > 1024 || uid.Any(char.IsControl)) throw new ArgumentException("CalendarMalformedEvent");
         var identity = uid.Length > 0 ? uid : date.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + "|"
             + startsAt?.ToString("HHmmss", CultureInfo.InvariantCulture) + "|" + title + "|" + location;
-        var key = "ics-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity))).ToLowerInvariant();
+        var key = ImportKeyPrefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity))).ToLowerInvariant();
         return new(key, title, location, notes, date, startsAt, endsAt, minutes, tripZone.Id, sourceZone, usesTripZone);
     }
 

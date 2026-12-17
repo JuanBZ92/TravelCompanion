@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using TravelCompanion.Api.Models;
 using TravelCompanion.Shared;
 using TravelCompanion.Shared.Dtos;
@@ -116,15 +115,11 @@ public sealed partial class TravelChatService
 
     internal static IReadOnlyList<DayPlanCityDayDto> GetDayPlanCityDays(Trip trip)
     {
-        var segments = ReadDayPlanSegments(trip);
+        var segments = TripTransfer.ReadSegments(trip);
         return Enumerable.Range(0, trip.EndsOn.DayNumber - trip.StartsOn.DayNumber + 1)
             .Select(index => trip.StartsOn.AddDays(index))
             .Select(date => new DayPlanCityDayDto(date, ResolveDayPlanCities(trip, segments, date))).ToList();
     }
-
-    private static IReadOnlyList<BuilderTripSetupSegmentDto> ReadDayPlanSegments(Trip trip) =>
-        string.IsNullOrWhiteSpace(trip.BuilderSegmentsJson)
-            ? [] : JsonSerializer.Deserialize<List<BuilderTripSetupSegmentDto>>(trip.BuilderSegmentsJson) ?? [];
 
     private static IReadOnlyList<string> ResolveDayPlanCities(Trip trip,
         IReadOnlyList<BuilderTripSetupSegmentDto> segments, DateOnly date)
@@ -144,7 +139,7 @@ public sealed partial class TravelChatService
     private sealed class LoadedDayPlanContext(Trip trip, TravelPreferenceProfile profile,
         TravelRecommendationPlanningService planning, IReadOnlyList<Recommendation> catalog)
     {
-        private readonly IReadOnlyList<BuilderTripSetupSegmentDto> segments = ReadDayPlanSegments(trip);
+        private readonly IReadOnlyList<BuilderTripSetupSegmentDto> segments = TripTransfer.ReadSegments(trip);
         private readonly Dictionary<string, IReadOnlyList<Recommendation>> cities = new(StringComparer.OrdinalIgnoreCase);
         public Trip Trip { get; } = trip;
         public TravelPreferenceProfile Profile { get; } = profile;

@@ -104,6 +104,8 @@ public sealed class ExpressTestLocationService : ILocationService
         Task.FromResult<GeoPointDto?>(new(35.68m, 139.76m));
     public Task<GeoPointDto?> GetCurrentLocationAsync(CancellationToken cancellationToken = default)
     { Requests++; return Resolve(cancellationToken); }
+    public Task<GeoPointDto?> GetCurrentLocationIfGrantedAsync(CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
     public Task<GeoPointDto?> GetLastKnownLocationAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<GeoPointDto?>(null);
 }

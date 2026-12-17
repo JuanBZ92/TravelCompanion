@@ -5,6 +5,7 @@ using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Mobile.Tests;
 
+[Collection("Free map session")]
 public sealed class ScheduleTodayPresentationTests
 {
     [Theory]
@@ -268,8 +269,12 @@ public sealed class ScheduleTodayPresentationTests
         Assert.True(section.HasDescription);
     }
 
-    [Fact]
-    public void Hotel_stay_shows_separate_localized_check_in_and_check_out_dates()
+    [Theory]
+    [InlineData("es", "Entrada · domingo 27 de septiembre · 15:00\nSalida · jueves 1 de octubre · 11:00",
+        "Entrada 27/9 15:00 · salida 1/10 11:00")]
+    [InlineData("en-US", "Check-in · Sunday, September 27 · 15:00\nCheck-out · Thursday, October 1 · 11:00",
+        "Check-in 27/9 15:00 · check-out 1/10 11:00")]
+    public void Hotel_stay_shows_separate_localized_check_in_and_check_out_dates(string culture, string detail, string compact)
     {
         var stay = new ScheduleItemDto(
             Guid.NewGuid(), null, ReservationType.Lodging,
@@ -278,14 +283,19 @@ public sealed class ScheduleTodayPresentationTests
             "Estadía en YUKU Hotel", "Tokyo", "YUKU Hotel", "Shinjuku, Tokyo",
             "HTL-DEMO", string.Empty, null, null, null, null, null, null);
 
-        Assert.Equal("Entrada · domingo 27 de septiembre · 15:00\n"
-            + "Salida · jueves 1 de octubre · 11:00",
-            ScheduleStayDateFormatter.Detailed(stay));
-        var card = new TodayReservationViewModel(stay);
-        Assert.Equal("Entrada 27/9 15:00 · salida 1/10 11:00", card.TimeLabel);
-        Assert.Equal("YUKU Hotel", card.DisplayTitle);
-        Assert.Equal(18, card.DisplayTitleFontSize);
-        Assert.False(card.ShowSupplementalContent);
+        var resources = LocalizationResourceManager.Instance;
+        var previous = resources.CurrentCulture.Name;
+        try
+        {
+            resources.SetCulture(culture);
+            Assert.Equal(detail, ScheduleStayDateFormatter.Detailed(stay));
+            var card = new TodayReservationViewModel(stay);
+            Assert.Equal(compact, card.TimeLabel);
+            Assert.Equal("YUKU Hotel", card.DisplayTitle);
+            Assert.Equal(18, card.DisplayTitleFontSize);
+            Assert.False(card.ShowSupplementalContent);
+        }
+        finally { resources.SetCulture(previous); }
     }
 
     private static RecommendationDto CreateRecommendation(string title, string tag) => new(

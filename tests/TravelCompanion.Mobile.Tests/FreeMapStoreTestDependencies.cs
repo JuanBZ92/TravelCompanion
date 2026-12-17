@@ -12,7 +12,8 @@ public sealed class TravelCompanionApiClient
         = _ => throw new NotSupportedException();
     public Task<ApiCallResult<IReadOnlyList<RecommendationDto>>> SearchPlacesResultAsync(
         string token, PlaceSearchRequest request, CancellationToken ct) => SearchPlaces(request);
-    public Task<RecommendationDto?> GetMobileRecommendationDetailAsync(string token, Guid id, CancellationToken ct) =>
+    public Task<TravelDocsDto?> GetTravelDocsAsync(string token) => throw new NotSupportedException();
+    public Task<RecommendationDto?> GetMobileRecommendationDetailAsync(string token, Guid id, CancellationToken ct = default) =>
         Task.FromResult<RecommendationDto?>(null);
     public Task<ApiCallResult<RecommendationDto>> GetPlaceDetailResultAsync(string token, Guid id) =>
         Task.FromResult(ApiCallResult<RecommendationDto>.TransientFailure());
@@ -36,6 +37,8 @@ public sealed class TravelCompanionApiClient
         SaveFavorite(token, id, adding);
 
     public Func<Task<BuilderTripSetupDto?>> FetchBuilderSetup { get; set; } = () => Task.FromResult<BuilderTripSetupDto?>(null);
+    public Func<SaveBuilderTripSetupRequest, Task<BuilderTripSetupDto?>> SaveBuilderSetup { get; set; }
+        = _ => Task.FromResult<BuilderTripSetupDto?>(null);
     public List<SaveBuilderTripSetupRequest> BuilderSaveRequests { get; } = [];
     public Task<BuilderTripSetupDto?> GetBuilderTripSetupAsync(string token, CancellationToken ct = default) => FetchBuilderSetup();
     public Func<Guid?, ItineraryItemMutationRequest, Task<ItineraryItemMutationResponse?>> SaveItinerary { get; set; } =
@@ -45,7 +48,7 @@ public sealed class TravelCompanionApiClient
     public Task<ItineraryItemMutationResponse?> UpdateItineraryItemAsync(string token, Guid id, ItineraryItemMutationRequest request, CancellationToken ct) =>
         SaveItinerary(id, request);
     public Task<BuilderTripSetupDto?> SaveBuilderTripSetupAsync(string token, SaveBuilderTripSetupRequest request, CancellationToken ct)
-    { BuilderSaveRequests.Add(request); return Task.FromResult<BuilderTripSetupDto?>(null); }
+    { BuilderSaveRequests.Add(request); return SaveBuilderSetup(request); }
     public Task<TripScheduleDto?> GetScheduleAsync(string token, CancellationToken ct) => Task.FromResult<TripScheduleDto?>(null);
     public List<PlaceAutocompleteRequest> HotelSearches { get; } = [];
     public Func<string, PlaceAutocompleteRequest, CancellationToken, Task<IReadOnlyList<PlaceSuggestionDto>>> Autocomplete { get; set; }

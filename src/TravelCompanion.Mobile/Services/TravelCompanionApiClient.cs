@@ -850,6 +850,8 @@ public sealed partial class TravelCompanionApiClient
         if (!response.IsSuccessStatusCode)
         {
             _logger.LogWarning("Builder setup failed with {StatusCode}.", (int)response.StatusCode);
+            if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+                throw new HttpRequestException("Builder setup revision conflict.", null, response.StatusCode);
             var error = await ReadApiErrorMessageAsync(response, cancellationToken).ConfigureAwait(false);
             throw new InvalidOperationException(error ?? "No pudimos crear el itinerario. Intenta nuevamente.");
         }

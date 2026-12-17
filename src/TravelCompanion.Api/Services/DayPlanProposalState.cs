@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using TravelCompanion.Api.Models;
 using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Api.Services;
@@ -16,6 +17,18 @@ internal sealed class DayPlanProposalState
     public HashSet<string> SeenProviderPlaceIds { get; set; } = [];
     public HashSet<Guid> AppliedStopIds { get; set; } = [];
     public List<DayPlanReplacementReceipt> Replacements { get; set; } = [];
+    public List<TripTransfer> Transfers { get; set; } = [];
+
+    // Saving a subset advances the trip revision without changing the route. Compare just
+    // the relevant transfers so a fresh revision cannot revive an obsolete proposal.
+    public static List<TripTransfer> CaptureTransfers(Trip trip, DayPlanResponse proposal) =>
+        proposal.Days.Select(day => TripTransfer.ForDay(trip.Reservations, day.Date)).OfType<TripTransfer>().ToList();
+
+    public void RequireCurrentTransfers(Trip trip, DayPlanResponse proposal)
+    {
+        if (!Transfers.SequenceEqual(CaptureTransfers(trip, proposal)))
+            throw new DayPlanException(409, "stale", "Los traslados cambiaron. Generá una propuesta actualizada.");
+    }
 
     public static DayPlanProposalState Read(string json, DayPlanResponse proposal)
     {

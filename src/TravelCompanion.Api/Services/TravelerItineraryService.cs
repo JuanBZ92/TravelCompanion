@@ -32,7 +32,10 @@ public sealed class TravelerItineraryService(
             ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken) : null;
         await TripConcurrencyLock.LockAsync(dbContext, access.TripId.Value, cancellationToken);
 
-        var externalId = $"traveler-{request.IdempotencyKey.Trim()}";
+        var key = request.IdempotencyKey.Trim();
+        var externalId = $"traveler-{key}";
+        // A calendar UID intentionally identifies the same imported event across edits to the source file.
+        var creationHash = CalendarExchange.IsImportKey(key) ? null : ItineraryCreationIdentity.ContentHash(request);
         var priorResult = await dbContext.Reservations
             .AsNoTracking()
             .Where(item => item.TripId == access.TripId
@@ -42,7 +45,7 @@ public sealed class TravelerItineraryService(
             .SingleOrDefaultAsync(cancellationToken);
         if (priorResult is not null)
         {
-            return new(true, "El lugar ya estaba en tu itinerario.", priorResult.Revision, ToDto(priorResult.Item));
+            return Replay(priorResult.Item, priorResult.Revision);
         }
 
         var periodKey = ResolvePeriod(request);
@@ -50,9 +53,10 @@ public sealed class TravelerItineraryService(
         var existing = trip.Reservations.FirstOrDefault(item => item.ExternalId == externalId);
         if (existing is not null)
         {
-            return new(true, "El lugar ya estaba en tu itinerario.", trip.PlanRevision, ToDto(existing));
+            return Replay(existing, trip.PlanRevision);
         }
 
+        request = TripTransfer.Normalize(httpContext, trip, request);
         var recommendation = request.RecommendationId.HasValue
             ? (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places
                 .FirstOrDefault(item => item.Id == request.RecommendationId && item.DestinationId == trip.DestinationId)
@@ -83,6 +87,7 @@ public sealed class TravelerItineraryService(
         {
             Id = Guid.NewGuid(),
             ExternalId = externalId,
+            CreationRequestHash = creationHash,
             TripId = trip.Id,
             TripDayBlockId = block.Id,
             TripDayBlock = block,
@@ -102,7 +107,9 @@ public sealed class TravelerItineraryService(
             EndsAt = request.UseExactTime ? request.EndsAt : null,
             TimeZoneId = ResolveTimeZone(request, trip.TimeZoneId),
             Title = recommendation?.Title ?? request.Title.Trim(),
-            City = recommendation?.Neighborhood.Split(',')[0].Trim() ?? request.City?.Trim() ?? block.TripDayPlan?.City ?? string.Empty,
+            City = request.TransferDestinationCity is not null ? request.City!
+                : recommendation?.Neighborhood.Split(',')[0].Trim() ?? request.City?.Trim() ?? block.TripDayPlan?.City ?? string.Empty,
+            TransferDestinationCity = request.TransferDestinationCity,
             LocationName = recommendation?.Title ?? request.LocationName?.Trim() ?? request.Title.Trim(),
             Address = request.Address?.Trim() ?? recommendation?.Neighborhood ?? string.Empty,
             ConfirmationCode = string.Empty,
@@ -123,6 +130,15 @@ public sealed class TravelerItineraryService(
             await analytics.RecordServerEventAsync(access.User.Id, trip.Id, "first_item_saved", "itinerary", null, cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return new(true, "Agregado a tu itinerario.", trip.PlanRevision, ToDto(item));
+
+        ItineraryItemMutationResponse Replay(Reservation saved, int revision)
+        {
+            if (saved.CreationRequestHash is { } original && original != creationHash)
+                return new(false, ProductLanguage.Text(httpContext,
+                    "This action already saved a different plan. Reload your itinerary.",
+                    "Esta acción ya guardó un plan diferente. Vuelve a cargar tu itinerario."), revision);
+            return new(true, "El lugar ya estaba en tu itinerario.", revision, ToDto(saved));
+        }
 
         static string itemSourceLabel(Recommendation? recommendation, string? googlePlaceId) => recommendation is not null
             ? "YUKU Japan"
@@ -152,6 +168,7 @@ public sealed class TravelerItineraryService(
         EnsureTravelerOwned(item);
         if (access.Session.AccessMode == SessionAccessMode.FreeMapPreview)
             await freeTrialAccessService!.RequirePlanningDateAsync(access.User.Id, trip.Id, item.Date, cancellationToken);
+        request = TripTransfer.Normalize(httpContext, trip, request, id);
         var period = TripPlanPeriods.Find(periodKey)!;
         var startsAt = request.UseExactTime ? request.StartsAt!.Value : period.StartsAt;
         if (!request.ConfirmOverlap && trip.Reservations.Any(other => other.Id != id && other.Date == request.Date && other.StartsAt == startsAt))
@@ -165,12 +182,14 @@ public sealed class TravelerItineraryService(
         item.EndsAt = request.UseExactTime ? request.EndsAt : null;
         item.TimePrecision = request.UseExactTime ? ItineraryTimePrecision.Exact : ItineraryTimePrecision.PeriodOnly;
         // Editing does not change the item's origin or release a protected reservation.
-        if (item.SourceName != "Travel Assistant" && item.Flexibility != ItineraryFlexibility.ConfirmedReservation)
+        if ((item.SourceName != "Travel Assistant" || request.TransferDestinationCity is not null)
+            && item.Flexibility != ItineraryFlexibility.ConfirmedReservation)
             item.Flexibility = ItineraryFlexibility.FixedByTraveler;
         item.ReminderEnabled = request.UseExactTime ? request.ReminderEnabled ?? item.ReminderEnabled : false;
         item.DurationMinutes = request.DurationMinutes ?? item.DurationMinutes;
         item.Title = request.Title.Trim();
         item.City = request.City?.Trim() ?? block.TripDayPlan?.City ?? item.City;
+        item.TransferDestinationCity = request.TransferDestinationCity;
         item.LocationName = request.LocationName?.Trim() ?? request.Title.Trim();
         item.Address = request.Address?.Trim() ?? string.Empty;
         if (!request.PreservePersonalNotes) item.Notes = request.Notes?.Trim() ?? string.Empty;
@@ -307,8 +326,13 @@ public sealed class TravelerItineraryService(
         { throw new ArgumentException("La zona horaria de la reserva no es válida."); }
         if (request.UseExactTime && request.StartsAt is { } time)
         {
-            var local = request.Date.ToDateTime(time, DateTimeKind.Unspecified);
-            if (zone.IsInvalidTime(local) || zone.IsAmbiguousTime(local))
+            bool IsAmbiguousOrInvalid(TimeOnly value)
+            {
+                var local = request.Date.ToDateTime(value, DateTimeKind.Unspecified);
+                return zone.IsInvalidTime(local) || zone.IsAmbiguousTime(local);
+            }
+            if (IsAmbiguousOrInvalid(time) || request.TransferDestinationCity is not null
+                && request.EndsAt is { } arrival && IsAmbiguousOrInvalid(arrival))
                 throw new ArgumentException("Ese horario coincide con un cambio de hora. Elige otra hora de inicio.");
         }
         return zone.Id;
@@ -343,7 +367,7 @@ public sealed class TravelerItineraryService(
         item.DestinationAirport, item.PlanningKind, item.Owner, item.ItemSource, item.TimePrecision,
         item.SortOrder, item.ProviderPlaceId ?? item.Recommendation?.ProviderPlaceId,
         item.Latitude ?? item.Recommendation?.Latitude, item.Longitude ?? item.Recommendation?.Longitude,
-        item.Flexibility, item.DurationMinutes, item.ReminderEnabled, item.TimeZoneId)
+        item.Flexibility, item.DurationMinutes, item.ReminderEnabled, item.TimeZoneId, item.TransferDestinationCity)
     {
         PeriodKey = item.TripDayBlock?.PeriodKey,
         CuratedNotes = item.Recommendation is { } recommendation

@@ -508,7 +508,9 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     {
         return LoadAsync(async ct =>
         {
+            var context = _sessionService.ContextVersion;
             var token = await _sessionService.GetTokenAsync();
+            if (!IsCurrentLoad(context, ct)) return;
             if (string.IsNullOrWhiteSpace(token))
             {
                 _sessionService.Clear();
@@ -517,6 +519,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             }
 
             await LoadScheduleLocalFirstAsync(token, forceRefresh: false, ct);
+            if (!IsCurrentLoad(context, ct)) return;
             await RefreshBuilderSetupVersionAsync(token, ct);
         });
     }
@@ -526,7 +529,9 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     {
         return LoadAsync(async ct =>
         {
+            var context = _sessionService.ContextVersion;
             var token = await _sessionService.GetTokenAsync();
+            if (!IsCurrentLoad(context, ct)) return;
             if (string.IsNullOrWhiteSpace(token))
             {
                 _sessionService.Clear();
@@ -535,8 +540,11 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             }
 
             await _syncCoordinator.SynchronizeVersionsAsync(token, force: true, ct);
+            if (!IsCurrentLoad(context, ct)) return;
             await LoadScheduleLocalFirstAsync(token, forceRefresh: false, ct);
+            if (!IsCurrentLoad(context, ct)) return;
             await RefreshBuilderSetupVersionAsync(token, ct);
+            if (!IsCurrentLoad(context, ct)) return;
             await UpdateOfflineStatusAsync();
         });
     }
@@ -915,7 +923,9 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             _hasRequestedLocation = false;
         }
 
+        var context = _sessionService.ContextVersion;
         var cached = await _bootstrapStore.GetCachedAsync(cancellationToken: cancellationToken);
+        if (!IsCurrentLoad(context, cancellationToken)) return;
         var canShowCached = cached is not null;
         if (canShowCached)
         {
@@ -936,6 +946,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         if (canShowCached && _selectedDate is { } cachedDate)
         {
             var cachedToday = await _todayStore.GetCachedAsync(cachedDate, cancellationToken);
+            if (!IsCurrentLoad(context, cancellationToken)) return;
             if (_selectedDate == cachedDate)
             {
                 if (cachedToday is not null) ApplyToday(cachedToday.Value);
@@ -948,6 +959,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         if (shouldRefreshBootstrap)
         {
             var result = await _bootstrapStore.RefreshResultAsync(token, cancellationToken: cancellationToken);
+            if (!IsCurrentLoad(context, cancellationToken)) return;
             if (result.IsUnauthorized)
             {
                 _sessionService.Clear();
@@ -982,11 +994,14 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             }
         }
 
-        _currentLocation ??= await _locationService.GetLastKnownLocationAsync(cancellationToken);
+        var lastLocation = await _locationService.GetLastKnownLocationAsync(cancellationToken);
+        if (!IsCurrentLoad(context, cancellationToken)) return;
+        _currentLocation = lastLocation;
         await LoadTodayForSelectedDateAsync(
             token,
             forceRefresh: forceRefresh || bootstrapRefreshed,
             cancellationToken);
+        if (!IsCurrentLoad(context, cancellationToken)) return;
         _ = UpdateLocationAfterContentAsync(cancellationToken);
     }
 
@@ -1002,7 +1017,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         try
         {
             var setup = await _builderTripStore.GetAsync(token, cancellationToken: cancellationToken);
-            if (version == _sessionService.ContextVersion && setup is not null && setup.TripId == _tripId)
+            if (IsCurrentLoad(version, cancellationToken) && setup is not null && setup.TripId == _tripId)
             {
                 _builderRevision = Math.Max(_builderRevision ?? 0, setup.Revision);
                 ApplyBuilderDayMetadata(setup);
@@ -1129,23 +1144,20 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     {
         _citiesByDate.Clear();
         _hotelsByDate.Clear();
-        foreach (var segment in setup.Segments)
+        foreach (var (date, segment) in TripDayOverview.DayBases(setup))
         {
-            for (var date = segment.StartsOn; date <= segment.EndsOn; date = date.AddDays(1))
+            _citiesByDate[date] = segment.City;
+            if (!string.IsNullOrWhiteSpace(segment.HotelName) || !string.IsNullOrWhiteSpace(segment.HotelPlaceId))
             {
-                _citiesByDate[date] = segment.City;
-                if (!string.IsNullOrWhiteSpace(segment.HotelName) || !string.IsNullOrWhiteSpace(segment.HotelPlaceId))
+                _hotelsByDate[date] = new TodayHotelBaseDto(
+                    string.IsNullOrWhiteSpace(segment.HotelName) ? "Hotel" : segment.HotelName,
+                    segment.HotelAddress ?? string.Empty,
+                    segment.HotelPlaceId,
+                    segment.HotelLatitude,
+                    segment.HotelLongitude)
                 {
-                    _hotelsByDate[date] = new TodayHotelBaseDto(
-                        string.IsNullOrWhiteSpace(segment.HotelName) ? "Hotel" : segment.HotelName,
-                        segment.HotelAddress ?? string.Empty,
-                        segment.HotelPlaceId,
-                        segment.HotelLatitude,
-                        segment.HotelLongitude)
-                    {
-                        Attribution = string.IsNullOrWhiteSpace(segment.HotelPlaceId) ? null : "Google Maps"
-                    };
-                }
+                    Attribution = string.IsNullOrWhiteSpace(segment.HotelPlaceId) ? null : "Google Maps"
+                };
             }
         }
 
@@ -1714,7 +1726,10 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         }
 
         _hasRequestedLocation = true;
-        _currentLocation = await _locationService.GetCurrentLocationAsync(cancellationToken);
+        var context = _sessionService.ContextVersion;
+        var location = await _locationService.GetCurrentLocationIfGrantedAsync(cancellationToken);
+        if (cancellationToken.IsCancellationRequested || context != _sessionService.ContextVersion) return;
+        _currentLocation = location;
         if (_currentLocation is not null)
         {
             RebuildSelectedDay();
@@ -2108,51 +2123,6 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         StatusMessage = null;
         _ = UpdateOfflineStatusAsync();
         _ = RefreshTodayAfterScheduleUpdateAsync();
-    }
-
-    private async Task RefreshTodayAfterScheduleUpdateAsync()
-    {
-        try
-        {
-            // Do not join a Today request that started before the itinerary mutation.
-            // Its valid but older response would hide the last saved recommendation.
-            await _todayStore.InvalidateAllAsync();
-            var token = await _sessionService.GetTokenAsync();
-            if (string.IsNullOrWhiteSpace(token) || !_selectedDate.HasValue)
-            {
-                return;
-            }
-
-            var selectedDate = _selectedDate.Value;
-            var result = await _todayStore.RefreshResultAsync(
-                token,
-                selectedDate,
-                null,
-                CancellationToken.None);
-            if (result.IsUnauthorized)
-            {
-                _sessionService.Clear();
-                await Shell.Current.GoToAsync("//login");
-                return;
-            }
-
-            if (result.Value is { } today && _selectedDate == selectedDate)
-            {
-                ApplyToday(today);
-            }
-        }
-        catch (Exception ex) when (IsConnectionError(ex))
-        {
-            _logger.LogWarning(
-                "Today refresh after schedule update failed ({ErrorType}); keeping the updated schedule visible.",
-                ex.GetType().Name);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Unexpected Today refresh failure after schedule update; keeping the updated schedule visible.");
-        }
     }
 
     private void NotifyFocusChanged()

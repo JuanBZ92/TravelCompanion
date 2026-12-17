@@ -99,7 +99,6 @@ public partial class FreeMapPage : ContentPage
     {
         if (e.PropertyName is nameof(FreeMapViewModel.Preview) or nameof(FreeMapViewModel.SelectedMarker))
         {
-            UpdateMapViewport();
             TryUpdateMap();
             var key = _viewModel.SelectedMarker?.MarkerKey;
             if (_previewSelectionKey != key)
@@ -120,7 +119,7 @@ public partial class FreeMapPage : ContentPage
     {
         if (!_isActive) return;
         if (Dispatcher.IsDispatchRequired) { Dispatcher.Dispatch(TryUpdateMap); return; }
-        try { RefreshMap(); FocusSelectedMarker(); }
+        try { UpdateMapViewport(); RefreshMap(); FocusSelectedMarker(); }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine(ex);

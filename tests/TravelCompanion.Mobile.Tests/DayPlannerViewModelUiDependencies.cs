@@ -73,6 +73,7 @@ namespace TravelCompanion.Mobile.Services
 {
     public interface ILocalReservationNotifications
     {
+        bool PreviewOnly => false;
         Task<bool> RequestPermissionAsync();
         Task ReplaceAsync(IReadOnlyList<ReservationReminderDto> reminders);
         Task ShowTestAsync(string title, string body);
@@ -80,6 +81,9 @@ namespace TravelCompanion.Mobile.Services
     public sealed class MobileTodayStore
     {
         public Task InvalidateAllAsync() => Task.CompletedTask;
+        public Func<DateOnly, Task<ApiCallResult<TodayDto>>> Refresh { get; set; } = _ => throw new NotSupportedException();
+        public Task<ApiCallResult<TodayDto>> RefreshResultAsync(string token, DateOnly date, GeoPointDto? location, CancellationToken ct) =>
+            Refresh(date);
     }
     public sealed class MobileBootstrapStore
     {

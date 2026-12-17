@@ -7,18 +7,69 @@ public sealed class LocationService(ILogger<LocationService> logger) : ILocation
 {
     private static readonly TimeSpan LocationTimeout = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan LastKnownMaximumAge = TimeSpan.FromMinutes(5);
+    private readonly SemaphoreSlim _permissionPrompt = new(1, 1);
+    private int _requests;
 
-    public async Task<GeoPointDto?> GetLastKnownLocationAsync(CancellationToken cancellationToken = default)
+    public Task<GeoPointDto?> GetLastKnownLocationAsync(CancellationToken cancellationToken = default) =>
+        ResolveAsync(lastOnly: true, requestPermission: false, cancellationToken);
+
+    public Task<GeoPointDto?> GetCurrentLocationIfGrantedAsync(CancellationToken cancellationToken = default) =>
+        ResolveAsync(lastOnly: false, requestPermission: false, cancellationToken);
+
+    public Task<GeoPointDto?> GetCurrentLocationAsync(CancellationToken cancellationToken = default) =>
+        ResolveAsync(lastOnly: false, requestPermission: true, cancellationToken);
+
+    private static bool Granted(PermissionStatus status) => status is PermissionStatus.Granted or PermissionStatus.Limited;
+
+    private async Task<bool> RequestPermissionAsync(CancellationToken ct)
+    {
+        // A second action must not queue another dialog after the first denial.
+        if (!await _permissionPrompt.WaitAsync(0, ct)) return false;
+        try
+        {
+            var text = LocalizationResourceManager.Instance;
+            if (Permissions.ShouldShowRationale<Permissions.LocationWhenInUse>()
+                && !await Shell.Current.DisplayAlertAsync(text["LocationRationaleTitle"], text["LocationRationaleMessage"],
+                    text["LocationRationaleOk"], text["CommonCancel"])) return false;
+            ct.ThrowIfCancellationRequested();
+            logger.LogInformation("Location permission request {Count} after explicit selection.", ++_requests);
+            var status = await Permissions.RequestAsync<Permissions.LocationWhenInUse>();
+            ct.ThrowIfCancellationRequested();
+            if (Granted(status)) return true;
+            if (!Permissions.ShouldShowRationale<Permissions.LocationWhenInUse>()
+                && await Shell.Current.DisplayAlertAsync(text["LocationRationaleTitle"], text["LocationDeniedHelp"],
+                    text["LocationOpenSettings"], text["CommonCancel"]) && !ct.IsCancellationRequested)
+                AppInfo.ShowSettingsUI();
+            return false;
+        }
+        finally { _permissionPrompt.Release(); }
+    }
+
+    private async Task<GeoPointDto?> ResolveAsync(bool lastOnly, bool requestPermission, CancellationToken cancellationToken)
     {
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var status = await Permissions.CheckStatusAsync<Permissions.LocationWhenInUse>();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Granted(status) && (!requestPermission || !await RequestPermissionAsync(cancellationToken))) return null;
+
             var lastKnownLocation = await Geolocation.Default.GetLastKnownLocationAsync();
             cancellationToken.ThrowIfCancellationRequested();
-            return lastKnownLocation is not null
-                && lastKnownLocation.Timestamp >= DateTimeOffset.UtcNow.Subtract(LastKnownMaximumAge)
-                ? ToGeoPoint(lastKnownLocation)
-                : null;
+            if (lastKnownLocation is not null && lastKnownLocation.Timestamp >= DateTimeOffset.UtcNow.Subtract(LastKnownMaximumAge))
+                return ToGeoPoint(lastKnownLocation);
+            if (lastOnly) return null;
+
+            if (!Granted(await Permissions.CheckStatusAsync<Permissions.LocationWhenInUse>())) return null;
+            cancellationToken.ThrowIfCancellationRequested();
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(LocationTimeout);
+            var currentLocation = await Geolocation.Default.GetLocationAsync(
+                new GeolocationRequest(GeolocationAccuracy.Medium, LocationTimeout),
+                timeoutCts.Token);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            return currentLocation is null ? null : ToGeoPoint(currentLocation);
         }
         catch (OperationCanceledException)
         {
@@ -26,75 +77,12 @@ public sealed class LocationService(ILogger<LocationService> logger) : ILocation
         }
         catch (Exception ex) when (ex is FeatureNotSupportedException or FeatureNotEnabledException or PermissionException)
         {
-            logger.LogInformation(ex, "Last known location is unavailable on this device.");
-            return null;
-        }
-    }
-
-    public async Task<GeoPointDto?> GetCurrentLocationAsync(CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var permissionStatus = await Permissions.CheckStatusAsync<Permissions.LocationWhenInUse>();
-            cancellationToken.ThrowIfCancellationRequested();
-            if (permissionStatus != PermissionStatus.Granted)
-            {
-                if (Permissions.ShouldShowRationale<Permissions.LocationWhenInUse>())
-                {
-                    await Shell.Current.DisplayAlertAsync(
-                        LocalizationResourceManager.Instance["LocationRationaleTitle"],
-                        LocalizationResourceManager.Instance["LocationRationaleMessage"],
-                        LocalizationResourceManager.Instance["LocationRationaleOk"]);
-                    cancellationToken.ThrowIfCancellationRequested();
-                }
-
-                permissionStatus = await Permissions.RequestAsync<Permissions.LocationWhenInUse>();
-                cancellationToken.ThrowIfCancellationRequested();
-            }
-
-            if (permissionStatus is not (PermissionStatus.Granted or PermissionStatus.Limited))
-            {
-                return null;
-            }
-
-            var lastKnownLocation = await GetLastKnownLocationAsync(cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (lastKnownLocation is not null)
-            {
-                return lastKnownLocation;
-            }
-
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(LocationTimeout);
-            var currentLocation = await Geolocation.Default.GetLocationAsync(
-                new GeolocationRequest(GeolocationAccuracy.Medium, LocationTimeout),
-                timeoutCts.Token);
-
-            return currentLocation is null ? null : ToGeoPoint(currentLocation);
-        }
-        catch (OperationCanceledException)
-        {
-            return null;
-        }
-        catch (FeatureNotSupportedException ex)
-        {
-            logger.LogInformation(ex, "Location is not supported on this device.");
-            return null;
-        }
-        catch (FeatureNotEnabledException ex)
-        {
-            logger.LogInformation(ex, "Location is disabled on this device.");
-            return null;
-        }
-        catch (PermissionException ex)
-        {
-            logger.LogInformation(ex, "Location permission was not granted.");
+            logger.LogInformation("Location unavailable ({Reason}).", ex.GetType().Name);
             return null;
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Unable to resolve current location.");
+            logger.LogWarning("Unable to resolve current location ({Reason}).", ex.GetType().Name);
             return null;
         }
     }

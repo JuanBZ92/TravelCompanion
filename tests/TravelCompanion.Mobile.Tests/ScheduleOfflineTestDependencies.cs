@@ -15,5 +15,17 @@ public sealed partial class ScheduleViewModel(AuthSessionService sessions, Offli
     private readonly NullLogger<ScheduleViewModel> _logger = NullLogger<ScheduleViewModel>.Instance;
     private Guid? _tripId = sessions.CurrentTripId;
     private readonly Guid? _overviewUserId = sessions.CurrentUserId;
+    private readonly MobileTodayStore _todayStore = new();
+    private DateOnly? _selectedDate;
+    private TripScheduleDto? _overviewSchedule;
+    public TodayDto? AppliedToday { get; private set; }
+    private void ApplyToday(TodayDto today) => AppliedToday = today;
+    public Task RefreshAfterEditAsync(TripScheduleDto schedule, Func<DateOnly, Task<ApiCallResult<TodayDto>>> refresh)
+    {
+        _overviewSchedule = schedule;
+        _selectedDate = schedule.StartsOn;
+        _todayStore.Refresh = refresh;
+        return RefreshTodayAfterScheduleUpdateAsync();
+    }
     private void ApplyBootstrapSchedule(MobileBootstrapDto bootstrap) => _tripId = bootstrap.Schedule?.TripId;
 }

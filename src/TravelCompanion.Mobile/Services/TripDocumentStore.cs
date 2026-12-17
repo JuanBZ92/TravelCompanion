@@ -196,6 +196,9 @@ public sealed class TripDocumentStore(OfflineCacheService cache, AuthSessionServ
         for (var redirect = 0; redirect < 4; redirect++)
         {
             var sameOrigin = api.BaseAddress is { } origin && uri.GetLeftPart(UriPartial.Authority) == origin.GetLeftPart(UriPartial.Authority);
+#if INTERNAL_BETA
+            if (!sameOrigin) throw new InvalidDataException("External downloads are disabled for the beta.");
+#endif
             if (uri.Scheme != "https" && !(sameOrigin && uri.Scheme == "http")) throw new InvalidDataException("Unsupported document URL.");
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             if (sameOrigin) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await sessions.GetTokenAsync());

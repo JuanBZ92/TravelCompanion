@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using TravelCompanion.Mobile.Services;
 using TravelCompanion.Mobile.ViewModels;
 using TravelCompanion.Shared;
@@ -11,6 +12,17 @@ public sealed class ItineraryEditorTimeTests
 {
     private static readonly DateOnly TravelDay = new(2027, 5, 13);
     private static readonly DateTimeOffset BeforeTrip = new(2027, 5, 10, 0, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task Isolated_preview_does_not_request_permission_or_claim_delivery()
+    {
+        using var fixture = await ItineraryEditorFixture.CreateAsync();
+        await fixture.Editor.InitializeManualAsync(TravelDay, "morning");
+        await fixture.Editor.TestReminderCommand.ExecuteAsync(null);
+        Assert.Equal(LocalizationResourceManager.Instance["ItemReminderPreviewOnly"], fixture.Editor.ReminderHint);
+        Assert.Equal(fixture.Editor.ReminderHint, fixture.Editor.StatusMessage);
+        Assert.True(string.IsNullOrEmpty(fixture.Editor.ErrorMessage));
+    }
 
     [Theory]
     [InlineData("es", "Zona horaria del plan", "Avisos previstos")]
@@ -41,6 +53,7 @@ public sealed class ItineraryEditorTimeTests
             var creation = Assert.Single(fixture.Writes);
             Assert.Null(creation.Id);
             AssertTrain(creation.Request);
+            Assert.Null(creation.Request.TransferDestinationCity);
             Assert.True(creation.Request.ReminderEnabled);
             var saved = Assert.IsType<ScheduleItemDto>(fixture.Saved);
 
@@ -71,6 +84,107 @@ public sealed class ItineraryEditorTimeTests
             Assert.False(edit.Request.ReminderEnabled);
         }
         finally { resources.SetCulture(previous); }
+    }
+
+    [Theory]
+    [InlineData("es", "Traslado de Tokyo a Kyoto")]
+    [InlineData("en-US", "Transfer from Tokyo to Kyoto")]
+    public async Task Explicit_transfer_survives_reload_can_move_and_can_be_removed(string culture, string label)
+    {
+        var resources = LocalizationResourceManager.Instance;
+        var previous = resources.CurrentCulture.Name;
+        try
+        {
+            resources.SetCulture(culture);
+            using var fixture = await ItineraryEditorFixture.CreateAsync();
+            var editor = fixture.Editor;
+            await editor.InitializeManualAsync(TravelDay, "night");
+            Assert.True(editor.CanChooseTransfer);
+            Assert.False(editor.IsTransfer);
+            Assert.Equal(label, editor.TransferChoiceLabel);
+            editor.TitleText = "Train 7";
+            editor.IsTransfer = true;
+            Assert.True(editor.ShowTransferTimes);
+            Assert.False(editor.IsOrdinaryPlan);
+            Assert.True(editor.UseExactTime);
+            editor.Time = new(9, 0, 0);
+            editor.ArrivalTime = new(11, 15, 0);
+            editor.ReminderEnabled = true;
+            editor.RefreshReminderPreview(BeforeTrip, TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris"));
+            Assert.Contains(Local(12, 23, 0), editor.ReminderPreview);
+            Assert.Contains(Local(13, 1, 15), editor.ReminderPreview);
+            await editor.SaveCommand.ExecuteAsync(null);
+            Assert.False(editor.HasError, editor.ErrorMessage);
+            var creation = Assert.Single(fixture.Writes).Request;
+            AssertTrain(creation);
+            Assert.Equal("Tokyo", creation.City);
+            Assert.Equal("Kyoto", creation.TransferDestinationCity);
+            Assert.Equal("morning", creation.PeriodKey);
+            Assert.Equal(ItineraryFlexibility.FixedByTraveler, creation.Flexibility);
+
+            var item = JsonSerializer.Deserialize<ScheduleItemDto>(JsonSerializer.Serialize(fixture.Saved))!;
+            var reopened = fixture.NewEditor();
+            await reopened.InitializeExistingAsync(item);
+            Assert.True(reopened.IsTransfer);
+            Assert.Equal(label, reopened.TransferChoiceLabel);
+            Assert.Equal(new TimeSpan(11, 15, 0), reopened.ArrivalTime);
+            reopened.Time = new(15, 0, 0);
+            reopened.ArrivalTime = new(17, 35, 0);
+            await reopened.SaveCommand.ExecuteAsync(null);
+            Assert.False(reopened.HasError, reopened.ErrorMessage);
+            var move = fixture.Writes[1];
+            Assert.Equal(item.Id, move.Id);
+            Assert.Equal("Kyoto", move.Request.TransferDestinationCity);
+            Assert.Equal("afternoon", move.Request.PeriodKey);
+            Assert.Equal(new TimeOnly(15, 0), move.Request.StartsAt);
+            Assert.Equal(new TimeOnly(17, 35), move.Request.EndsAt);
+            Assert.Equal(155, move.Request.DurationMinutes);
+
+            var ordinary = fixture.NewEditor();
+            await ordinary.InitializeExistingAsync(fixture.Saved!);
+            ordinary.IsTransfer = false;
+            await ordinary.SaveCommand.ExecuteAsync(null);
+            Assert.False(ordinary.HasError, ordinary.ErrorMessage);
+            var remove = fixture.Writes[2];
+            Assert.Equal(item.Id, remove.Id);
+            Assert.Null(remove.Request.TransferDestinationCity);
+            Assert.Equal("Train 7", remove.Request.Title);
+            Assert.Equal(move.Request.EndsAt, remove.Request.EndsAt);
+        }
+        finally { resources.SetCulture(previous); }
+    }
+
+    [Fact]
+    public async Task Arrival_day_uses_second_base_and_invalid_transfer_is_never_silently_downgraded()
+    {
+        using var fixture = await ItineraryEditorFixture.CreateAsync();
+        var segments = fixture.Setup.Segments;
+        fixture.Setup = fixture.Setup with { Segments = [segments[1] with { HotelName = null }, segments[0]] };
+        var days = TripDayOverview.DayBases(fixture.Setup);
+        Assert.Equal("Kyoto", days[TravelDay].City);
+        Assert.Null(days[TravelDay].HotelName);
+        Assert.Equal("Sakura QA", days[TravelDay.AddDays(-1)].HotelName);
+        var editor = fixture.Editor;
+        await editor.InitializeManualAsync(TravelDay.AddDays(-1), "morning");
+        Assert.False(editor.CanChooseTransfer);
+        editor.Date = TravelDay.ToDateTime(TimeOnly.MinValue);
+        Assert.True(editor.CanChooseTransfer);
+        editor.IsTransfer = true;
+        editor.TitleText = "Train";
+        editor.Time = new(9, 0, 0);
+        editor.ArrivalTime = new(8, 59, 0);
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(LocalizationResourceManager.Instance["ItemTransferTimeInvalid"], editor.ErrorMessage);
+        editor.ArrivalTime = new(11, 15, 0);
+        editor.Date = editor.Date.AddDays(1);
+        Assert.False(editor.CanChooseTransfer);
+        Assert.False(editor.ShowTransferTimes);
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(LocalizationResourceManager.Instance["ItemTransferDayInvalid"], editor.ErrorMessage);
+        Assert.Empty(fixture.Writes);
+        editor.Date = editor.Date.AddDays(-1);
+        await editor.SaveCommand.ExecuteAsync(null);
+        AssertTrain(Assert.Single(fixture.Writes).Request);
     }
 
     [Theory]

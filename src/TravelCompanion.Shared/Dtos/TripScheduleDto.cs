@@ -46,7 +46,8 @@ public sealed record ScheduleItemDto(
     ItineraryFlexibility Flexibility = ItineraryFlexibility.Flexible,
     int? DurationMinutes = null,
     bool? ReminderEnabled = null,
-    string? TimeZoneId = null)
+    string? TimeZoneId = null,
+    string? TransferDestinationCity = null)
 {
     public string? PeriodKey { get; init; }
     public string? CuratedNotes { get; init; }

@@ -42,6 +42,8 @@ public sealed class Reservation
     public string? TimeZoneId { get; set; }
     public required string Title { get; set; }
     public required string City { get; set; }
+    public string? TransferDestinationCity { get; set; }
+    public string? CreationRequestHash { get; set; }
     public required string LocationName { get; set; }
     public required string Address { get; set; }
     public required string ConfirmationCode { get; set; }

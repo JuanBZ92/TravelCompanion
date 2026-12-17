@@ -4,6 +4,7 @@ trigger:
     - master
     - main
     - develop
+    - codex/beta-https
 
 pr:
   branches:
@@ -194,6 +195,13 @@ stages:
 
     - script: dotnet build src/TravelCompanion.Mobile/TravelCompanion.Mobile.csproj --configuration $(buildConfiguration) --framework net10.0-android --no-restore
       displayName: Build Android application
+
+    - script: >-
+        dotnet build src/TravelCompanion.Mobile/TravelCompanion.Mobile.csproj
+        --configuration Release --framework net10.0-android --no-restore --no-incremental --verbosity minimal
+        -p:TravelCompanionBeta=true -p:TravelCompanionBetaApiBaseUrl=https://beta.invalid -p:AndroidPackageFormats=apk
+      displayName: Check Android HTTPS beta build with a reserved origin
+      condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/codex/beta-https'))
 
   - job: IosBuild
     displayName: Build iOS simulator application

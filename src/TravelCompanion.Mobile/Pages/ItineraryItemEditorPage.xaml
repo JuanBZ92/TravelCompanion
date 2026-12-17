@@ -26,7 +26,7 @@
                                          BindableLayout.ItemsSource="{Binding PlaceSuggestions}">
                         <BindableLayout.ItemTemplate>
                             <DataTemplate x:DataType="dtos:PlaceSuggestionDto">
-                                <Border Padding="12,10"
+                                <Border Padding="12,10" MinimumHeightRequest="48"
                                         BackgroundColor="#FFFDF9"
                                         Stroke="#D8CFC4"
                                         StrokeThickness="1">
@@ -64,19 +64,35 @@
                 </VerticalStackLayout>
                 <Entry MinimumHeightRequest="48" Placeholder="{Binding [UxAddressOptional], Source={x:Static services:LocalizationResourceManager.Instance}}" Text="{Binding Address}" />
                 <VerticalStackLayout Spacing="6"><Label Text="{Binding [UxDay], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}"/><DatePicker MinimumHeightRequest="48" Date="{Binding Date}" MinimumDate="{Binding MinimumDate}" MaximumDate="{Binding MaximumDate}" /></VerticalStackLayout>
-                <VerticalStackLayout Spacing="6"><Label Text="{Binding [UxPeriod], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}"/><Picker MinimumHeightRequest="48" ItemsSource="{Binding Periods}" SelectedItem="{Binding SelectedPeriod}" /></VerticalStackLayout>
-                <Grid ColumnDefinitions="*,Auto" Padding="0,6"><Label Text="{Binding [UxExactTime], Source={x:Static services:LocalizationResourceManager.Instance}}" VerticalOptions="Center"/><Switch MinimumHeightRequest="48" MinimumWidthRequest="48" Grid.Column="1" IsToggled="{Binding UseExactTime}" SemanticProperties.Description="{Binding [UxExactTime], Source={x:Static services:LocalizationResourceManager.Instance}}" /></Grid>
-                <TimePicker MinimumHeightRequest="48" Time="{Binding Time}" IsVisible="{Binding UseExactTime}" />
+                <Grid IsVisible="{Binding CanChooseTransfer}" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <Label Text="{Binding TransferChoiceLabel}" VerticalOptions="Center" />
+                    <Switch Grid.Column="1" MinimumHeightRequest="48" MinimumWidthRequest="48"
+                            IsToggled="{Binding IsTransfer}" SemanticProperties.Description="{Binding TransferChoiceLabel}" />
+                </Grid>
+                <Label IsVisible="{Binding TransferDayInvalid}" Style="{StaticResource EditorialCaption}"
+                       Text="{Binding [ItemTransferDayInvalid], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                <VerticalStackLayout IsVisible="{Binding IsOrdinaryPlan}" Spacing="6"><Label Text="{Binding [UxPeriod], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}"/><Picker MinimumHeightRequest="48" ItemsSource="{Binding Periods}" SelectedItem="{Binding SelectedPeriod}" /></VerticalStackLayout>
+                <Grid IsVisible="{Binding IsOrdinaryPlan}" ColumnDefinitions="*,Auto" Padding="0,6"><Label Text="{Binding [UxExactTime], Source={x:Static services:LocalizationResourceManager.Instance}}" VerticalOptions="Center"/><Switch MinimumHeightRequest="48" MinimumWidthRequest="48" Grid.Column="1" IsToggled="{Binding UseExactTime}" SemanticProperties.Description="{Binding [UxExactTime], Source={x:Static services:LocalizationResourceManager.Instance}}" /></Grid>
+                <VerticalStackLayout IsVisible="{Binding ShowStartTime}" Spacing="6">
+                    <Label IsVisible="{Binding ShowTransferTimes}" Text="{Binding [ItemTransferStart], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}" />
+                    <TimePicker MinimumHeightRequest="48" Time="{Binding Time}" Format="HH:mm"
+                                SemanticProperties.Description="{Binding [UxExactTime], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                </VerticalStackLayout>
+                <VerticalStackLayout IsVisible="{Binding ShowTransferTimes}" Spacing="6">
+                    <Label Text="{Binding [ItemTransferEnd], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}" />
+                    <TimePicker MinimumHeightRequest="48" Time="{Binding ArrivalTime}" Format="HH:mm"
+                                SemanticProperties.Description="{Binding [ItemTransferEnd], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                </VerticalStackLayout>
                 <VerticalStackLayout IsVisible="{Binding UseExactTime}" Spacing="4">
                     <Label Text="{Binding ReservationTimeZoneLabel}" Style="{StaticResource EditorialCaption}" />
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                         <Label Text="{Binding [ItemReminderQuestion], Source={x:Static services:LocalizationResourceManager.Instance}}" VerticalOptions="Center" />
                         <Switch MinimumHeightRequest="48" MinimumWidthRequest="48" Grid.Column="1" IsToggled="{Binding ReminderEnabled}" SemanticProperties.Description="{Binding [ItemReminderQuestion], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                     </Grid>
-                    <Label Text="{Binding [ItemReminderHint], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="12" TextColor="#6E675F" />
+                    <Label Text="{Binding ReminderHint}" FontSize="12" TextColor="#6E675F" />
                     <Label Text="{Binding ReminderPreview}" IsVisible="{Binding ReminderEnabled}" Style="{StaticResource EditorialCaption}" />
                 </VerticalStackLayout>
-                <VerticalStackLayout Spacing="6"><Label Text="{Binding [ItemDurationLabel], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}"/><Entry MinimumHeightRequest="48" Text="{Binding DurationMinutes}" Keyboard="Numeric" /></VerticalStackLayout>
+                <VerticalStackLayout IsVisible="{Binding IsOrdinaryPlan}" Spacing="6"><Label Text="{Binding [ItemDurationLabel], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}"/><Entry MinimumHeightRequest="48" Text="{Binding DurationMinutes}" Keyboard="Numeric" /></VerticalStackLayout>
                 <Button LineBreakMode="WordWrap" Text="{Binding [UxEditJournal], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding OpenJournalCommand}" IsVisible="{Binding IsExistingItem}" Style="{StaticResource GhostButton}" />
                 <Editor IsVisible="{Binding IsNewItem}" Placeholder="{Binding [UxPersonalNotesOptional], Source={x:Static services:LocalizationResourceManager.Instance}}" Text="{Binding Notes}" AutoSize="TextChanges" MinimumHeightRequest="100" />
                 <Border IsVisible="{Binding HasError}" Style="{StaticResource ErrorPanel}"><Label x:Name="ValidationMessage" Text="{Binding ErrorMessage}" /></Border>

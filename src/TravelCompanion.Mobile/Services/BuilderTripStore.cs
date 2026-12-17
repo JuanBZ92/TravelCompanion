@@ -30,17 +30,18 @@ public sealed class BuilderTripStore(
             if (contextVersion != sessionService.ContextVersion) return null;
             if (!forceRefresh && _current is not null && _contextVersion == contextVersion) return _current;
             var key = GetCacheKey();
-            if (!forceRefresh)
+            // On a cold edit, keep a local fallback for transport failures, but
+            // still verify the revision before displaying the editable setup.
+            if (!forceRefresh || _contextVersion != contextVersion)
             {
                 var cached = await offlineCacheService.GetAsync<BuilderTripSetupDto>(key, cancellationToken).ConfigureAwait(false);
                 if (contextVersion != sessionService.ContextVersion) return null;
-                if (_current is not null && _contextVersion == contextVersion) return _current;
-                if (cached is not null)
+                if (cached is not null && _contextVersion != contextVersion)
                 {
                     _current = cached.Value;
                     _contextVersion = contextVersion;
-                    return _current;
                 }
+                if (!forceRefresh && _contextVersion == contextVersion) return _current;
             }
 
             var setup = await apiClient.GetBuilderTripSetupAsync(token, cancellationToken).ConfigureAwait(false);

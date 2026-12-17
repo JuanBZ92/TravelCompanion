@@ -58,19 +58,22 @@ internal static class ScheduleStayDateFormatter
 {
     public static string Detailed(ScheduleItemDto item)
     {
-        var culture = CultureInfo.GetCultureInfo("es-ES");
-        string Moment(DateOnly date, TimeOnly? time) => date.ToString("dddd d 'de' MMMM", culture)
+        var text = LocalizationResourceManager.Instance;
+        var culture = text.CurrentCulture;
+        var pattern = culture.TwoLetterISOLanguageName == "es" ? "dddd d 'de' MMMM" : "dddd, MMMM d";
+        string Moment(DateOnly date, TimeOnly? time) => date.ToString(pattern, culture)
             + (time is { } value ? $" · {value:HH\\:mm}" : string.Empty);
-        return $"Entrada · {Moment(item.Date, item.HasExactTime ? item.StartsAt : null)}\n"
-            + $"Salida · {Moment(item.EndsOn!.Value, item.EndsAt)}";
+        return $"{text["ItemCheckIn"]} · {Moment(item.Date, item.HasExactTime ? item.StartsAt : null)}\n"
+            + $"{text["ItemCheckOut"]} · {Moment(item.EndsOn!.Value, item.EndsAt)}";
     }
 
     public static string Compact(ScheduleItemDto item)
     {
         string Moment(DateOnly date, TimeOnly? time) => date.ToString("d/M", CultureInfo.InvariantCulture)
             + (time is { } value ? $" {value:HH\\:mm}" : string.Empty);
-        return $"Entrada {Moment(item.Date, item.HasExactTime ? item.StartsAt : null)} · "
-            + $"salida {Moment(item.EndsOn!.Value, item.EndsAt)}";
+        var text = LocalizationResourceManager.Instance;
+        return $"{text["ItemCheckIn"]} {Moment(item.Date, item.HasExactTime ? item.StartsAt : null)} · "
+            + $"{text["ItemCheckOut"].ToLower(text.CurrentCulture)} {Moment(item.EndsOn!.Value, item.EndsAt)}";
     }
 }
 
@@ -305,9 +308,9 @@ public sealed class TodayReservationViewModel
             ? item.HasEnd
                 ? $"{item.StartsAt:HH\\:mm} - {item.EndLabel}"
                 : $"{item.StartsAt:HH\\:mm}"
-            : item.PeriodDisplay;
+            : TripDayOverview.PeriodLabel(item.EffectivePeriodKey);
         Title = item.Title;
-        Detail = item.TypeLabel;
+        Detail = TripDayOverview.TypeLabel(item);
         Place = item.Type switch
         {
             TravelCompanion.Shared.ReservationType.Flight => item.MainDetail,

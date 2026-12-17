@@ -8,6 +8,8 @@ public static class Keyboard
 }
 public static class AppInfo
 {
+    public static int SettingsOpened { get; set; }
+    public static void ShowSettingsUI() => SettingsOpened++;
     public static AppInfoState Current { get; } = new();
     public sealed class AppInfoState { public string VersionString => "1.0-test"; }
 }

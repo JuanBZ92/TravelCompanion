@@ -349,6 +349,18 @@
   <data name="ItemEditingUnavailable" xml:space="preserve"><value>No puedes editar este viaje. Vuelve a abrir el itinerario para comprobar tu acceso.</value></data>
   <data name="ItemReminderHint" xml:space="preserve"><value>Recibirás un aviso 3 horas antes y otro 45 minutos antes. En vuelos y check-in también 24 horas antes. Requiere permiso de notificaciones.</value></data>
   <data name="ItemTimeZone" xml:space="preserve"><value>Zona horaria del plan · {0}</value></data>
+  <data name="ItemTypeEvent" xml:space="preserve"><value>Evento</value></data>
+  <data name="ItemTypeLodging" xml:space="preserve"><value>Hospedaje</value></data>
+  <data name="ItemTypeRecommendation" xml:space="preserve"><value>Recomendación</value></data>
+  <data name="ItemAddressMissing" xml:space="preserve"><value>Dirección no disponible</value></data>
+  <data name="ItemMapDescription" xml:space="preserve"><value>Mapa de {0}</value></data>
+  <data name="ItemCheckIn" xml:space="preserve"><value>Entrada</value></data>
+  <data name="ItemCheckOut" xml:space="preserve"><value>Salida</value></data>
+  <data name="ItemTransferChoice" xml:space="preserve"><value>Traslado de {0} a {1}</value></data>
+  <data name="ItemTransferStart" xml:space="preserve"><value>Hora de salida</value></data>
+  <data name="ItemTransferEnd" xml:space="preserve"><value>Hora de llegada</value></data>
+  <data name="ItemTransferDayInvalid" xml:space="preserve"><value>Elige un día compartido entre dos ciudades. Para quitar el traslado, vuelve a ese día y desactívalo.</value></data>
+  <data name="ItemTransferTimeInvalid" xml:space="preserve"><value>Elige una hora de llegada posterior a la salida en el mismo día.</value></data>
   <data name="ItemJapanTime" xml:space="preserve"><value>Japón (Asia/Tokyo)</value></data>
   <data name="ItemNextReminder" xml:space="preserve"><value>Avisos previstos en la hora de tu teléfono ({0})&#10;{1}</value></data>
   <data name="ItemNoUpcomingReminder" xml:space="preserve"><value>No quedan avisos futuros para este horario. Revisa la fecha y la zona horaria de la reserva.</value></data>
@@ -421,6 +433,11 @@ A tu manera.</value></data>
   <data name="SetupAddress" xml:space="preserve"><value>Dirección del hotel (opcional)</value></data>
   <data name="SetupAddCity" xml:space="preserve"><value>+ Agregar otra ciudad</value></data>
   <data name="SetupRetry" xml:space="preserve"><value>Reintentar</value></data>
+  <data name="SetupReviewChanges" xml:space="preserve"><value>La agenda cambió. Conservamos tus cambios. Revísalos y vuelve a guardar.</value></data>
+  <data name="SetupConflict" xml:space="preserve"><value>Las fechas o bases del viaje cambiaron en otra sesión. ¿Quieres recargar el viaje actual y descartar tus cambios sin guardar?</value></data>
+  <data name="SetupReload" xml:space="preserve"><value>Recargar viaje</value></data>
+  <data name="SetupKeepDraft" xml:space="preserve"><value>Conservar cambios</value></data>
+  <data name="SetupDraftKept" xml:space="preserve"><value>Conservamos tus cambios. Reintenta para revisar el conflicto antes de guardar.</value></data>
   <data name="SetupEditEyebrow" xml:space="preserve"><value>EDITAR ITINERARIO · JAPÓN</value></data>
   <data name="SetupCreateEyebrow" xml:space="preserve"><value>CREAR ITINERARIO · JAPÓN</value></data>
   <data name="SetupEditTitle" xml:space="preserve"><value>Editar itinerario</value></data>
@@ -907,8 +924,10 @@ A tu manera.</value></data>
   <data name="AssistantFreeTimeRequest" xml:space="preserve"><value>¿Qué puedo hacer en este rato libre?</value></data>
   <data name="AssistantRequestCancelled" xml:space="preserve"><value>Cancelado. Tu mensaje sigue disponible.</value></data>
   <data name="LocationRationaleTitle" xml:space="preserve"><value>Ubicación</value></data>
-  <data name="LocationRationaleMessage" xml:space="preserve"><value>La ubicación ayuda a ordenar planes cercanos a donde estás ahora.</value></data>
-  <data name="LocationRationaleOk" xml:space="preserve"><value>Entendido</value></data>
+  <data name="LocationRationaleMessage" xml:space="preserve"><value>¿Quieres usar tu ubicación como punto de partida? También puedes elegir otro origen o buscar por ciudad.</value></data>
+  <data name="LocationRationaleOk" xml:space="preserve"><value>Continuar</value></data>
+  <data name="LocationDeniedHelp" xml:space="preserve"><value>Para usar tu ubicación, permite el acceso en ajustes. Puedes continuar con otro origen o buscar por ciudad.</value></data>
+  <data name="LocationOpenSettings" xml:space="preserve"><value>Abrir ajustes</value></data>
   <data name="DocsEmptyTitle" xml:space="preserve"><value>Todavía no guardaste documentos</value></data>
   <data name="DocsEmptyBody" xml:space="preserve"><value>Añade billetes, reservas o documentos personales para encontrarlos durante el viaje.</value></data>
   <data name="DocsCategoryEmptyTitle" xml:space="preserve"><value>Esta categoría está vacía</value></data>
@@ -1115,4 +1134,5 @@ A tu manera.</value></data>
   <data name="PlaceRemoveFavorite" xml:space="preserve"><value>Quitar de favoritos</value></data>
   <data name="PlaceUnavailable" xml:space="preserve"><value>Este lugar ya no está disponible con tu acceso actual.</value></data>
   <data name="PlaceOffline" xml:space="preserve"><value>No pudimos actualizar la ficha. Estás viendo la última información guardada.</value></data>
+  <data name="ItemReminderPreviewOnly" xml:space="preserve"><value>Podés consultar los horarios de los avisos. Las notificaciones están desactivadas en esta versión.</value></data>
 </root>

@@ -1,0 +1,9 @@
+# Phase 1 only. Use an empty Hobby workspace reserved for internal tests.
+# See docs/plans/beta-https-render.md before allowing the migration host.
+databases:
+  - name: travelcompanion-beta-db
+    databaseName: tc_beta_internal
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "16"
+    ipAllowList: []

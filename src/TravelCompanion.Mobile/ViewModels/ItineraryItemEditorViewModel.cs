@@ -32,13 +32,19 @@ public sealed partial class ItineraryItemEditorViewModel(
     private string _reminderPreview = string.Empty;
     public string ReminderPreview { get => _reminderPreview; private set => SetProperty(ref _reminderPreview, value); }
     // Keep the wall clock in the plan's zone, even when the editor opens abroad.
-    private string? ReservationTimeZone => _existingItem?.TimeZoneId ?? _tripTimeZone;
+    private string? ReservationTimeZone => IsTransfer ? _tripTimeZone : _existingItem?.TimeZoneId ?? _tripTimeZone;
     public string ReservationTimeZoneLabel => string.IsNullOrWhiteSpace(ReservationTimeZone) ? string.Empty
         : string.Format(CultureInfo.CurrentUICulture, LocalizationResourceManager.Instance["ItemTimeZone"], ReservationTimeZone);
 
     private void SetTripTimeZone(string? zone)
     {
         _tripTimeZone = zone;
+        if (zone is null)
+        {
+            _segments = [];
+            _transferRoute = [];
+            NotifyTransferDay();
+        }
         RefreshReminderPreview();
     }
 
@@ -61,9 +67,17 @@ public sealed partial class ItineraryItemEditorViewModel(
                     TimeZoneInfo.ConvertTime(item.NotifyAtUtc, phoneZone).ToString("f", CultureInfo.CurrentUICulture))));
     }
 
+    public string ReminderHint => LocalizationResourceManager.Instance[
+        notifications.PreviewOnly ? "ItemReminderPreviewOnly" : "ItemReminderHint"];
+
     [RelayCommand]
     private Task TestReminderAsync() => LoadAsync(async () =>
     {
+        if (notifications.PreviewOnly)
+        {
+            StatusMessage = ReminderHint;
+            return;
+        }
         if (!await notifications.RequestPermissionAsync())
         {
             ErrorMessage = LocalizationResourceManager.Instance["ItemReminderPermission"];
@@ -98,6 +112,40 @@ public sealed partial class ItineraryItemEditorViewModel(
         await Shell.Current.Navigation.PushModalAsync(new Pages.JournalMemoryPage(scope, memory, _existingItem));
     }
     private IReadOnlyList<BuilderTripSetupSegmentDto> _segments = [];
+    private IReadOnlyList<string> _transferRoute = [];
+    private bool _isTransfer;
+    private TimeSpan _arrivalTime = new(16, 0, 0);
+    public bool CanChooseTransfer => _transferRoute.Count == 2;
+    public bool IsOrdinaryPlan => !IsTransfer;
+    public bool ShowTransferTimes => IsTransfer && CanChooseTransfer;
+    public bool ShowStartTime => UseExactTime && !TransferDayInvalid;
+    public bool TransferDayInvalid => IsTransfer && !CanChooseTransfer;
+    public string TransferChoiceLabel => CanChooseTransfer
+        ? string.Format(CultureInfo.CurrentUICulture, LocalizationResourceManager.Instance["ItemTransferChoice"], _transferRoute[0], _transferRoute[1])
+        : string.Empty;
+    public bool IsTransfer
+    {
+        get => _isTransfer;
+        set
+        {
+            if (!SetProperty(ref _isTransfer, value)) return;
+            CancelPlaceSearch();
+            if (value) UseExactTime = true;
+            OnPropertyChanged(nameof(IsOrdinaryPlan));
+            NotifyTransferDay();
+            RefreshReminderPreview();
+        }
+    }
+    public TimeSpan ArrivalTime { get => _arrivalTime; set => SetProperty(ref _arrivalTime, value); }
+
+    private void NotifyTransferDay()
+    {
+        OnPropertyChanged(nameof(CanChooseTransfer));
+        OnPropertyChanged(nameof(TransferChoiceLabel));
+        OnPropertyChanged(nameof(ShowTransferTimes));
+        OnPropertyChanged(nameof(ShowStartTime));
+        OnPropertyChanged(nameof(TransferDayInvalid));
+    }
     private CancellationTokenSource? _placeSearch;
     private string _placeSessionToken = Guid.NewGuid().ToString();
     private string? _selectedGooglePlaceId;
@@ -108,6 +156,7 @@ public sealed partial class ItineraryItemEditorViewModel(
     {
         get
         {
+            if (ShowTransferTimes) return [_transferRoute[0]];
             var cities = TripCityScope.ForDate(_segments, DateOnly.FromDateTime(Date));
             return cities.Count > 0 ? cities : [CurrentCity.Trim()];
         }
@@ -185,7 +234,16 @@ public sealed partial class ItineraryItemEditorViewModel(
         var index = Array.IndexOf(PeriodKeys, key);
         SetProperty(ref _selectedPeriodIndex, index >= 0 ? index : Array.IndexOf(PeriodKeys, "afternoon"), nameof(SelectedPeriod));
     }
-    public bool UseExactTime { get => _useExactTime; set { if (SetProperty(ref _useExactTime, value)) RefreshReminderPreview(); } }
+    public bool UseExactTime
+    {
+        get => _useExactTime;
+        set
+        {
+            if (!SetProperty(ref _useExactTime, IsTransfer || value)) return;
+            OnPropertyChanged(nameof(ShowStartTime));
+            RefreshReminderPreview();
+        }
+    }
     public TimeSpan Time { get => _time; set { if (SetProperty(ref _time, value)) RefreshReminderPreview(); } }
     public string DurationMinutes { get => _durationMinutes; set => SetProperty(ref _durationMinutes, value); }
     public string Notes { get => _notes; set => SetProperty(ref _notes, value); }
@@ -213,6 +271,7 @@ public sealed partial class ItineraryItemEditorViewModel(
     {
         CancelPlaceSearch();
         _existingItem = null;
+        IsTransfer = false;
         Notes = string.Empty;
         ReminderEnabled = false;
         SetTripTimeZone(null);
@@ -253,20 +312,23 @@ public sealed partial class ItineraryItemEditorViewModel(
         if (suggestedStartTime.HasValue)
         {
             Time = suggestedStartTime.Value.ToTimeSpan();
-            SelectPeriod(suggestedStartTime.Value.Hour switch
-            {
-                < 12 => "morning",
-                < 15 => "midday",
-                < 19 => "afternoon",
-                _ => "night"
-            });
+            SelectPeriod(PeriodAt(suggestedStartTime.Value.Hour));
         }
     }
+
+    private static string PeriodAt(int hour) => hour switch
+    {
+        < 12 => "morning",
+        < 15 => "midday",
+        < 19 => "afternoon",
+        _ => "night"
+    };
 
     public async Task InitializeManualAsync(DateOnly date, string periodKey)
     {
         CancelPlaceSearch();
         _existingItem = null;
+        IsTransfer = false;
         Notes = string.Empty;
         ReminderEnabled = false;
         SetTripTimeZone(null);
@@ -297,6 +359,7 @@ public sealed partial class ItineraryItemEditorViewModel(
     {
         CancelPlaceSearch();
         _existingItem = item;
+        IsTransfer = !string.IsNullOrWhiteSpace(item.TransferDestinationCity);
         _selectedCatalogId = item.RecommendationId;
         _selectedPlaceCity = item.City;
         _placeWasChanged = false;
@@ -320,6 +383,7 @@ public sealed partial class ItineraryItemEditorViewModel(
         UseExactTime = item.HasExactTime;
         ReminderEnabled = ReservationReminderPolicy.IsEligible(item.Type, item.TimePrecision, item.PlanningKind, item.Flexibility, item.ReminderEnabled);
         Time = item.StartsAt.ToTimeSpan();
+        ArrivalTime = (item.EndsAt ?? item.StartsAt.AddMinutes(item.DurationMinutes ?? 60)).ToTimeSpan();
         DurationMinutes = (item.DurationMinutes ?? (item.EndsAt.HasValue
             ? Math.Max(15, (int)(item.EndsAt.Value.ToTimeSpan() - item.StartsAt.ToTimeSpan()).TotalMinutes) : (int?)null))
             ?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
@@ -371,7 +435,13 @@ public sealed partial class ItineraryItemEditorViewModel(
             foreach (var match in matches) PlaceSuggestions.Add(match);
             if (matches.Count > 0) return;
 
-            if (query.Length < 3 || cities.Count > PlaceAutocompleteRequest.MaxCities || !sessionService.CanSearchGooglePlaces)
+            if (cached?.Value.CatalogAvailable == false)
+            {
+                PlaceSearchMessage = LocalizationResourceManager.Instance["ItemPlaceUnavailable"];
+                return;
+            }
+            if (query.Length is < 3 or > 200 || cities.Count > PlaceAutocompleteRequest.MaxCities
+                || cities.Any(city => city.Length > 120) || !sessionService.CanSearchGooglePlaces)
             {
                 PlaceSearchMessage = LocalizationResourceManager.Instance["ItemPlaceNoResults"];
                 return;
@@ -513,11 +583,29 @@ public sealed partial class ItineraryItemEditorViewModel(
             ErrorMessage = LocalizationResourceManager.Instance["ItemUnknownTimeZone"];
             return;
         }
-        var periodKey = PeriodKeys[_selectedPeriodIndex];
+        var periodKey = IsTransfer ? PeriodAt(Time.Hours) : PeriodKeys[_selectedPeriodIndex];
         Guid? recommendationId = _selectedCatalogId ?? (_recommendation is not null && _recommendation.Id != Guid.Empty
             ? _recommendation.Id
             : _placeWasChanged ? null : _existingItem?.RecommendationId);
-        if (!ItineraryDurationInput.TryParse(DurationMinutes, out var duration))
+        int? duration;
+        if (IsTransfer)
+        {
+            if (!CanChooseTransfer)
+            {
+                ErrorMessage = LocalizationResourceManager.Instance["ItemTransferDayInvalid"];
+                return;
+            }
+            if (ArrivalTime <= Time || ArrivalTime >= TimeSpan.FromDays(1)
+                || ArrivalTime.Ticks % TimeSpan.TicksPerMinute != 0 || Time.Ticks % TimeSpan.TicksPerMinute != 0
+                || !ReservationLocalTime.ConvertStart(DateOnly.FromDateTime(Date), TimeOnly.FromTimeSpan(ArrivalTime),
+                    ReservationTimeZone, TimeZoneInfo.Utc).HasValue)
+            {
+                ErrorMessage = LocalizationResourceManager.Instance["ItemTransferTimeInvalid"];
+                return;
+            }
+            duration = (int)(ArrivalTime - Time).TotalMinutes;
+        }
+        else if (!ItineraryDurationInput.TryParse(DurationMinutes, out duration))
         {
             ErrorMessage = LocalizationResourceManager.Instance["ItemDurationInvalid"];
             return;
@@ -527,13 +615,13 @@ public sealed partial class ItineraryItemEditorViewModel(
             recommendationId,
             recommendationId.HasValue ? null : _selectedGooglePlaceId, TitleText.Trim(), DateOnly.FromDateTime(Date), periodKey,
             UseExactTime, startsAt, duration.HasValue ? startsAt?.AddMinutes(duration.Value) : null,
-            _selectedPlaceCity ?? (recommendationId.HasValue ? _recommendation?.Neighborhood.Split(',')[0] ?? CurrentCity : CurrentCity),
+            IsTransfer ? _transferRoute[0] : _selectedPlaceCity ?? (recommendationId.HasValue ? _recommendation?.Neighborhood.Split(',')[0] ?? CurrentCity : CurrentCity),
             LocationName, Address,
             Notes, _recommendation?.Latitude ?? _selectedLatitude, _recommendation?.Longitude ?? _selectedLongitude,
             _revision, _existingItem is null ? string.Empty : Guid.NewGuid().ToString("N"),
-            Flexibility: _flexibility, DurationMinutes: duration,
+            Flexibility: IsTransfer ? ItineraryFlexibility.FixedByTraveler : _flexibility, DurationMinutes: duration,
             ReminderEnabled: UseExactTime && ReminderEnabled, TimeZoneId: UseExactTime ? ReservationTimeZone : null,
-            PreservePersonalNotes: _existingItem is not null);
+            PreservePersonalNotes: _existingItem is not null, TransferDestinationCity: IsTransfer ? _transferRoute[1] : null);
         var editing = _existingItem?.Id;
         ItineraryItemMutationResponse? result;
         try
@@ -667,8 +755,9 @@ public sealed partial class ItineraryItemEditorViewModel(
     private void RefreshCurrentCity()
     {
         var date = DateOnly.FromDateTime(Date);
-        var segment = _segments.FirstOrDefault(item => date >= item.StartsOn && date <= item.EndsOn);
-        CurrentCity = segment?.City?.Trim() ?? _fallbackCity;
+        _transferRoute = TripCityScope.TransferRoute(_segments, date);
+        CurrentCity = TripCityScope.ForDate(_segments, date).FirstOrDefault() ?? _fallbackCity;
+        NotifyTransferDay();
     }
 
     private void CancelPlaceSearch(bool clearSuggestions = true)

@@ -86,6 +86,10 @@ public sealed class FreeMapViewModelTests
         Assert.Null(vm.SelectedRecommendation);
         Assert.Equal("pin_pass_selected", FreeMapPinStyle.For(vm.SelectedMarker!.Access, true).ImageName);
         vm.CloseSelectionCommand.Execute(null);
+        vm.SelectMarker(marker);
+        Assert.True(vm.IsLockedSelection);
+        Assert.Null(vm.SelectedRecommendation);
+        vm.CloseSelectionCommand.Execute(null);
         Assert.True(vm.HasMarkers);
         Assert.False(vm.SelectFirstMarkerCommand.CanExecute(FreeMapMarkerAccess.Unlocked));
         Assert.StartsWith("0 ", vm.FreeCountText);
@@ -93,6 +97,8 @@ public sealed class FreeMapViewModelTests
         await vm.RefreshCommand.ExecuteAsync(null);
         Assert.True(vm.HasNoMarkers);
         Assert.False(vm.HasMarkers);
+        vm.SelectMarker(marker);
+        Assert.False(vm.HasSelection);
     }
 
     [Fact]

@@ -2,15 +2,20 @@ using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Api.Services;
 
-// Fixtures for the opt-in internal run. Tokyo has both marker states and Osaka is empty.
+// The original demo and planner fixtures intentionally leave Osaka empty.
 internal sealed class InternalTestPlaces(IConfiguration configuration) : IPlaceSource
 {
+    private readonly bool betaCatalog = configuration.GetValue<bool>("BetaTesting:Enabled")
+        || configuration.GetValue<bool>("InternalTesting:Enabled")
+        && configuration.GetValue<bool>("InternalTesting:BetaCatalog");
     private readonly bool plannerCatalog = configuration.GetValue<bool>("InternalTesting:Enabled")
         && configuration.GetValue<bool>("InternalTesting:PlannerCatalog");
 
     public Task<PlaceSelection> ReadAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (betaCatalog)
+            return Task.FromResult(InternalBetaCatalog.Create());
         List<YukuCatalogItem> items =
         [
             new("test-tokyo-1", "Demo A", "Tokyo", "place", 35.6812m, 139.7671m, Free: true),

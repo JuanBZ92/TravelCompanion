@@ -51,7 +51,8 @@ internal sealed class ItineraryEditorFixture : IDisposable
             StartsAt = request.StartsAt ?? new TimeOnly(9, 0), EndsAt = request.EndsAt, PeriodKey = request.PeriodKey,
             TimePrecision = request.UseExactTime ? ItineraryTimePrecision.Exact : ItineraryTimePrecision.PeriodOnly,
             DurationMinutes = request.DurationMinutes, TimeZoneId = request.TimeZoneId, ReminderEnabled = request.ReminderEnabled,
-            City = request.City ?? "", LocationName = request.LocationName ?? "", Address = request.Address ?? ""
+            City = request.City ?? "", LocationName = request.LocationName ?? "", Address = request.Address ?? "",
+            TransferDestinationCity = request.TransferDestinationCity
         };
         return Task.FromResult<ItineraryItemMutationResponse?>(new(true, "", Setup.Revision, Saved));
     }
@@ -65,6 +66,7 @@ internal sealed class ItineraryEditorFixture : IDisposable
 
     private sealed class Notifications : ILocalReservationNotifications
     {
+        public bool PreviewOnly => true;
         public Task<bool> RequestPermissionAsync() => throw new NotSupportedException();
         public Task ReplaceAsync(IReadOnlyList<ReservationReminderDto> reminders) => throw new NotSupportedException();
         public Task ShowTestAsync(string title, string body) => throw new NotSupportedException();

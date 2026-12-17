@@ -89,6 +89,7 @@ public sealed partial class TravelChatService
 
         var existing = trips.SelectMany(trip => trip.Reservations)
             .Where(item => IsReservationOnDate(item, date)).OrderBy(item => item.StartsAt).ToList();
+        var transfer = loaded is null ? null : TripTransfer.ForDay(existing, date);
         var selectedIds = adaptation is null
             ? (action.ReplaceReservationIds ?? []).Distinct().ToHashSet()
             : existing.Where(item => item.Date == date && CanReplaceDayStop(item))
@@ -273,6 +274,7 @@ public sealed partial class TravelChatService
             }
             IEnumerable<ScoredRecommendation> options = ranked
                 .Where(item => !used.Contains(item.Recommendation.Id)
+                    && (transfer is null || transfer.Allows(cityByRecommendation[item.Recommendation.Id], time))
                     && (loaded is null || !loaded.IsExcludedPlace(item.Recommendation))
                     && !drafts.Any(draft => draft.RecommendationId == item.Recommendation.Id)
                     && (slot is 1 or 3 || MatchesDaySlot(item.Recommendation, slot))

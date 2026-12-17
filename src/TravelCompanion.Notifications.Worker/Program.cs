@@ -5,6 +5,9 @@ using TravelCompanion.Notifications.Worker.Options;
 using TravelCompanion.Notifications.Worker.Services;
 
 var builder = Host.CreateApplicationBuilder(args);
+if (builder.Environment.IsEnvironment("InternalBeta") || builder.Configuration.GetSection("BetaTesting").Exists()
+    || builder.Configuration.GetValue<bool>("InternalTesting:Enabled"))
+    throw new InvalidOperationException("Notification delivery is disabled in isolated test environments.");
 builder.Services.Configure<NotificationWorkerOptions>(
     builder.Configuration.GetSection(NotificationWorkerOptions.SectionName));
 builder.Services.AddDbContext<TravelCompanionDbContext>(options =>

@@ -32,7 +32,8 @@ public static class TripDraftSnapshotCodec
                 item.EndsAt, item.TimeZoneId, item.Title, item.City, item.LocationName, item.Address,
                 item.ConfirmationCode, item.Notes, item.Latitude, item.Longitude, item.Airline, item.FlightNumber,
                 item.OriginName, item.DestinationName, item.OriginAirport, item.DestinationAirport,
-                item.SourceName, item.SourceUrl, item.ReminderEnabled, item.CuratedNotes, item.CuratedNotesEn)).ToList(),
+                item.SourceName, item.SourceUrl, item.ReminderEnabled, item.CuratedNotes, item.CuratedNotesEn,
+                item.TransferDestinationCity, item.CreationRequestHash)).ToList(),
             trip.Documents.Select(item => new DocumentSnapshot(item.Id, item.ExternalId, item.Category,
                 item.Title, item.Subtitle, item.FileUrl, item.SortOrder)).ToList(),
             trip.PlanDraft is null ? null : new PlanDraftSnapshot(trip.PlanDraft.BasePlanRevision,
@@ -91,6 +92,8 @@ public static class TripDraftSnapshotCodec
                 SortOrder = item.SortOrder, ProviderPlaceId = item.ProviderPlaceId, Date = item.Date,
                 StartsAt = item.StartsAt, EndsOn = item.EndsOn, EndsAt = item.EndsAt, TimeZoneId = item.TimeZoneId,
                 Title = item.Title, City = item.City, LocationName = item.LocationName, Address = item.Address,
+                TransferDestinationCity = item.TransferDestinationCity,
+                CreationRequestHash = item.CreationRequestHash,
                 ConfirmationCode = item.ConfirmationCode, Notes = item.Notes, Latitude = item.Latitude,
                 Longitude = item.Longitude, Airline = item.Airline, FlightNumber = item.FlightNumber,
                 OriginName = item.OriginName, DestinationName = item.DestinationName,
@@ -147,5 +150,6 @@ public static class TripDraftSnapshotCodec
         string Title, string City, string LocationName, string Address, string ConfirmationCode, string Notes,
         decimal? Latitude, decimal? Longitude, string? Airline, string? FlightNumber, string? OriginName,
         string? DestinationName, string? OriginAirport, string? DestinationAirport, string? SourceName,
-        string? SourceUrl, bool? ReminderEnabled, string? CuratedNotes, string? CuratedNotesEn);
+        string? SourceUrl, bool? ReminderEnabled, string? CuratedNotes, string? CuratedNotesEn,
+        string? TransferDestinationCity = null, string? CreationRequestHash = null);
 }

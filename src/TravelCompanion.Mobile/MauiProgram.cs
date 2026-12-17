@@ -80,6 +80,8 @@ public static class MauiProgram
         var apiHandler = new HttpClientHandler();
 #if INTERNAL_TESTING
         if (!apiBaseUri.IsLoopback) throw new InvalidOperationException("Internal tests require a loopback API.");
+#endif
+#if INTERNAL_TESTING || INTERNAL_BETA
         apiHandler.AllowAutoRedirect = false;
         builder.Services.AddSingleton<IStorePurchaseService, InternalTestStore>();
 #else
@@ -158,7 +160,9 @@ public static class MauiProgram
         builder.Services.AddSingleton<MapPage>();
         builder.Services.AddSingleton<FreeMapPage>();
         builder.Services.AddSingleton<ReservationReminderService>();
-#if ANDROID
+#if INTERNAL_BETA || INTERNAL_TESTING
+        builder.Services.AddSingleton<ILocalReservationNotifications, UnsupportedReservationNotifications>();
+#elif ANDROID
         builder.Services.AddSingleton<ILocalReservationNotifications, Platforms.Android.ReservationNotifications>();
 #elif IOS
         builder.Services.AddSingleton<ILocalReservationNotifications, Platforms.iOS.ReservationNotifications>();

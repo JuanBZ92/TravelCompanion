@@ -58,7 +58,8 @@ public sealed record ItineraryItemMutationRequest(
     int? DurationMinutes = null,
     bool? ReminderEnabled = null,
     [param: MaxLength(128)] string? TimeZoneId = null,
-    bool PreservePersonalNotes = false);
+    bool PreservePersonalNotes = false,
+    [param: MaxLength(120)] string? TransferDestinationCity = null);
 
 public sealed record ItineraryItemMutationResponse(
     bool Success,

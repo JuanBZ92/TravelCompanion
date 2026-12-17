@@ -5,6 +5,7 @@ namespace TravelCompanion.Mobile.Services;
 
 public interface ILocalReservationNotifications
 {
+    bool PreviewOnly => false;
     Task<bool> RequestPermissionAsync();
     Task ReplaceAsync(IReadOnlyList<ReservationReminderDto> reminders);
     Task ShowTestAsync(string title, string body);
@@ -19,7 +20,7 @@ public sealed class ReservationReminderService(AuthSessionService session, Trave
 
     public void Start()
     {
-        if (_started) return;
+        if (_started || notifications.PreviewOnly) return;
         _started = true;
         session.StateChanged += (_, _) => Refresh();
         bootstrap.ScheduleUpdated += (_, _) => Refresh();
@@ -32,6 +33,13 @@ public sealed class ReservationReminderService(AuthSessionService session, Trave
 
     public async Task ConfigureAsync()
     {
+        if (notifications.PreviewOnly)
+        {
+            var english = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "en";
+            await Shell.Current.DisplayAlertAsync(english ? "Reminders" : "Recordatorios",
+                LocalizationResourceManager.Instance["ItemReminderPreviewOnly"], english ? "OK" : "Entendido");
+            return;
+        }
         try
         {
             Preferences.Default.Set("reminder-exact-permission-offered", false);
@@ -137,6 +145,7 @@ public sealed class ReservationReminderService(AuthSessionService session, Trave
 
 public sealed class UnsupportedReservationNotifications : ILocalReservationNotifications
 {
+    public bool PreviewOnly => true;
     public Task<bool> RequestPermissionAsync() => Task.FromResult(false);
     public Task ReplaceAsync(IReadOnlyList<ReservationReminderDto> reminders) => Task.CompletedTask;
     public Task ShowTestAsync(string title, string body) => Task.CompletedTask;

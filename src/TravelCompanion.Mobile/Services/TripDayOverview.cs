@@ -5,6 +5,17 @@ namespace TravelCompanion.Mobile.Services;
 
 public static class TripDayOverview
 {
+    // Both legs include the travel day. Its base belongs to the arriving city,
+    // even if there is no hotel there yet.
+    internal static IReadOnlyDictionary<DateOnly, BuilderTripSetupSegmentDto> DayBases(BuilderTripSetupDto setup)
+    {
+        var days = new Dictionary<DateOnly, BuilderTripSetupSegmentDto>();
+        foreach (var segment in setup.Segments.OrderBy(segment => segment.StartsOn))
+            for (var date = segment.StartsOn; date <= segment.EndsOn; date = date.AddDays(1))
+                days[date] = segment;
+        return days;
+    }
+
     // Only a confirmed itinerary can establish that today's timed activities ended.
     // Remote enrichment is deliberately not required: cached schedules work offline.
     public static TripDayContext ResolveContext(TripScheduleDto? schedule, DateOnly? selectedDate, DateTimeOffset instant)
@@ -48,6 +59,14 @@ public static class TripDayOverview
         ? LocalizationResourceManager.Instance["DayActivityInProgress"]
         : item.HasExactTime ? item.StartsAt.ToString("HH:mm")
         : PeriodLabel(item.EffectivePeriodKey);
+    internal static string TypeLabel(ScheduleItemDto item) => LocalizationResourceManager.Instance[item.Type switch
+    {
+        ReservationType.Flight => "UXAuditDocumentFlight",
+        ReservationType.Lodging => "ItemTypeLodging",
+        _ when item.IsConfirmedReservation => "DayActivityReservation",
+        _ when item.IsRecommendation => "ItemTypeRecommendation",
+        _ => "ItemTypeEvent"
+    }];
     internal static string PeriodLabel(string period) => LocalizationResourceManager.Instance[period switch
         {
             "morning" => "UXAuditPeriodMorning",

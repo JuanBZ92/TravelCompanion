@@ -34,6 +34,10 @@ public sealed class BuilderTripController(BuilderTripService service) : Controll
         {
             return StatusCode(StatusCodes.Status402PaymentRequired, exception.Status);
         }
+        catch (TransferConflictException exception)
+        {
+            return BadRequest(new { code = "transfer_conflict", message = exception.Message });
+        }
         catch (ArgumentException exception)
         {
             return BadRequest(new { message = exception.Message });

@@ -29,6 +29,9 @@
 		<ApplicationId Condition="'$(TravelCompanionInternalTesting)' == 'true'">com.yuku.travelcompanion.review</ApplicationId>
 		<DefineConstants Condition="'$(TravelCompanionInternalTesting)' == 'true'">$(DefineConstants);INTERNAL_TESTING</DefineConstants>
 		<TravelCompanionApiBaseUrl Condition="'$(TravelCompanionInternalTesting)' == 'true'">http://127.0.0.1:5289</TravelCompanionApiBaseUrl>
+		<ApplicationId Condition="'$(TravelCompanionBeta)' == 'true'">com.yuku.travelcompanion.beta</ApplicationId>
+		<DefineConstants Condition="'$(TravelCompanionBeta)' == 'true'">$(DefineConstants);INTERNAL_BETA</DefineConstants>
+		<TravelCompanionApiBaseUrl Condition="'$(TravelCompanionBeta)' == 'true'">$(TravelCompanionBetaApiBaseUrl)</TravelCompanionApiBaseUrl>
 
 		<!-- Versions -->
 		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
@@ -65,6 +68,18 @@
 	<PropertyGroup Condition="'$(Configuration)' == 'Release' and '$(TargetFramework)'=='net10.0-android'">
 	  <TravelCompanionApiBaseUrl Condition="'$(TravelCompanionApiBaseUrl)' == ''">https://travelcompanion-api-57dw.onrender.com</TravelCompanionApiBaseUrl>
 	</PropertyGroup>
+
+	<ItemGroup Condition="'$(TravelCompanionInternalTesting)' == 'true' or '$(TravelCompanionBeta)' == 'true'">
+	  <!-- Exclude alarm and boot receivers as well as disabling notification delivery in DI. -->
+	  <Compile Remove="Platforms/Android/ReservationNotifications.cs" />
+	</ItemGroup>
+
+	<Target Name="ValidateBetaProfile" BeforeTargets="PrepareForBuild" Condition="'$(TravelCompanionBeta)' == 'true'">
+	  <Error Condition="'$(TravelCompanionInternalTesting)' == 'true' or '$(TargetFramework)' != 'net10.0-android' or '$(Configuration)' != 'Release'"
+	         Text="The HTTPS beta requires Android Release and cannot be combined with internal loopback testing." />
+	  <Error Condition="'$(TravelCompanionBetaApiBaseUrl)' == '' or '$(TravelCompanionApiBaseUrl)' != '$(TravelCompanionBetaApiBaseUrl)' or !$([System.Text.RegularExpressions.Regex]::IsMatch('$(TravelCompanionBetaApiBaseUrl)', '^https://[a-zA-Z0-9.-]+\.[a-zA-Z]+/?$'))"
+	         Text="Set a dedicated HTTPS origin in TravelCompanionBetaApiBaseUrl." />
+	</Target>
 
 	<ItemGroup Condition="'$(TravelCompanionApiBaseUrl)' != ''">
 		<AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">

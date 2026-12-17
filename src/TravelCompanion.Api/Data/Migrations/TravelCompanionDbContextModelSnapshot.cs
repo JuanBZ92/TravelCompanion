@@ -1157,6 +1157,10 @@ namespace TravelCompanion.Api.Data.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
 
+                    b.Property<string>("CreationRequestHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("CuratedNotes")
                         .HasColumnType("text");
 
@@ -1283,6 +1287,10 @@ namespace TravelCompanion.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)");
+
+                    b.Property<string>("TransferDestinationCity")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
 
                     b.Property<Guid?>("TripDayBlockId")
                         .HasColumnType("uuid");

@@ -297,6 +297,8 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
             entity.Property(reservation => reservation.Title).HasMaxLength(160);
             entity.Property(reservation => reservation.TimeZoneId).HasMaxLength(120);
             entity.Property(reservation => reservation.City).HasMaxLength(120);
+            entity.Property(reservation => reservation.TransferDestinationCity).HasMaxLength(120);
+            entity.Property(reservation => reservation.CreationRequestHash).HasMaxLength(64);
             entity.Property(reservation => reservation.LocationName).HasMaxLength(160);
             entity.Property(reservation => reservation.ConfirmationCode).HasMaxLength(80);
             entity.Property(reservation => reservation.Airline).HasMaxLength(120);

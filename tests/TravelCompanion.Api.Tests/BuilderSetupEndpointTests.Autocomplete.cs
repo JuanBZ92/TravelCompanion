@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TravelCompanion.Api.Data;
 using TravelCompanion.Api.Models;
+using TravelCompanion.Api.Services;
+using TravelCompanion.Shared;
 using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Api.Tests;
@@ -11,6 +13,36 @@ namespace TravelCompanion.Api.Tests;
 public sealed partial class BuilderSetupEndpointTests
 {
     private const string AutocompletePath = "/api/mobile/places/autocomplete";
+
+    [Fact]
+    public async Task Unavailable_catalog_never_falls_through_to_any_search_provider()
+    {
+        await using var factory = new BuilderApiFactory(new UnavailableCatalog());
+        var token = await factory.SeedBuilderAsync();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        var session = Guid.NewGuid().ToString();
+        async Task UnavailableAsync<T>(string path, T request)
+        {
+            using var response = await client.PostAsJsonAsync(path, request, JourneyJson);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+            Assert.Contains("catalog_unavailable", await response.Content.ReadAsStringAsync());
+        }
+
+        await UnavailableAsync("/api/mobile/places/search-page", new PlaceSearchRequest("Museum", IncludeGoogle: true));
+        foreach (var mode in new[] { PlaceAutocompleteMode.Place, PlaceAutocompleteMode.Hotel })
+            await UnavailableAsync(AutocompletePath, new PlaceAutocompleteRequest("Museum", "Tokyo", session,
+                "en", mode, ["Tokyo", "Kyoto"]));
+        await UnavailableAsync("/api/mobile/places/details", new PlaceDetailsRequest("external", session));
+        Assert.Empty(factory.GooglePlaces.AutocompleteCalls);
+        Assert.Empty(factory.GooglePlaces.DetailsCalls);
+        Assert.Equal(0, factory.GooglePlaces.SearchCount);
+    }
+
+    private sealed class UnavailableCatalog : IPlaceSource
+    {
+        public Task<PlaceSelection> ReadAsync(CancellationToken ct) => throw new PlaceSourceUnavailableException();
+    }
 
     [Theory]
     [InlineData(PlaceAutocompleteMode.Place)]
@@ -45,6 +77,10 @@ public sealed partial class BuilderSetupEndpointTests
         Assert.Equal(id, result.RecommendationId);
         Assert.Equal($"yuku:{id:N}", result.PlaceId);
         Assert.Equal(35m, result.Latitude);
+        using var details = await client.PostAsJsonAsync("/api/mobile/places/details",
+            new PlaceDetailsRequest(result.PlaceId, request.SessionToken));
+        Assert.Equal(HttpStatusCode.BadRequest, details.StatusCode);
+        Assert.Empty(factory.GooglePlaces.DetailsCalls);
         Assert.Empty(factory.GooglePlaces.AutocompleteCalls);
         Assert.Equal(0, factory.GooglePlaces.SearchCount);
     }
@@ -79,6 +115,57 @@ public sealed partial class BuilderSetupEndpointTests
         legacy.EnsureSuccessStatusCode();
         Assert.Equal(3, factory.GooglePlaces.AutocompleteCalls.Count);
         Assert.Equal(new PlaceAutocompleteRequest("Kamo QA", "Kyoto", session), factory.GooglePlaces.AutocompleteCalls.Last());
+    }
+
+    [Fact]
+    public async Task Autocomplete_fetches_only_the_selected_place_and_preserves_its_city_and_source()
+    {
+        await using var factory = new BuilderApiFactory();
+        await factory.SeedBuilderAsync();
+        using var client = factory.CreateClient();
+        var owner = await LoginPaidAsync(client);
+        var setup = await CreateJapanTripAsync(client);
+        var session = Guid.NewGuid().ToString();
+        using var suggestions = await client.PostAsJsonAsync(AutocompletePath,
+            new PlaceAutocompleteRequest("New place", "Tokyo", session, "en", PlaceAutocompleteMode.Place, ["Tokyo", "Kyoto"]),
+            JourneyJson);
+        suggestions.EnsureSuccessStatusCode();
+        var selection = Assert.Single((await suggestions.Content.ReadFromJsonAsync<List<PlaceSuggestionDto>>())!,
+            item => item.City == "Kyoto");
+        Assert.Empty(factory.GooglePlaces.DetailsCalls);
+        var request = new PlaceDetailsRequest(selection.PlaceId, session, "en");
+        using var details = await client.PostAsJsonAsync("/api/mobile/places/details", request);
+        details.EnsureSuccessStatusCode();
+        var place = (await details.Content.ReadFromJsonAsync<RecommendationDto>(JourneyJson))!;
+        Assert.Equal(request, Assert.Single(factory.GooglePlaces.DetailsCalls));
+        var saved = await AddPlanAsync(client, new(null, place.ProviderPlaceId, place.Title, Transfer, "afternoon",
+            false, null, null, selection.City, null, place.Neighborhood, null, place.Latitude, place.Longitude,
+            setup.Revision, Guid.NewGuid().ToString("N")));
+        using var fresh = factory.CreateClient();
+        Assert.Equal(owner.UserId, (await LoginPaidAsync(fresh)).UserId);
+        var schedule = await fresh.GetFromJsonAsync<TripScheduleDto>("/api/me/schedule", JourneyJson);
+        var item = Assert.Single(schedule!.Items);
+        Assert.Equal(saved.Item!.Id, item.Id);
+        Assert.Equal("Kyoto", item.City);
+        Assert.Equal(ItineraryItemSource.GooglePlace, item.ItemSource);
+        Assert.Equal(selection.PlaceId, item.ProviderPlaceId);
+        Assert.Single(factory.GooglePlaces.DetailsCalls);
+    }
+
+    [Fact]
+    public async Task Place_search_rejects_oversized_input_before_contacting_the_provider()
+    {
+        await using var factory = new BuilderApiFactory();
+        var token = await factory.SeedBuilderAsync();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        foreach (var request in new[] { new PlaceSearchRequest(new string('a', 201), IncludeGoogle: true),
+                     new PlaceSearchRequest("Museum", City: new string('b', 121), IncludeGoogle: true) })
+        {
+            using var response = await client.PostAsJsonAsync("/api/mobile/places/search", request, JourneyJson);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+        Assert.Equal(0, factory.GooglePlaces.SearchCount);
     }
 
     [Fact]

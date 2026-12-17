@@ -11,6 +11,43 @@ namespace TravelCompanion.Mobile.Tests;
 public sealed class TripPreparationViewModelTests
 {
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task Post_edit_day_refresh_cannot_update_or_log_out_another_session(bool unauthorized, bool changed)
+    {
+        await using var f = await Fixture.CreateAsync();
+        var date = new DateOnly(2027, 7, 18);
+        var schedule = new TripScheduleDto(f.Session.TripId!.Value, "Test", "Japan", date, date.AddDays(3), []);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var response = new TaskCompletionSource<ApiCallResult<TodayDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var refresh = f.Today.RefreshAfterEditAsync(schedule, d =>
+        {
+            started.SetResult();
+            return response.Task;
+        });
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var user = changed ? Guid.NewGuid() : f.Session.UserId;
+        if (changed) await f.Sessions.SaveAsync(f.Session with { UserId = user, TripId = Guid.NewGuid() });
+        var today = new TodayDto(DateTimeOffset.UtcNow, date, null, []) { City = "Tokyo" };
+        response.SetResult(unauthorized ? ApiCallResult<TodayDto>.FromStatusCode(HttpStatusCode.Unauthorized)
+            : ApiCallResult<TodayDto>.Success(today));
+        await refresh;
+        if (!changed && unauthorized)
+        {
+            Assert.False(f.Sessions.HasSession);
+            Assert.Equal("//login", Assert.Single(Shell.Current.Navigations).Route);
+        }
+        else
+        {
+            Assert.Equal(user, f.Sessions.CurrentUserId);
+            Assert.Empty(Shell.Current.Navigations);
+        }
+        Assert.Same(!changed && !unauthorized ? today : null, f.Today.AppliedToday);
+    }
+
+    [Theory]
     [InlineData("es-ES", "Lugares", false)]
     [InlineData("en-US", "Places", false)]
     [InlineData("es-ES", "Lugares", true)]

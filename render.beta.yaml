@@ -1,0 +1,55 @@
+# Phase 2. First provision render.beta-db.yaml and run the verified migration.
+# Do not store migration PINs here or deploy a worker in this workspace.
+services:
+  - type: web
+    name: travelcompanion-beta
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: codex/beta-https
+    autoDeployTrigger: off
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/ready
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: InternalBeta
+      - key: ASPNETCORE_FORWARDEDHEADERS_ENABLED
+        value: "true"
+      - key: BetaTesting__ApiOrigin
+        fromService:
+          type: web
+          name: travelcompanion-beta
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: DATABASE_URL
+        fromDatabase:
+          name: travelcompanion-beta-db
+          property: connectionString
+      - key: BetaTesting__DatabaseName
+        fromDatabase:
+          name: travelcompanion-beta-db
+          property: database
+      - key: Database__ApplyMigrationsOnStartup
+        value: "false"
+      - key: FreePreview__MarkerObfuscationKey
+        generateValue: true
+      - key: FreePreview__PersistentFreePercent
+        value: "0"
+      - key: FreePreview__TrialEditingMinutes
+        value: "30"
+      - key: BuilderDemo__Enabled
+        value: "false"
+      - key: StorePurchases__NewPurchasesEnabled
+        value: "false"
+      - key: Smtp__Enabled
+        value: "false"
+      - key: TransactionalEmail__Provider
+        value: Disabled
+      - key: ProductFeatures__AnalyticsEnabled
+        value: "false"
+      - key: GooglePlaces__Enabled
+        value: "false"
+      - key: GoogleRoutes__Enabled
+        value: "false"
+      - key: OpenAI__Enabled
+        value: "false"

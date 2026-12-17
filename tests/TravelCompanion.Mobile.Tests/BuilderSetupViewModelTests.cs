@@ -119,6 +119,131 @@ public sealed class BuilderSetupViewModelTests
     private static BuilderTripSetupDto EmptySetup() =>
         new(false, null, 0, Start, Start.AddDays(6), "japan", "Asia/Tokyo", []);
 
+    private static BuilderTripSetupDto TwoWeekSetup() => new(true, Guid.NewGuid(), 4, Start, Start.AddDays(13),
+        "Japan", "Asia/Tokyo",
+        [new("Tokyo", Start, Start.AddDays(4), "Sakura", "Base A"),
+         new("Kyoto", Start.AddDays(4), Start.AddDays(9), "Kamo", "Base B"),
+         new("Osaka", Start.AddDays(9), Start.AddDays(13), "Namba", "Base C")]);
+
+    private static HttpRequestException Conflict() => new("revision conflict", null, System.Net.HttpStatusCode.Conflict);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Edit_after_two_planner_windows_verifies_revision_even_if_setup_is_cached(bool warm)
+    {
+        var old = TwoWeekSetup();
+        using var f = await Fixture.CreateAsync(old);
+        var seeded = warm ? f.Store : f.NewStore();
+        await seeded.SaveAsync(old);
+        var current = old with { Revision = old.Revision + 2 };
+        var reads = 0;
+        f.Api.FetchBuilderSetup = () => { reads++; return Task.FromResult<BuilderTripSetupDto?>(current); };
+        f.Api.SaveBuilderSetup = request => request.ExpectedRevision == current.Revision
+            ? Task.FromResult<BuilderTripSetupDto?>(current with { Revision = current.Revision + 1, Segments = request.Segments })
+            : throw Conflict();
+
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        Assert.Equal(1, reads);
+        f.ViewModel.Segments[1].HotelName = "Kamo II";
+        await f.ViewModel.SaveSetupCommand.ExecuteAsync(null);
+        Assert.False(f.ViewModel.HasError, f.ViewModel.ErrorMessage);
+        var saved = Assert.Single(f.Api.BuilderSaveRequests);
+        Assert.Equal(current.Revision, saved.ExpectedRevision);
+        Assert.Equal("Kamo II", saved.Segments[1].HotelName);
+        Assert.Equal("Base B", saved.Segments[1].HotelAddress);
+        Assert.Equal(old.Segments[2], saved.Segments[2]);
+        Assert.Equal("//main/schedule", Assert.Single(Shell.Current.Navigations).Route);
+    }
+
+    [Fact]
+    public async Task Cold_edit_can_still_read_saved_bases_when_network_is_unavailable()
+    {
+        var old = TwoWeekSetup();
+        using var f = await Fixture.CreateAsync(old);
+        await f.NewStore().SaveAsync(old);
+        f.Api.FetchBuilderSetup = () => throw new HttpRequestException("offline");
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        Assert.False(f.ViewModel.HasError, f.ViewModel.ErrorMessage);
+        Assert.Equal(old.Segments, f.ViewModel.Segments.Select(row => row.ToDto()).ToArray());
+    }
+
+    [Fact]
+    public async Task Revision_only_conflict_retains_draft_and_retries_only_after_a_successful_read_and_explicit_save()
+    {
+        var old = TwoWeekSetup();
+        using var f = await Fixture.CreateAsync(old);
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        f.ViewModel.Segments[1].HotelName = "Kamo II";
+        f.Api.SaveBuilderSetup = _ => throw Conflict();
+        f.Api.FetchBuilderSetup = () => throw new HttpRequestException("offline");
+        await f.ViewModel.SaveSetupCommand.ExecuteAsync(null);
+        Assert.True(f.ViewModel.HasError);
+        Assert.Single(f.Api.BuilderSaveRequests);
+        f.Api.FetchBuilderSetup = () => Task.FromResult<BuilderTripSetupDto?>(old with { Revision = 8 });
+        await f.ViewModel.RetryCommand.ExecuteAsync(null);
+        Assert.Single(f.Api.BuilderSaveRequests);
+        Assert.Equal(LocalizationResourceManager.Instance["SetupReviewChanges"], f.ViewModel.ErrorMessage);
+        Assert.Equal("Kamo II", f.ViewModel.Segments[1].HotelName);
+        f.Api.SaveBuilderSetup = request =>
+            Task.FromResult<BuilderTripSetupDto?>(old with { Revision = 9, Segments = request.Segments });
+        await f.ViewModel.RetryCommand.ExecuteAsync(null);
+        Assert.False(f.ViewModel.HasError, f.ViewModel.ErrorMessage);
+        Assert.Equal([4, 8], f.Api.BuilderSaveRequests.Select(request => request.ExpectedRevision).ToArray());
+        Assert.Equal("Kamo II", f.Api.BuilderSaveRequests[1].Segments[1].HotelName);
+        Assert.Equal("//main/schedule", Assert.Single(Shell.Current.Navigations).Route);
+    }
+
+    [Fact]
+    public async Task Changed_bases_cannot_be_overwritten_and_discarding_the_draft_requires_confirmation()
+    {
+        var old = TwoWeekSetup();
+        using var f = await Fixture.CreateAsync(old);
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        f.ViewModel.Segments[1].HotelName = "My draft";
+        f.Api.SaveBuilderSetup = _ => throw Conflict();
+        var remote = old with { Revision = 8, Segments = [old.Segments[0],
+            old.Segments[1] with { HotelName = "Another base" }, old.Segments[2]] };
+        f.Api.FetchBuilderSetup = () => Task.FromResult<BuilderTripSetupDto?>(remote);
+        var prompts = 0;
+        Shell.Current.Confirm = () => Task.FromResult(++prompts == 2);
+        await f.ViewModel.SaveSetupCommand.ExecuteAsync(null);
+        Assert.Equal(1, prompts);
+        Assert.Equal("My draft", f.ViewModel.Segments[1].HotelName);
+        Assert.Equal(LocalizationResourceManager.Instance["SetupDraftKept"], f.ViewModel.ErrorMessage);
+        await f.ViewModel.RetryCommand.ExecuteAsync(null);
+        Assert.Equal(2, prompts);
+        Assert.Single(f.Api.BuilderSaveRequests);
+        Assert.Equal("Another base", f.ViewModel.Segments[1].HotelName);
+        Assert.Empty(Shell.Current.Navigations);
+        f.ViewModel.Segments[1].HotelName = "Reviewed";
+        f.Api.SaveBuilderSetup = request =>
+            Task.FromResult<BuilderTripSetupDto?>(remote with { Revision = 9, Segments = request.Segments });
+        await f.ViewModel.SaveSetupCommand.ExecuteAsync(null);
+        Assert.Equal(8, f.Api.BuilderSaveRequests[1].ExpectedRevision);
+        Assert.Equal("Reviewed", f.Api.BuilderSaveRequests[1].Segments[1].HotelName);
+    }
+
+    [Fact]
+    public async Task Conflict_after_switching_account_cannot_replace_the_draft_or_save_under_the_new_session()
+    {
+        var old = TwoWeekSetup();
+        using var f = await Fixture.CreateAsync(old);
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        f.ViewModel.Segments[1].HotelName = "My draft";
+        f.Api.SaveBuilderSetup = _ => throw Conflict();
+        var pending = new TaskCompletionSource<BuilderTripSetupDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Api.FetchBuilderSetup = () => pending.Task;
+        var save = f.ViewModel.SaveSetupCommand.ExecuteAsync(null);
+        await f.Session.SaveAsync(new(Guid.NewGuid(), "b@example.test", "B", false, "second", Guid.NewGuid()));
+        pending.SetResult(old with { Revision = 8 });
+        await save;
+        await f.ViewModel.SaveSetupCommand.ExecuteAsync(null);
+        Assert.Single(f.Api.BuilderSaveRequests);
+        Assert.Empty(Shell.Current.Navigations);
+        Assert.Equal(LocalizationResourceManager.Instance["SetupSessionExpired"], f.ViewModel.ErrorMessage);
+    }
+
     [Fact]
     public void Catalog_retry_survives_restart_and_not_modified_until_content_is_saved()
     {
@@ -207,6 +332,9 @@ public sealed class BuilderSetupViewModelTests
         public AuthSessionService Session { get; } = new();
         public TravelCompanionApiClient Api { get; } = new();
         public MobileBootstrapStore Bootstrap { get; } = new();
+        private readonly OfflineCacheService _cache = new();
+        public BuilderTripStore Store { get; private set; } = null!;
+        public BuilderTripStore NewStore() => new(Api, Session, _cache, new(), NullLogger<BuilderTripStore>.Instance);
         public BuilderSetupViewModel ViewModel { get; private set; } = null!;
         private Shell PreviousShell { get; } = Shell.Current;
 
@@ -215,9 +343,8 @@ public sealed class BuilderSetupViewModelTests
             var fixture = new Fixture();
             await fixture.Session.SaveAsync(new(Guid.NewGuid(), "setup@example.test", "Traveler", false, "setup-token", setup.TripId));
             fixture.Api.FetchBuilderSetup = () => Task.FromResult<BuilderTripSetupDto?>(setup);
-            var sync = new MobileSyncStateStore();
-            var store = new BuilderTripStore(fixture.Api, fixture.Session, new(), sync, NullLogger<BuilderTripStore>.Instance);
-            fixture.ViewModel = new(fixture.Api, fixture.Session, new(), fixture.Bootstrap, new(), store, new());
+            fixture.Store = fixture.NewStore();
+            fixture.ViewModel = new(fixture.Api, fixture.Session, new(), fixture.Bootstrap, new(), fixture.Store, new());
             Shell.Current = new();
             return fixture;
         }
