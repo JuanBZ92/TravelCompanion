@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -80,8 +81,11 @@ public sealed class DayPlanClientTests
     private static DayPlanClient Create(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> response) =>
         new(new HttpClient(new Handler(response)) { BaseAddress = new("https://example.invalid/") });
 
-    [Fact]
-    public async Task Replacement_sends_both_revisions_stable_mutation_and_original_generation_snapshot()
+    [Theory]
+    [InlineData("es-ES")]
+    [InlineData("en-US")]
+    [InlineData("")]
+    public async Task Replacement_sends_both_revisions_stable_mutation_and_original_generation_snapshot(string uiCulture)
     {
         var original = new DayPlanRequest(Guid.NewGuid(), 3, new(2026, 10, 20), 3, Guid.NewGuid(), new("efficient", "low", ["culture"]), "es");
         var request = new DayPlanReplaceRequest(original.OperationId, original.TripId, 7, Guid.NewGuid(), Guid.NewGuid(), "es")
@@ -91,7 +95,10 @@ public sealed class DayPlanClientTests
             Assert.Equal("/api/ai/day-plans/replace", message.RequestUri!.AbsolutePath);
             Assert.Equal(HttpMethod.Post, message.Method);
             Assert.Equal("test-token", message.Headers.Authorization!.Parameter);
-            Assert.Contains(message.Headers.AcceptLanguage, language => language.Value == System.Globalization.CultureInfo.CurrentUICulture.Name);
+            if (uiCulture.Length == 0)
+                Assert.Empty(message.Headers.AcceptLanguage);
+            else
+                Assert.Equal(uiCulture, Assert.Single(message.Headers.AcceptLanguage).Value);
             var sent = (await message.Content!.ReadFromJsonAsync<DayPlanReplaceRequest>(cancellationToken: ct))!;
             Assert.Equal(request.MutationId, sent.MutationId);
             Assert.Equal(request.StopId, sent.StopId);
@@ -102,7 +109,17 @@ public sealed class DayPlanClientTests
             Assert.Equal(original.Preferences!.Interests, sent.OriginalRequest.Preferences!.Interests);
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new DayPlanReplaceResponse(false, "no_alternative", "Kept", new(original.OperationId, original.TripId, 3, [], "Proposal") { ProposalRevision = 2 })) };
         });
-        var result = await client.ReplaceAsync("test-token", request, default);
+        var previousCulture = CultureInfo.CurrentUICulture;
+        DayPlanReplaceResponse result;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(uiCulture);
+            result = await client.ReplaceAsync("test-token", request, default);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previousCulture;
+        }
         Assert.False(result.Replaced);
         Assert.Equal("no_alternative", result.Code);
         Assert.Equal(2, result.Proposal.ProposalRevision);

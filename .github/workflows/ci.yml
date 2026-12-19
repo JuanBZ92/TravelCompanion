@@ -118,6 +118,7 @@ jobs:
         run: |
           dotnet workload install maui-android
           dotnet restore "$MOBILE" -p:TargetFramework=net10.0-android --verbosity minimal
+          dotnet restore src/TravelCompanion.Shared --verbosity minimal
           dotnet build "$MOBILE" -c Release -f net10.0-android --no-restore --verbosity minimal
       - name: Check the beta profile without distributing an APK
         run: |
@@ -136,9 +137,14 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - name: Build the unsigned iOS simulator app
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
         run: |
-          dotnet workload install maui-ios
+          # This workload set contains Microsoft.NET.Sdk.iOS 26.5.10318.
+          xcodebuild -version
+          dotnet workload install maui-ios --version 10.0.401
           dotnet restore "$MOBILE" -p:TargetFramework=net10.0-ios -r iossimulator-arm64 --verbosity minimal
+          dotnet restore src/TravelCompanion.Shared --verbosity minimal
           dotnet build "$MOBILE" -c Release -f net10.0-ios -r iossimulator-arm64 --no-restore --verbosity minimal \
             -p:CodesignKey= -p:CodesignProvision= -p:CodesignRequireProvisioningProfile=false
 
