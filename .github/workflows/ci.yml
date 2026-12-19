@@ -1,0 +1,177 @@
+name: TravelCompanion CI
+
+on:
+  push:
+    branches: [main, master, develop, codex/beta-https]
+  pull_request:
+    branches: [main, master, develop, codex/beta-https]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  DOTNET_VERSION: '10.0.x'
+  MOBILE: src/TravelCompanion.Mobile/TravelCompanion.Mobile.csproj
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Build API and notifications worker
+        run: |
+          dotnet build src/TravelCompanion.Api -c Release --verbosity minimal
+          dotnet build src/TravelCompanion.Notifications.Worker -c Release --verbosity minimal
+      - name: Test shared rules and mobile logic
+        run: |
+          for suite in Shared Mobile; do
+            dotnet test "tests/TravelCompanion.$suite.Tests" -c Release --verbosity minimal \
+              --logger "trx;LogFileName=$suite.trx" --results-directory "$RUNNER_TEMP/results"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: shared-mobile-results
+          path: ${{ runner.temp }}/results/*.trx
+          if-no-files-found: error
+          retention-days: 7
+
+  postgres:
+    name: PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: travel_companion_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d travel_companion_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Run the entire API suite with real migrations, concurrency and backup recovery
+        env:
+          TRAVELCOMPANION_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Database=travel_companion_ci;Username=postgres;Pooling=false
+          TRAVELCOMPANION_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$TRAVELCOMPANION_TEST_POSTGRES_CONTAINER" pg_isready -U postgres -d travel_companion_ci
+          dotnet test tests/TravelCompanion.Api.Tests -c Release --verbosity minimal \
+            --logger "trx;LogFileName=Api.trx" --results-directory "$RUNNER_TEMP/results"
+      - name: Require migration, retry and restore tests to have run
+        run: |
+          python3 - "$RUNNER_TEMP/results/Api.trx" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          results = ET.parse(sys.argv[1]).findall(".//{*}UnitTestResult")
+          passed = {r.get("testName").split(".")[-1] for r in results if r.get("outcome") == "Passed"}
+          required = {
+              "Backup_restores_account_session_and_encrypted_pending_purchase_after_certificate_rotation",
+              "Postgres_transfer_migration_preserves_existing_reservations_and_allows_legacy_nulls",
+              "Postgres_beta_manual_double_submit_commits_one_reservation_and_one_revision",
+          }
+          if required - passed:
+              sys.exit(f"Missing passed relational tests: {sorted(required - passed)}")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: api-postgres-results
+          path: ${{ runner.temp }}/results/Api.trx
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Restore Android and build Release
+        run: |
+          dotnet workload install maui-android
+          dotnet restore "$MOBILE" -p:TargetFramework=net10.0-android --verbosity minimal
+          dotnet build "$MOBILE" -c Release -f net10.0-android --no-restore --verbosity minimal
+      - name: Check the beta profile without distributing an APK
+        run: |
+          dotnet build "$MOBILE" -c Release -f net10.0-android --no-restore --no-incremental --verbosity minimal \
+            -p:TravelCompanionBeta=true -p:TravelCompanionBetaApiBaseUrl=https://beta.invalid -p:AndroidPackageFormats=apk
+
+  ios:
+    name: iOS
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Build the unsigned iOS simulator app
+        run: |
+          dotnet workload install maui-ios
+          dotnet restore "$MOBILE" -p:TargetFramework=net10.0-ios -r iossimulator-arm64 --verbosity minimal
+          dotnet build "$MOBILE" -c Release -f net10.0-ios -r iossimulator-arm64 --no-restore --verbosity minimal \
+            -p:CodesignKey= -p:CodesignProvision= -p:CodesignRequireProvisioningProfile=false
+
+  release:
+    name: ReleaseCandidate
+    needs: [build, postgres, android, ios]
+    if: github.event_name != 'pull_request' && github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Package the exact tested API, migrations and source manifest
+        env:
+          DATABASE_URL: Host=127.0.0.1;Port=1;Database=tc_design_only
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          dotnet publish src/TravelCompanion.Api -c Release -o "$RUNNER_TEMP/release/api" --verbosity minimal
+          dotnet tool restore
+          dotnet tool run dotnet-ef migrations has-pending-model-changes --project src/TravelCompanion.Api --configuration Release --no-build
+          dotnet tool run dotnet-ef migrations script --idempotent --project src/TravelCompanion.Api --configuration Release --no-build --output "$RUNNER_TEMP/release/migrations.sql"
+          cd "$RUNNER_TEMP/release"
+          test -s api/TravelCompanion.Api.dll
+          test -s migrations.sql
+          jq -n --arg commit "$GITHUB_SHA" --arg branch "$GITHUB_REF" --arg buildId "$GITHUB_RUN_ID" \
+            --arg attempt "$GITHUB_RUN_ATTEMPT" '{commit: $commit, branch: $branch, buildId: $buildId, attempt: $attempt}' > manifest.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validated-release
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 7

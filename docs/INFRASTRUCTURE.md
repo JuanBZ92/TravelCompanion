@@ -1,6 +1,6 @@
-# Infraestructura y Terraform
+# Azure y Terraform · infraestructura histórica opcional
 
-Este documento explica la infraestructura del proyecto con una mirada practica. La idea es que puedas leer los `.tf` sin sentir que Terraform esta haciendo magia negra.
+Los archivos de `infra/terraform` describen recursos de Azure. No gestionan Render ni condicionan la publicación por [GitHub Actions](../.github/workflows/ci.yml). Para la beta interna, seguir [el procedimiento de Render](render-deploy.md#internal-https-beta) en el espacio **Travel Companion Beta** y la rama `codex/beta-https`. Ningún paso de esta guía de Azure es necesario para la beta.
 
 ## Modelo mental de Terraform
 
@@ -118,25 +118,7 @@ terraform validate
 terraform plan
 ```
 
-## Azure DevOps pipeline
-
-El repositorio incluye `azure-pipelines.yml` para empezar CI/CD sin activar despliegues costosos por accidente.
-
-La pipeline hace tres cosas:
-
-- compila la API con .NET 10;
-- valida Terraform sin backend remoto;
-- opcionalmente genera un `terraform plan` de dev como artifact.
-
-El plan de Terraform es manual mediante el parametro `runTerraformPlan`. Por defecto queda apagado, asi un push normal no intenta hablar con Azure ni crear recursos.
-
-Para que el plan funcione en Azure DevOps hay que crear una service connection hacia Azure y reemplazar en el YAML:
-
-```text
-TODO-AZURE-SERVICE-CONNECTION
-```
-
-La pipeline no tiene etapa de `apply`. Ese paso sigue siendo manual hasta que decidamos controles de ambiente, aprobaciones y presupuesto.
+## Aplicación manual en Azure
 
 Solo si el plan se ve correcto y queres crear esos recursos:
 
@@ -169,7 +151,7 @@ El input `environment` define el ambiente:
 
 Cada ambiente deberia tener su propio state. Para empezar podemos trabajar con `dev` local. Antes de prod, conviene crear backend remoto.
 
-## Decisiones actuales
+## Decisiones del diseño de Azure
 
 - El default de Terraform evita crear App Service y PostgreSQL para cuidar creditos del free trial.
 - Empezamos con endpoint publico de PostgreSQL + firewall para mantener simple el MVP.
@@ -177,7 +159,7 @@ Cada ambiente deberia tener su propio state. Para empezar podemos trabajar con `
 - Los secretos se guardan en Key Vault y la Web App los lee con Managed Identity.
 - La password de PostgreSQL no debe contener `;`; Terraform lo valida porque esa password forma parte de una connection string.
 - En App Service Linux, el ZIP de deploy debe usar separadores `/`; si se empaqueta desde Windows, usar el flujo documentado en `infra/terraform/README.md`.
-- El deploy del codigo todavia no lo hace Terraform; Terraform crea infraestructura. La primera pipeline Azure DevOps compila y valida, pero no publica ni aplica cambios.
+- Terraform solo aprovisiona infraestructura de Azure. La publicación del código se gestiona por separado.
 
 ## Hardening futuro
 
@@ -189,5 +171,4 @@ Cuando haya usuarios reales y pagos:
 - dominios custom y certificados;
 - staging slot en App Service;
 - backups/retention definidos por ambiente;
-- alerts de errores 5xx y latencia;
-- CI/CD con Azure DevOps para publicar API/Admin con aprobaciones por ambiente.
+- alertas de errores 5xx y latencia.

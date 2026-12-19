@@ -1,8 +1,9 @@
-# Phase 2. First provision render.beta-db.yaml and run the verified migration.
+# Phase 2. Mirror the existing service in the Travel Companion Beta workspace.
+# First provision render.beta-db.yaml and run the verified migration.
 # Do not store migration PINs here or deploy a worker in this workspace.
 services:
   - type: web
-    name: travelcompanion-beta
+    name: TravelCompanion Beta
     runtime: docker
     plan: free
     region: frankfurt
@@ -19,7 +20,7 @@ services:
       - key: BetaTesting__ApiOrigin
         fromService:
           type: web
-          name: travelcompanion-beta
+          name: TravelCompanion Beta
           envVarKey: RENDER_EXTERNAL_URL
       - key: DATABASE_URL
         fromDatabase:

@@ -1,8 +1,8 @@
 # Travel Companion - Documentacion tecnica
 
-## Estado vigente del lanzamiento — octubre de 2026
+## Estado de la beta interna
 
-El [runbook de lanzamiento](japan-launch.md) documenta email HTTPS, claves Data Protection en PostgreSQL, configuración sin secretos, perfil gratuito separado y migración aditiva de preparación/revisión editorial. Las migraciones de producción se ejecutan mediante `--migrate`; no se aplican durante el arranque normal. API, Shared, lógica móvil, PostgreSQL, Android e iOS ya tienen etapas de validación en Azure Pipelines. Las listas históricas de migraciones y comandos siguientes no sustituyen el estado del código.
+La app sigue en desarrollo, sin usuarios reales ni versiones publicadas. Para la [beta HTTPS aislada en Render](render-deploy.md#internal-https-beta) usar solo el espacio **Travel Companion Beta** y la rama `codex/beta-https`. El perfil `InternalBeta` requiere PostgreSQL exclusivo, datos sintéticos y migración explícita con `--migrate`. El [runbook de lanzamiento](japan-launch.md) documenta el piloto y las condiciones para una futura salida comercial.
 
 Este documento describe como esta construido el proyecto y debe mantenerse actualizado cada vez que se agregue codigo que cambie arquitectura, dependencias, endpoints, persistencia, autenticacion, configuracion local o flujos de desarrollo.
 
@@ -21,7 +21,7 @@ Este documento describe como esta construido el proyecto y debe mantenerse actua
 - `TravelCompanion.slnLaunch`: perfil compartido para ejecutar varios proyectos con F5.
 - `docker-compose.yml`: PostgreSQL local.
 - `dotnet-tools.json`: herramientas locales, incluyendo `dotnet-ef`.
-- `azure-pipelines.yml`: pipeline Azure DevOps para build de API, validacion Terraform y plan manual.
+- [GitHub Actions](../.github/workflows/ci.yml) valida el candidato y empaqueta la API.
 
 ## Proyectos
 
@@ -29,11 +29,11 @@ Este documento describe como esta construido el proyecto y debe mantenerse actua
 - `src/TravelCompanion.Mobile`: app .NET MAUI para iOS, Android, Windows y otros targets MAUI.
 - `src/TravelCompanion.Shared`: DTOs, enums y politicas compartidas entre API y app.
 - `tools/TravelCompanion.DevBootstrap`: bootstrap de desarrollo que levanta Docker Compose antes de iniciar API/mobile desde Visual Studio.
-- `infra/terraform`: infraestructura Azure declarada con Terraform.
+- `infra/terraform`: opción histórica de infraestructura Azure.
 
-## Infraestructura target
+## Infraestructura Azure opcional
 
-El repositorio incluye una opción Azure declarada con Terraform y procedimientos Render en docs/render-deploy.md. La configuración y el runbook del entorno publicado determinan la infraestructura vigente.
+La [configuración histórica de Terraform](INFRASTRUCTURE.md) no gestiona Render ni interviene en la validación o publicación actual.
 
 Recursos base:
 
@@ -369,6 +369,18 @@ Viaje, Journal y Documentos conservan listas virtualizadas. Mapa compara el cont
 
 `TravelCompanionApiClient` y los stores registran tiempos y caché en diagnóstico. Android usa el tag `TravelCompanion`/`TCMOBILE`. Los errores de transporte nativo de Android envueltos en `WebException` se presentan como problemas de conexión; respuestas HTTP de protocolo conservan su tratamiento propio. Los logs no deben incluir tokens, parámetros privados ni contenido personal.
 
+## Beta HTTPS en Android
+
+Tras comprobar el SHA y el origen de la [API de beta](render-deploy.md#internal-https-beta), asignar esa URL HTTPS a `$BetaApiOrigin` y generar el APK desde el mismo commit.
+
+```powershell
+dotnet publish src\TravelCompanion.Mobile\TravelCompanion.Mobile.csproj -f net10.0-android -c Release `
+  -p:TravelCompanionBeta=true "-p:TravelCompanionBetaApiBaseUrl=$BetaApiOrigin" `
+  -p:AndroidPackageFormats=apk --verbosity minimal
+```
+
+Verificar el paquete `com.yuku.travelcompanion.beta`, la firma autorizada para Maps, el SHA-256 y el origen integrado. Validar sin túnel. El APK de ensayo de CI (`https://beta.invalid`) y el perfil local `.review` quedan fuera de la distribución. El script genérico `Publish-Mobile.ps1` no selecciona este perfil.
+
 ## Android local
 
 El entorno local esta preparado para ejecutar la app en emulador Android o telefono fisico por USB.
@@ -419,17 +431,18 @@ La URL de la API mobile se resuelve en este orden:
 - metadata de build `TravelCompanionApiBaseUrl`, util para builds compartibles;
 - default local de desarrollo.
 
-Ejemplo Android apuntando a Azure:
+### Publicación genérica para otros entornos
+
+Ejemplo Android apuntando a un origen explícito:
 
 ```powershell
-dotnet publish src\TravelCompanion.Mobile\TravelCompanion.Mobile.csproj -f net10.0-android -c Release -p:TravelCompanionApiBaseUrl=https://tu-api.azurewebsites.net
+dotnet publish src\TravelCompanion.Mobile\TravelCompanion.Mobile.csproj -f net10.0-android -c Release -p:TravelCompanionApiBaseUrl=https://api.example.com
 ```
 
 Script de publicacion mobile:
 
 ```powershell
-.\scripts\Publish-Mobile.ps1 -Platform Android -InstallAndroid
-.\scripts\Publish-Mobile.ps1 -Platform Android -ApiUrl https://app-tc-dev-q352ao.azurewebsites.net -InstallAndroid
+.\scripts\Publish-Mobile.ps1 -Platform Android -ApiUrl https://api.example.com -InstallAndroid
 ```
 
 El script intenta leer `infra/terraform` output `api_url` si no se pasa `-ApiUrl`; si no puede, usa la URL dev publicada. Copia el APK/AAB generado a `artifacts/mobile`.
@@ -437,7 +450,7 @@ El script intenta leer `infra/terraform` output `api_url` si no se pasa `-ApiUrl
 Para iOS, el publish debe correr en macOS por restricciones de Apple/Xcode:
 
 ```powershell
-pwsh -File scripts/Publish-Mobile.ps1 -Platform iOS -ApiUrl https://app-tc-dev-q352ao.azurewebsites.net -ArchiveIos
+pwsh -File scripts/Publish-Mobile.ps1 -Platform iOS -ApiUrl https://api.example.com -ArchiveIos
 ```
 
 Desde Windows se puede disparar en una Mac por SSH si el repo ya existe en esa Mac:
@@ -511,7 +524,7 @@ La suite inicial de tests queda dividida asi:
 
 - `tests/TravelCompanion.Shared.Tests`: reglas puras compartidas, por ejemplo matriz de acceso y grants de paquetes.
 - `tests/TravelCompanion.Api.Tests`: reglas de API/Admin que no necesitan levantar UI, empezando por validacion de inputs opcionales del CMS para evitar `required` implicitos no deseados.
-- Futuro `tests/TravelCompanion.Mobile.Tests`: ViewModels y servicios mobile con TFM `net10.0`, evitando referenciar TFMs de plataforma como `net10.0-android` para que xUnit corra en desktop/CI.
+- `tests/TravelCompanion.Mobile.Tests`: pruebas de lógica móvil en `net10.0` que se pueden ejecutar sin dispositivo.
 
 ## Verificacion
 
@@ -521,6 +534,7 @@ Comando recomendado antes de cerrar cambios:
 dotnet build TravelCompanion.sln
 dotnet test tests\TravelCompanion.Shared.Tests\TravelCompanion.Shared.Tests.csproj
 dotnet test tests\TravelCompanion.Api.Tests\TravelCompanion.Api.Tests.csproj
+dotnet test tests\TravelCompanion.Mobile.Tests\TravelCompanion.Mobile.Tests.csproj
 ```
 
 Para validar API local:
@@ -541,25 +555,11 @@ http://localhost:5289/api/me/schedule
 http://localhost:5289/api/users/66666666-6666-6666-6666-666666666601/schedule
 ```
 
-Para validar infraestructura Terraform:
+## GitHub Actions
 
-```powershell
-cd infra\terraform
-terraform init
-terraform fmt
-terraform validate
-terraform plan
-```
+El [flujo de CI](../.github/workflows/ci.yml) comprueba la API, el Worker y las pruebas de API, Shared y lógica móvil en `Build`. Los trabajos `PostgreSQL`, `Android` e `iOS` cubren la base relacional, Android Release y beta, y la compilación para simulador iOS.
 
-## Azure DevOps
-
-`azure-pipelines.yml` define:
-
-- stage `Build`: instala .NET 10, restaura y compila `TravelCompanion.Api`.
-- stage `TerraformValidate`: instala Terraform, ejecuta `terraform fmt -check`, `terraform init -backend=false` y `terraform validate`.
-- stage `TerraformPlan`: opcional, solo aparece si el parametro manual `runTerraformPlan` esta en `true`.
-
-El pipeline no ejecuta `terraform apply`. El plan usa `allow_paid_resources=false` para mantener el modo de bajo costo por defecto. Para habilitar el plan en Azure DevOps hay que crear una service connection y reemplazar `TODO-AZURE-SERVICE-CONNECTION`.
+Tras los cuatro controles, `ReleaseCandidate` publica `validated-release` en ejecuciones de rama y se omite en PR. El artefacto contiene `api/`, `migrations.sql` y `manifest.json`. Cotejar `commit`, `branch`, `buildId` y `attempt` con la ejecución antes de desplegar manualmente. Registrar la evidencia según el [checklist de beta](plans/beta-github-render.md).
 
 ## Regla de mantenimiento
 

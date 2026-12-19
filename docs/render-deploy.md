@@ -1,8 +1,17 @@
 # Render deploy
 
-Current launch instructions: [Japan launch](japan-launch.md). `render.yaml` now describes the current temporary Free database v3; `render.free.yaml` remains a separate disposable pilot. These files do not prove the live resource plan or deployment settings. Both disable automatic deploys in their definitions. Publish only the exact commit that passed all CI stages; the older commit-triggered instructions below are historical.
+## Internal HTTPS beta
 
-This repo can deploy the ASP.NET Core API to Render as a Docker web service with a managed Render Postgres database.
+Use only the **Travel Companion Beta** workspace and the `codex/beta-https` branch. Keep `main`, the existing service and its database untouched. Use synthetic data with sales, deliveries, paid Places and other billable integrations disabled. The [beta checklist](plans/beta-github-render.md) defines the release gates. [GitHub Actions](../.github/workflows/ci.yml) replaces the earlier Azure pipeline and Terraform checks.
+
+1. Require successful `Build`, `PostgreSQL`, `Android`, `iOS` and `ReleaseCandidate` jobs for the branch tip. Pull requests skip packaging. Download `validated-release` from the branch run. Match `commit`, `branch`, `buildId` and `attempt` in `manifest.json` against the full SHA, `refs/heads/codex/beta-https`, run ID and attempt. Check `api/TravelCompanion.Api.dll` and review `migrations.sql`. Stop if the SHA changes.
+2. Verify the workspace, region, Free plan and manual synchronization before applying [the database Blueprint](../render.beta-db.yaml). Confirm the actual dedicated database name. Follow steps 2–3 of the [beta procedure](plans/beta-https-render.md#secuencia-de-publicación-y-retorno) for backup, restore verification and explicit migration using the validated API under `InternalBeta`. Remove temporary network access and migration secrets even on failure.
+3. Check the branch tip again. Apply [the API Blueprint](../render.beta.yaml) in the same workspace and verify automatic deployments are off. Confirm the live SHA, HTTPS, HTTP 200 on `/health` and `/health/ready`, and `database=ok` on readiness. Verify restricted operations remain disabled.
+4. Build the [Android beta](TECHNICAL.md#beta-https-en-android) against the verified origin. Test Free, PIN access, a write, retry and read after restart without a tunnel. Record the results against the APK and SHA. On failure stop distribution and follow step 6 of the beta procedure. If there is no previous verified release, suspend only the beta and retain the backup.
+
+## Other Render environments
+
+`render.yaml` describes the existing service and temporary database v3. `render.free.yaml` describes a separate disposable pilot. Neither file establishes live deployment settings. See [Japan launch](japan-launch.md) for future launch requirements. The following recovery records predate the isolated beta.
 
 ## Database recovery — 8 December 2026
 
@@ -76,36 +85,6 @@ durable storage with backups.
 Local operation evidence is under `artifacts/render-db-recovery-20261023`
 (ignored by Git). Connection credentials are not recorded in this document.
 The previous service URL is retained locally encrypted with Windows DPAPI for rollback.
-
-## First deploy
-
-1. Commit and push `Dockerfile`, `.dockerignore`, `render.yaml`, and the API `DATABASE_URL` support in `src/TravelCompanion.Api/Program.cs` to `main`.
-2. Authenticate and validate from a terminal:
-   ```powershell
-   render login
-   render workspace current
-   render blueprints validate -o text
-   ```
-3. Open the Blueprint flow:
-   `https://dashboard.render.com/blueprint/new?repo=https://github.com/JuanBZ92/TravelCompanion`
-4. Select the release branch if Render asks. Automatic deploys are disabled; select the commit that passed all CI stages.
-5. Fill the secret values requested by the Blueprint:
-   - `AdminAuth__Username`
-   - `AdminAuth__Password`
-6. Apply the Blueprint and wait for `travelcompanion-api` to become live.
-7. Test `https://<your-render-service>.onrender.com/health`.
-
-## Optional OpenAI
-
-The Blueprint starts with `OpenAI__Enabled=false` so the deterministic assistant works without a paid API key.
-To enable model-backed replies later, add:
-
-- `OpenAI__Enabled=true`
-- `OpenAI__ApiKey=<your key>`
-
-## Mobile app
-
-After Render gives you the API URL, update the mobile API base URL/configuration and publish the mobile app again.
 
 ## Notes
 

@@ -12,7 +12,11 @@ La propuesta inicial es ayudar al viajero independiente a preparar y utilizar su
 - El canje de PIN comparte el límite de intentos de login por PIN, filtra por destino y utiliza concurrencia optimista y una transacción que incluye activación y sesión. El perdedor de dos canjes simultáneos recibe 409 sin perder su borrador.
 - Se retiran las opciones sin consumidores `ProposalsEnabled` y `RoutesEnabled`. Los endpoints retirados continúan devolviendo 410 para clientes antiguos. Una variable antigua con esos nombres no reactiva funcionalidades.
 
-## Infraestructura gratuita ahora
+## Infraestructura gratuita
+
+### Beta HTTPS interna
+
+La app sigue en desarrollo, sin usuarios reales ni versiones publicadas. Para la [beta aislada](render-deploy.md#internal-https-beta), usar solo el espacio **Travel Companion Beta** y la rama `codex/beta-https`. El perfil `InternalBeta` usa datos sintéticos, Free sin cuenta y viajes de prueba con PIN. Mantener desactivados ventas, envíos y proveedores de pago. Las instrucciones del piloto y las comprobaciones comerciales corresponden a otros entornos.
 
 ### Desarrollo local
 
@@ -68,7 +72,7 @@ Ejecutarlo con las variables del entorno que se quiere revisar. No inicia HTTP, 
 | Crecimiento | Separar workers cuando el retraso o la carga de la API lo justifiquen. Ampliar PostgreSQL según conexiones, almacenamiento y consultas observadas. No crear microservicios preventivamente. |
 | IA y proveedores facturables | Habilitar uno por vez, con presupuesto y límites de llamadas por viaje. Medir coste real antes de cambiar el precio del pase. Mantener las alternativas deterministas. |
 
-Los dos Blueprints desactivan el despliegue por commit. La etapa `ReleaseCandidate` depende de Build, PostgreSQL/Android/iOS y Terraform, exige que el modelo tenga migraciones y genera `validated-release`: API publicada, SQL idempotente y manifiesto del commit/build/rama. Las pruebas publican resultados TRX. Publicar manualmente el commit de ese manifiesto después de verificar que corresponde a la rama de release; el artefacto también puede generarse para validar un PR y no autoriza su despliegue. Configurar protección de rama y permisos de despliegue en las cuentas externas; este repositorio no puede imponerlas por sí solo. Tras publicar, comprobar `/health/ready`, login, preparación, catálogo y compra sandbox. No activar compras como parte de la migración.
+En [GitHub Actions](../.github/workflows/ci.yml), `ReleaseCandidate` depende de `Build`, `PostgreSQL`, `Android` e `iOS` y genera `validated-release` con la API, el SQL de migraciones y el manifiesto. Terraform queda fuera de esta validación. Verificar el commit, la rama y el ID de ejecución antes de publicar manualmente. Un resultado de PR por sí solo no autoriza un despliegue. Configurar las protecciones de rama y los permisos de despliegue en las cuentas externas. Verificar el estado real de despliegue automático en Render. Para la beta seguir el [checklist vigente](plans/beta-github-render.md). Reservar las pruebas de compra en sandbox para el lanzamiento comercial.
 
 ## Validación y piloto
 

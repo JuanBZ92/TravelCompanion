@@ -12,20 +12,9 @@ This runbook is the initial operational guide for Travel Companion. Keep it shor
 
 ## Environments
 
-Current target environments:
+Travel Companion is still in development with no production users or previous releases. For the [internal HTTPS beta](render-deploy.md#internal-https-beta), use only the Render workspace **Travel Companion Beta** and branch `codex/beta-https`. Keep the existing service and database isolated. Use synthetic data, with sales, deliveries and paid Places disabled.
 
-- `dev`: local and low-risk Azure testing.
-- `staging`: production-like validation before real users.
-- `prod`: real users and real data.
-
-Each environment should have separate:
-
-- Terraform state.
-- Azure Resource Group.
-- PostgreSQL database.
-- Key Vault secrets.
-- Application Insights instance.
-- Mobile API base URL.
+Keep the database, secrets, telemetry and mobile API origin separate for each environment. Staging and production procedures below are for a future release. The [optional Azure configuration](INFRASTRUCTURE.md) manages no Render resources.
 
 ## Pre-Deploy Checklist
 
@@ -36,9 +25,6 @@ dotnet test tests\TravelCompanion.Shared.Tests\TravelCompanion.Shared.Tests.cspr
 dotnet test tests\TravelCompanion.Api.Tests\TravelCompanion.Api.Tests.csproj --no-restore /p:UseSharedCompilation=false
 dotnet test tests\TravelCompanion.Mobile.Tests\TravelCompanion.Mobile.Tests.csproj --no-restore /p:UseSharedCompilation=false
 dotnet build src\TravelCompanion.Mobile\TravelCompanion.Mobile.csproj -f net10.0-android --no-restore /p:UseSharedCompilation=false
-terraform -chdir=infra\terraform fmt -check -recursive
-terraform -chdir=infra\terraform init -backend=false
-terraform -chdir=infra\terraform validate
 ```
 
 Run the real PostgreSQL transaction and concurrency test against an empty, disposable test
@@ -65,21 +51,11 @@ Before deploying `prod`, also confirm:
 
 ## API Deploy
 
-Manual deploy script:
-
-```powershell
-.\scripts\Publish-Api.ps1 `
-  -ResourceGroupName <resource-group> `
-  -AppName <app-service-name> `
-  -ApiUrl https://<api-host> `
-  -SmokeTestPath /health
-```
-
-If Terraform outputs are configured locally, `ResourceGroupName`, `AppName`, and `ApiUrl` can be omitted.
-
-For staging/prod, prefer passing all target values explicitly to avoid accidental deploys to the wrong environment.
+Follow the [Render procedure](render-deploy.md#internal-https-beta). Verify the [GitHub Actions](../.github/workflows/ci.yml) run and `validated-release` manifest for the intended branch and SHA before migration. Deploy manually and check the live revision against that manifest. The Azure App Service script `Publish-Api.ps1` is outside this workflow.
 
 ## API Smoke Test
+
+For `InternalBeta`, use the [Free and PIN checks](render-deploy.md#internal-https-beta). Reserve the following general smoke tests for environments where the corresponding endpoints are enabled.
 
 Public checks:
 
@@ -112,6 +88,8 @@ Authenticated checks with an existing bearer token:
 
 ## Mobile Build
 
+Use the [dedicated Android profile](TECHNICAL.md#beta-https-en-android) for the isolated beta. The generic publishing commands below target other environments.
+
 Android:
 
 ```powershell
@@ -137,6 +115,8 @@ iOS must run on a Mac or over SSH to a Mac:
 ```
 
 ## Migration Policy
+
+For `InternalBeta`, follow the [beta migration procedure](render-deploy.md#internal-https-beta) with the dedicated PostgreSQL database. The example below is for future production deployments.
 
 The API does not migrate the database during normal production startup. Development enables
 `Database:ApplyMigrationsOnStartup`; Render explicitly disables it. Run the reviewed migration
@@ -170,9 +150,9 @@ Avoid destructive migrations in the same release as dependent app code unless th
 
 API rollback options:
 
-1. Redeploy the previous ZIP artifact if available.
-2. Redeploy the previous Git commit using `Publish-Api.ps1`.
-3. If the issue is configuration-only, revert the App Service setting or Key Vault secret and restart the app.
+1. Stop distribution. Suspend only the affected beta service if there is no previous verified release.
+2. If available, redeploy the previous verified SHA in the same Render workspace after checking database compatibility.
+3. For configuration failures restore the last known working settings. Recheck the live SHA, health, readiness and functional tests before resuming distribution.
 
 Database rollback:
 

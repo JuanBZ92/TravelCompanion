@@ -41,6 +41,8 @@ Las pruebas que requieren PostgreSQL real deben ejecutarse con su base local con
 
 ## Publicación y mantenimiento
 
-Las migraciones de producción se aplican explícitamente; no forman parte del arranque normal. Publicar únicamente cambios validados siguiendo [production-runbook](docs/production-runbook.md) y el procedimiento del entorno correspondiente: [Render](docs/render-deploy.md) o [infraestructura Azure](docs/INFRASTRUCTURE.md).
+La app sigue en desarrollo, sin usuarios reales ni versiones publicadas. Para la [beta HTTPS aislada en Render](docs/render-deploy.md), usar solo la rama `codex/beta-https` y el espacio **Travel Companion Beta**. Antes de migrar o desplegar, cotejar el commit con el artefacto `validated-release` de [GitHub Actions](.github/workflows/ci.yml) según el [checklist de beta](docs/plans/beta-github-render.md).
+
+Las migraciones se aplican explícitamente según el [runbook](docs/production-runbook.md). La [infraestructura Azure con Terraform](docs/INFRASTRUCTURE.md) es una alternativa histórica opcional, ajena a la publicación en Render.
 
 Las reglas de contribución, estilo editorial, accesibilidad y aislamiento de sesiones están en [AGENTS.md](AGENTS.md). Los prompts y referencias del asistente en `prompts` y `.agents/skills` son material auxiliar; este repositorio es la aplicación completa.
