@@ -138,9 +138,9 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - name: Build the unsigned iOS simulator app
         env:
-          DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
+          DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
         run: |
-          # This workload set contains Microsoft.NET.Sdk.iOS 26.5.10318.
+          # Microsoft.NET.Sdk.iOS 26.5.10318 in this set requires Xcode 26.6.
           xcodebuild -version
           dotnet workload install maui-ios --version 10.0.401
           dotnet restore "$MOBILE" -p:TargetFramework=net10.0-ios -r iossimulator-arm64 --verbosity minimal
