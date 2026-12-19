@@ -32,6 +32,9 @@ public sealed class TripSearchPage : TripScopedPage
         var heading = EditorialUi.Heading(EditorialUi.TextResource("TripSearchTitle"));
         header.Add(heading);
         header.Add(EditorialUi.Icon("action_close.svg", EditorialUi.TextResource("UxClose"), () => Navigation.PopModalAsync()), 1);
+#if ANDROID
+        Platforms.Android.TripSearchTargets.Configure(search);
+#endif
         search.TextChanged += SearchChanged;
         var filters = new HorizontalStackLayout { Spacing = 4 };
         foreach (var choice in new TripSearchKind?[] { null, TripSearchKind.Reservation, TripSearchKind.Document, TripSearchKind.Memory })

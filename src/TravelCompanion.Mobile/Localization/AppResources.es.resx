@@ -983,6 +983,8 @@ A tu manera.</value></data>
   <data name="MapLoadError" xml:space="preserve"><value>No pudimos cargar el mapa. Vuelve a intentarlo.</value></data>
   <data name="MapCityUnavailable" xml:space="preserve"><value>No pudimos cargar esta ciudad. Vuelve a intentarlo.</value></data>
   <data name="MapNoCities" xml:space="preserve"><value>Todavía no hay ciudades disponibles para el mapa.</value></data>
+  <data name="MapZoomIn" xml:space="preserve"><value>Ampliar mapa</value></data>
+  <data name="MapZoomOut" xml:space="preserve"><value>Reducir mapa</value></data>
   <data name="MapOfflineSaved" xml:space="preserve"><value>Sin conexión · guardado {0:dd/MM HH:mm}</value></data>
   <data name="MapRating" xml:space="preserve"><value>Valoración {0:0.0}</value></data>
   <data name="MapDistanceFromCenter" xml:space="preserve"><value>{0:0.0} km del centro</value></data>

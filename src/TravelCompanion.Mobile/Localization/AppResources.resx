@@ -983,6 +983,8 @@ Your way.</value></data>
   <data name="MapLoadError" xml:space="preserve"><value>We couldn’t load the map. Try again.</value></data>
   <data name="MapCityUnavailable" xml:space="preserve"><value>We couldn’t load this city. Try again.</value></data>
   <data name="MapNoCities" xml:space="preserve"><value>No cities are available on the map yet.</value></data>
+  <data name="MapZoomIn" xml:space="preserve"><value>Zoom in</value></data>
+  <data name="MapZoomOut" xml:space="preserve"><value>Zoom out</value></data>
   <data name="MapOfflineSaved" xml:space="preserve"><value>Offline · saved {0:dd/MM HH:mm}</value></data>
   <data name="MapRating" xml:space="preserve"><value>Rating {0:0.0}</value></data>
   <data name="MapDistanceFromCenter" xml:space="preserve"><value>{0:0.0} km from the center</value></data>

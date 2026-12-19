@@ -7,6 +7,22 @@ namespace TravelCompanion.Mobile.Tests;
 [Collection("Free map session")]
 public sealed class FreeMapViewModelTests
 {
+    [Theory]
+    [InlineData("es", "Ampliar mapa", "Reducir mapa")]
+    [InlineData("en-US", "Zoom in", "Zoom out")]
+    public void Map_zoom_actions_have_distinct_localized_names(string culture, string zoomIn, string zoomOut)
+    {
+        var resources = LocalizationResourceManager.Instance;
+        var previous = resources.CurrentCulture.Name;
+        try
+        {
+            resources.SetCulture(culture);
+            Assert.Equal(zoomIn, resources["MapZoomIn"]);
+            Assert.Equal(zoomOut, resources["MapZoomOut"]);
+        }
+        finally { resources.SetCulture(previous); }
+    }
+
     private static readonly FreeMapCityDto City = new("tokyo", "Tokyo", 35, 139, 3, 0);
     private static readonly FreeMapPreviewDto Preview = new(DateTimeOffset.UtcNow, City, null, 0, 0, []);
 

@@ -136,6 +136,79 @@ public sealed partial class DayPlannerViewModelTests
     }
 
     [Fact]
+    public async Task Saving_a_proposal_publishes_all_confirmed_days_as_one_schedule_revision()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        fixture.SetSchedule([Item(Start, "Tokyo")]);
+        var first = Item(Start, "Tokyo");
+        var later = Item(Start.AddDays(2), "Kyoto");
+        fixture.Apply = (request, _, _) => Task.FromResult(new DayPlanApplyResponse(
+            true, "Saved", request.TripId, 6, [first, later]));
+        await fixture.ViewModel.InitializeAsync(Start);
+        await fixture.ViewModel.GenerateCommand.ExecuteAsync(null);
+        await fixture.ViewModel.ApplyCommand.ExecuteAsync(null);
+
+        var receipt = Assert.Single(fixture.Bootstrap.Confirmations);
+        Assert.Equal(fixture.Sessions.ContextVersion, receipt.Version);
+        Assert.Equal(6, receipt.Revision);
+        var delta = Assert.Single(fixture.Bootstrap.Updates);
+        Assert.Equal(6, delta.Revision);
+        Assert.Equal(new[] { first.Id, later.Id }, delta.Items.Select(item => item.Id));
+        Assert.Equal(0, fixture.Bootstrap.InvalidationCount);
+        Assert.Equal(1, fixture.Today.Invalidations);
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(7)]
+    public async Task Replayed_receipt_does_not_replace_a_newer_schedule_or_reduce_its_revision(int cachedRevision)
+    {
+        using var fixture = await Fixture.CreateAsync();
+        await fixture.ViewModel.InitializeAsync(Start);
+        await fixture.ViewModel.GenerateCommand.ExecuteAsync(null);
+        fixture.Apply = (_, _, _) => throw new OperationCanceledException("Response lost");
+        await fixture.ViewModel.ApplyCommand.ExecuteAsync(null);
+
+        fixture.Revision = cachedRevision;
+        fixture.SetSchedule([Item(Start, "Tokyo")]);
+        fixture.Revision = 7;
+        var restarted = fixture.NewViewModel();
+        await restarted.InitializeAsync(null);
+        fixture.Apply = (request, _, _) => Task.FromResult(new DayPlanApplyResponse(
+            true, "Saved", request.TripId, 6, [Item(Start, "Kyoto")]));
+        await restarted.ApplyCommand.ExecuteAsync(null);
+
+        Assert.True(restarted.Stale);
+        Assert.Equal(DayPlannerViewModel.Text("PlannerExistingPlan"), restarted.ExistingPlansSummary);
+        Assert.Empty(fixture.Bootstrap.Updates);
+        Assert.Equal(7, Assert.Single(fixture.Bootstrap.Confirmations).Revision);
+        Assert.Equal(1, fixture.Today.Invalidations);
+        var draft = await fixture.Store.ReadAsync(fixture.Session.UserId, fixture.Trip);
+        Assert.Null(draft!.PendingApplication);
+        Assert.Equal(6, draft.AppliedRevision);
+        Assert.Equal(7, draft.Options!.Revision);
+    }
+
+    [Fact]
+    public async Task Late_confirmation_after_sign_out_cannot_update_another_session()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        await fixture.ViewModel.InitializeAsync(Start);
+        await fixture.ViewModel.GenerateCommand.ExecuteAsync(null);
+        fixture.Apply = (request, _, _) =>
+        {
+            fixture.Sessions.Clear();
+            return Task.FromResult(new DayPlanApplyResponse(true, "Saved", request.TripId, 6, [Item(Start, "Tokyo")]));
+        };
+        await fixture.ViewModel.ApplyCommand.ExecuteAsync(null);
+
+        Assert.Empty(fixture.Bootstrap.Confirmations);
+        Assert.Empty(fixture.Bootstrap.Updates);
+        Assert.Equal(0, fixture.Today.Invalidations);
+        Assert.DoesNotContain(fixture.ViewModel.Days.SelectMany(day => day), row => row.IsSaved);
+    }
+
+    [Fact]
     public async Task Partial_application_advances_revision_for_remaining_selection_and_next_generation()
     {
         using var fixture = await Fixture.CreateAsync();
@@ -158,6 +231,7 @@ public sealed partial class DayPlannerViewModelTests
         Assert.Equal(7, fixture.GenerationRequests[1].ExpectedRevision);
         Assert.NotEqual(fixture.GenerationRequests[0].OperationId, fixture.GenerationRequests[1].OperationId);
         Assert.Equal(2, fixture.Bootstrap.InvalidationCount);
+        Assert.Equal(2, fixture.Today.Invalidations);
     }
 
     [Fact]
@@ -190,6 +264,7 @@ public sealed partial class DayPlannerViewModelTests
         fixture.Apply = (_, _, _) => throw new OperationCanceledException("Response lost");
         await fixture.ViewModel.ApplyCommand.ExecuteAsync(null);
         var original = Assert.Single(fixture.ApplicationRequests);
+        Assert.Empty(fixture.Bootstrap.Confirmations);
         fixture.Revision = 6;
         await fixture.ViewModel.RefreshAsync();
         Assert.False(fixture.ViewModel.Stale);
@@ -667,6 +742,7 @@ public sealed partial class DayPlannerViewModelTests
         public Func<DayPlanApplyRequest, int, CancellationToken, Task<DayPlanApplyResponse>> Apply { get; set; } = (request, _, _) =>
             Task.FromResult(new DayPlanApplyResponse(true, "Saved", request.TripId, request.ExpectedRevision + 1, []));
         public MobileBootstrapStore Bootstrap { get; } = new();
+        public MobileTodayStore Today { get; } = new();
         public OfflineCacheService Cache { get; } = new();
         public DayPlannerStore Store { get; }
         public DayPlannerViewModel ViewModel { get; private set; } = null!;
@@ -690,7 +766,9 @@ public sealed partial class DayPlannerViewModelTests
             fixture.ViewModel = fixture.NewViewModel();
             return fixture;
         }
-        public DayPlannerViewModel NewViewModel() => new(Sessions, client, Store, Bootstrap, api, NullLogger<DayPlannerViewModel>.Instance);
+        public DayPlannerViewModel NewViewModel() => new(Sessions, client, Store, Bootstrap, api, Today,
+            new BuilderTripStore(api, Sessions, Cache, new(), NullLogger<BuilderTripStore>.Instance),
+            NullLogger<DayPlannerViewModel>.Instance);
         public DayPlanOptionsDto Options() => new(true, Trip, Revision, Start, Start.AddDays(9), [1, 3, 5, 7],
             new(Session.UserId, [], [], "medium", "balanced", ["food"], [], false, 30, true, [], null), TrialAccess) { CityDays = CityDays };
         public void SetSchedule(IReadOnlyList<ScheduleItemDto> items, Guid? trip = null) => Bootstrap.Value = new(DateTimeOffset.UtcNow,

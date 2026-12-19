@@ -16,6 +16,11 @@ internal static class ApiEndpointResolver
         var buildConfiguredValue = GetBuildConfiguredBaseUrl();
 #if INTERNAL_BETA
         return TravelCompanion.Shared.BetaApiOrigin.Require(buildConfiguredValue, configuredValue);
+#elif TESTFLIGHT_MAIN
+        const string mainOrigin = "https://travelcompanion-api-57dw.onrender.com";
+        if (buildConfiguredValue != mainOrigin || (!string.IsNullOrWhiteSpace(configuredValue) && configuredValue != mainOrigin))
+            throw new InvalidOperationException("TestFlight requires the main HTTPS API.");
+        return new Uri(mainOrigin);
 #else
         var rawBaseUrl = !string.IsNullOrWhiteSpace(configuredValue)
             ? configuredValue.Trim()

@@ -11,6 +11,7 @@ namespace TravelCompanion.Mobile.ViewModels;
 
 public sealed partial class DayPlannerViewModel(AuthSessionService sessions, DayPlanClient client,
     DayPlannerStore store, MobileBootstrapStore bootstrap, TravelCompanionApiClient api,
+    MobileTodayStore todayStore, BuilderTripStore builderTripStore,
     ILogger<DayPlannerViewModel> logger) : ViewModelBase
 {
     private readonly Guid? user = sessions.CurrentUserId;
@@ -433,6 +434,21 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         var result = await client.ApplyAsync(token, pendingApplication, ct);
         if (!current || result.TripId != trip) return;
         if (!result.Applied) { ErrorMessage = result.Message; return; }
+        // A replay can return an earlier receipt than the options or schedule we just read.
+        var knownRevision = Math.Max(options?.Revision ?? 0, schedule?.Revision ?? 0);
+        var olderReceipt = result.Revision < knownRevision;
+        // The entire selection is one revision. Finish the confirmed write even if the screen closes.
+        await bootstrap.ApplyConfirmedAsync(contextVersion, Math.Max(result.Revision, knownRevision), async () =>
+        {
+            if (!current) return false;
+            // ScheduleUpdated may have no subscriber yet, or the delta may need a full reload.
+            await todayStore.InvalidateAllAsync();
+            if (!current || olderReceipt || !await bootstrap.UpsertScheduleItemsAsync(result.Items, result.Revision)
+                || !current) return false;
+            await builderTripStore.UpdateRevisionAsync(result.Revision);
+            return current;
+        });
+        if (!current) return;
         var applied = pendingApplication.SelectedStopIds.ToHashSet();
         suppressSelectionSave = true;
         try
@@ -442,8 +458,9 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         }
         finally { suppressSelectionSave = false; }
         proposalRevision = result.Revision; pendingApplication = null;
-        if (options is not null) options = options with { Revision = result.Revision, TrialAccess = result.TrialAccess ?? options.TrialAccess };
-        if (schedule is not null)
+        if (olderReceipt) Stale = true;
+        else if (options is not null) options = options with { Revision = result.Revision, TrialAccess = result.TrialAccess ?? options.TrialAccess };
+        if (schedule is not null && schedule.Revision < result.Revision && !Stale)
         {
             var returnedIds = result.Items.Select(item => item.Id).ToHashSet();
             schedule = schedule with { Revision = result.Revision,
@@ -451,8 +468,10 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
             NotifyRangeContext();
         }
         UpdateQuota();
-        StatusMessage = result.Message; bootstrap.Invalidate();
-        await PersistAsync(ct); NotifySelection();
+        StatusMessage = result.Message;
+        await PersistAsync();
+        if (!current || ct.IsCancellationRequested) return;
+        NotifySelection();
         SemanticScreenReader.Default.Announce(StatusMessage);
         _ = RefreshRemindersAsync();
     }, "PlannerSaving");

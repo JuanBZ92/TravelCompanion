@@ -63,7 +63,31 @@
 
 	<PropertyGroup Condition="'$(Configuration)' == 'Release' and '$(TargetFramework)'=='net10.0-ios'">
 	  <TravelCompanionApiBaseUrl Condition="'$(TravelCompanionApiBaseUrl)' == ''">https://travelcompanion-api-57dw.onrender.com</TravelCompanionApiBaseUrl>
+	  <!-- Local opt-in for Visual Studio. The file is plain text, never an MSBuild import. -->
+	  <_TestFlightFile>$(MSBuildProjectDirectory)/TestFlight.build.user</_TestFlightFile>
+	  <_TestFlightMain Condition="'$(TravelCompanionTestFlightBuild)' != '' or Exists('$(_TestFlightFile)')">true</_TestFlightMain>
+	  <_TestFlightBuild Condition="'$(TravelCompanionTestFlightBuild)' != ''">$(TravelCompanionTestFlightBuild.Trim())</_TestFlightBuild>
+	  <_TestFlightBuild Condition="'$(TravelCompanionTestFlightBuild)' == '' and Exists('$(_TestFlightFile)')">$([System.IO.File]::ReadAllText('$(_TestFlightFile)').Trim())</_TestFlightBuild>
 	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(_TestFlightMain)' == 'true'">
+	  <ApplicationVersion>$(_TestFlightBuild)</ApplicationVersion>
+	  <DefineConstants>$(DefineConstants);TESTFLIGHT_MAIN</DefineConstants>
+	</PropertyGroup>
+
+	<ItemGroup Condition="'$(_TestFlightMain)' == 'true'">
+	  <Compile Remove="Platforms/iOS/Services/NativeStorePurchaseService.cs;Platforms/iOS/ReservationNotifications.cs" />
+	</ItemGroup>
+
+	<Target Name="ValidateTestFlightProfile" BeforeTargets="PrepareForBuild"
+	        Condition="'$(_TestFlightMain)' == 'true' or '$(TravelCompanionTestFlightBuild)' != ''">
+	  <Error Condition="'$(TargetFramework)' != 'net10.0-ios' or '$(Configuration)' != 'Release' or '$(TravelCompanionBeta)' == 'true' or '$(TravelCompanionInternalTesting)' == 'true'"
+	         Text="TestFlight requires iOS Release without the Android beta or loopback profiles." />
+	  <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(_TestFlightBuild)', '^[1-9][0-9]*$')) or '$(ApplicationVersion)' != '$(_TestFlightBuild)'"
+	         Text="Set a positive integer in TestFlight.build.user or TravelCompanionTestFlightBuild. Do not override ApplicationVersion." />
+	  <Error Condition="'$(ApplicationId)' != 'com.yuku.travelcompanion.app' or '$(TravelCompanionApiBaseUrl)' != 'https://travelcompanion-api-57dw.onrender.com'"
+	         Text="TestFlight requires the main app identifier and the main HTTPS API." />
+	</Target>
 
 	<PropertyGroup Condition="'$(Configuration)' == 'Release' and '$(TargetFramework)'=='net10.0-android'">
 	  <TravelCompanionApiBaseUrl Condition="'$(TravelCompanionApiBaseUrl)' == ''">https://travelcompanion-api-57dw.onrender.com</TravelCompanionApiBaseUrl>
@@ -125,11 +149,11 @@
 		<PackageReference Include="Xamarin.Android.Google.BillingClient" Version="8.0.0" />
 	</ItemGroup>
 
-	<PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-ios' and !$([MSBuild]::IsOSPlatform('osx'))">
+	<PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-ios' and '$(_TestFlightMain)' != 'true' and !$([MSBuild]::IsOSPlatform('osx'))">
 		<StoreKitBridgeFramework Condition="'$(StoreKitBridgeFramework)' == '' and Exists('$(MSBuildProjectDirectory)/../../artifacts/storekit/StoreKitBridge.xcframework/Info.plist')">$(MSBuildProjectDirectory)/../../artifacts/storekit/StoreKitBridge.xcframework</StoreKitBridgeFramework>
 	</PropertyGroup>
 
-	<ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+	<ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' and '$(_TestFlightMain)' != 'true'">
 		<XcodeProject Include="Platforms/iOS/StoreKitBridge/StoreKitBridge.xcodeproj" Condition="$([MSBuild]::IsOSPlatform('osx')) and '$(StoreKitBridgeFramework)' == ''">
 			<SchemeName>StoreKitBridge</SchemeName>
 			<Kind>Framework</Kind>
@@ -150,7 +174,7 @@
 		</ItemGroup>
 	</Target>
 
-	<Target Name="ValidateStoreKitBridge" BeforeTargets="PrepareForBuild" Condition="'$(TargetFramework)' == 'net10.0-ios' and '$(DesignTimeBuild)' != 'true'">
+	<Target Name="ValidateStoreKitBridge" BeforeTargets="PrepareForBuild" Condition="'$(TargetFramework)' == 'net10.0-ios' and '$(_TestFlightMain)' != 'true' and '$(DesignTimeBuild)' != 'true'">
 		<Error Condition="!$([MSBuild]::IsOSPlatform('osx')) and '$(StoreKitBridgeFramework)' == ''" Text="Falta StoreKitBridge.xcframework. En el Mac ejecutá bash scripts/build-ios-storekit.sh y extraé el ZIP generado en artifacts/storekit de este repositorio Windows. Luego volvé a publicar. Ver docs/ios-storekit-build.md." />
 		<Error Condition="'$(StoreKitBridgeFramework)' != '' and !Exists('$(StoreKitBridgeFramework)')" Text="No existe StoreKitBridgeFramework: $(StoreKitBridgeFramework)." />
 	</Target>

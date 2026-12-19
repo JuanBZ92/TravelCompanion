@@ -52,6 +52,9 @@ public partial class ScheduleItemDetailPage : TripScopedPage
         };
 
         MapContainer.Children.Insert(0, _map);
+#if ANDROID
+        MapContainer.Children.Add(new Platforms.Android.MapZoomControls(_map));
+#endif
 #endif
     }
 
@@ -117,7 +120,7 @@ public partial class ScheduleItemDetailPage : TripScopedPage
         {
             Location? location = _viewModel.HasCoordinates
                 ? new Location((double)item.Latitude!.Value, (double)item.Longitude!.Value) : null;
-#if !INTERNAL_TESTING && !INTERNAL_BETA
+#if !INTERNAL_TESTING && !INTERNAL_BETA && !TESTFLIGHT_MAIN
             if (location is null && Connectivity.Current.NetworkAccess == NetworkAccess.Internet)
                 location = (await Geocoding.Default.GetLocationsAsync(item.Address))?.FirstOrDefault();
 #else

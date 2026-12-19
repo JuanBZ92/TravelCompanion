@@ -38,6 +38,9 @@ public partial class RecommendationDetailPage : ContentPage
         };
 
         MapContainer.Children.Insert(0, _map);
+#if ANDROID
+        MapContainer.Children.Add(new Platforms.Android.MapZoomControls(_map));
+#endif
 #endif
     }
 

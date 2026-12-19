@@ -21,6 +21,9 @@ public partial class FreeMapPage : ContentPage
 
 #if !WINDOWS
     private readonly MauiMap _map;
+#if ANDROID
+    private readonly Platforms.Android.MapZoomControls _zoomControls;
+#endif
     private FreeMapPreviewDto? _renderedPreview;
     private string? _focusedMarkerKey;
     private MapSpan? _retainedRegion;
@@ -48,6 +51,11 @@ public partial class FreeMapPage : ContentPage
         Platforms.Apple.FreeMapPinIcons.Configure(_map);
 #endif
         MapContainer.Children.Insert(0, _map);
+#if ANDROID
+        MapContainer.SetBinding(IsVisibleProperty, nameof(FreeMapViewModel.HasPreview));
+        _zoomControls = new Platforms.Android.MapZoomControls(_map);
+        MapContainer.Children.Add(_zoomControls);
+#endif
         MapFallback.IsVisible = false;
         _map.HandlerChanging += (_, _) => _retainedRegion = _map.VisibleRegion ?? _retainedRegion;
         _map.HandlerChanged += (_, _) =>
@@ -256,8 +264,13 @@ public partial class FreeMapPage : ContentPage
     private void UpdateMapViewport()
     {
         // Center the selected marker in the visible area above the scrollable card.
-        var inset = _viewModel?.HasSelection == true && PreviewPanel.Height > 0
+        var inset = _viewModel?.HasPreview == true && PreviewPanel.Height > 0
             ? PreviewPanel.Height + PreviewPanel.Margin.Bottom + 18 : 0;
-        MapContainer.Margin = new Thickness(0, 0, 0, inset);
+        var selected = _viewModel?.HasSelection == true;
+        MapContainer.Margin = new Thickness(0, 0, 0, selected ? inset : 0);
+#if ANDROID
+        // The summary overlays the full map. Only lift the buttons, keeping the camera in place.
+        _zoomControls.Margin = new Thickness(8, 8, 8, selected ? 8 : inset + 8);
+#endif
     }
 }

@@ -205,6 +205,26 @@ public sealed class MobileItinerarySyncTests
     }
 
     [Fact]
+    public async Task One_planner_receipt_publishes_the_whole_revision_and_preserves_existing_items_on_replay()
+    {
+        var f = await MobileSyncFixture.SeedAsync();
+        var existing = MobileSyncFixture.Item("Train", 9);
+        var a = MobileSyncFixture.Item("Museum", 11);
+        var b = MobileSyncFixture.Item("Garden", 14);
+        Assert.True(await f.Store.UpsertScheduleItemAsync(existing, 2));
+        f.Observed.Clear();
+
+        Task ConfirmAsync() => f.Store.ApplyConfirmedAsync(f.Session.ContextVersion, 3,
+            () => f.Store.UpsertScheduleItemsAsync([a, b], 3));
+        await ConfirmAsync();
+        var published = Assert.Single(f.Observed);
+        Assert.Equal(3, published.Revision);
+        Assert.Equal(new[] { existing, a, b }, published.Items);
+        await ConfirmAsync();
+        await f.AssertScheduleAsync(3, existing, a, b);
+    }
+
+    [Fact]
     public async Task Delayed_acknowledgement_does_not_lower_a_more_recent_applied_version()
     {
         var f = await MobileSyncFixture.SeedAsync();

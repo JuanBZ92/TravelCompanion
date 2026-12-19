@@ -80,7 +80,8 @@ namespace TravelCompanion.Mobile.Services
     }
     public sealed class MobileTodayStore
     {
-        public Task InvalidateAllAsync() => Task.CompletedTask;
+        public int Invalidations { get; private set; }
+        public Task InvalidateAllAsync() { Invalidations++; return Task.CompletedTask; }
         public Func<DateOnly, Task<ApiCallResult<TodayDto>>> Refresh { get; set; } = _ => throw new NotSupportedException();
         public Task<ApiCallResult<TodayDto>> RefreshResultAsync(string token, DateOnly date, GeoPointDto? location, CancellationToken ct) =>
             Refresh(date);
@@ -105,7 +106,19 @@ namespace TravelCompanion.Mobile.Services
         public Task<bool> RebindTripAsync(TripScheduleDto schedule, CancellationToken ct = default) => Task.FromResult(true);
         public Task<bool> ReplaceScheduleAsync(TripScheduleDto schedule, CancellationToken ct) => Task.FromResult(true);
         public Task<bool> UpsertScheduleItemAsync(ScheduleItemDto item, int revision, CancellationToken ct) => Task.FromResult(true);
-        public Task ApplyConfirmedAsync(long version, int? revision, Func<Task<bool>> apply) => apply();
+        public List<(long Version, int? Revision)> Confirmations { get; } = [];
+        public List<(IReadOnlyList<ScheduleItemDto> Items, int? Revision)> Updates { get; } = [];
+        public Task<bool> UpsertScheduleItemsAsync(IReadOnlyList<ScheduleItemDto> items, int? revision = null,
+            CancellationToken ct = default)
+        {
+            Updates.Add((items, revision));
+            return Task.FromResult(items.Count > 0 && Value?.Schedule?.Revision + 1 == revision);
+        }
+        public async Task ApplyConfirmedAsync(long version, int? revision, Func<Task<bool>> apply)
+        {
+            Confirmations.Add((version, revision));
+            if (!await apply()) Invalidate();
+        }
         public async Task<ApiCallResult<MobileBootstrapDto>> RefreshResultAsync(string token, string? destinationSlug = null,
             CancellationToken cancellationToken = default)
         {

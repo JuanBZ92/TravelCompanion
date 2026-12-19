@@ -14,6 +14,7 @@ public interface IStorePurchaseService
     Task FinishAsync(string evidence, CancellationToken cancellationToken = default);
 }
 
+#if !TESTFLIGHT_MAIN
 public sealed partial class NativeStorePurchaseService : IStorePurchaseService
 {
     public partial StoreProvider Provider { get; }
@@ -22,3 +23,4 @@ public sealed partial class NativeStorePurchaseService : IStorePurchaseService
     public partial Task<IReadOnlyList<string>> RestoreAsync(CancellationToken cancellationToken = default);
     public partial Task FinishAsync(string evidence, CancellationToken cancellationToken = default);
 }
+#endif

@@ -74,6 +74,9 @@ public partial class MapPage : ContentPage
 
         MapContainer.Children.Clear();
         MapContainer.Children.Add(_map);
+#if ANDROID
+        MapContainer.Children.Add(new Platforms.Android.MapZoomControls(_map));
+#endif
         _map.MapClicked += (_, _) => DismissSearchKeyboard();
         _map.HandlerChanging += (_, _) => _retainedRegion = _map.VisibleRegion ?? _retainedRegion;
         _map.HandlerChanged += (_, _) =>
