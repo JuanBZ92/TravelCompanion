@@ -18,41 +18,51 @@ public sealed class BuilderTripStore(
     public async Task<BuilderTripSetupDto?> GetAsync(
         string token,
         bool forceRefresh = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        (await ReadAsync(token, forceRefresh, cancellationToken).ConfigureAwait(false)).Setup;
+
+    // The setup editor needs to distinguish an offline draft from an authoritative access/revision check.
+    internal async Task<(BuilderTripSetupDto? Setup, bool Verified)> ReadAsync(
+        string token, bool forceRefresh, CancellationToken cancellationToken)
     {
-        if (!sessionService.HasKnownValidAccess) return null;
+        if (!sessionService.HasKnownValidAccess) return default;
         var contextVersion = sessionService.ContextVersion;
-        if (!forceRefresh && _current is not null && _contextVersion == contextVersion) return _current;
+        if (!forceRefresh && _current is not null && _contextVersion == contextVersion) return (_current, false);
 
         await _loadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (contextVersion != sessionService.ContextVersion) return null;
-            if (!forceRefresh && _current is not null && _contextVersion == contextVersion) return _current;
+            if (contextVersion != sessionService.ContextVersion) return default;
+            if (!forceRefresh && _current is not null && _contextVersion == contextVersion) return (_current, false);
             var key = GetCacheKey();
             // On a cold edit, keep a local fallback for transport failures, but
             // still verify the revision before displaying the editable setup.
             if (!forceRefresh || _contextVersion != contextVersion)
             {
                 var cached = await offlineCacheService.GetAsync<BuilderTripSetupDto>(key, cancellationToken).ConfigureAwait(false);
-                if (contextVersion != sessionService.ContextVersion) return null;
+                if (contextVersion != sessionService.ContextVersion) return default;
                 if (cached is not null && _contextVersion != contextVersion)
                 {
                     _current = cached.Value;
                     _contextVersion = contextVersion;
                 }
-                if (!forceRefresh && _contextVersion == contextVersion) return _current;
+                if (!forceRefresh && _contextVersion == contextVersion) return (_current, false);
             }
 
             var setup = await apiClient.GetBuilderTripSetupAsync(token, cancellationToken).ConfigureAwait(false);
-            if (setup is null || contextVersion != sessionService.ContextVersion) return null;
+            if (setup is null || contextVersion != sessionService.ContextVersion) return default;
             await SaveAsync(setup, cancellationToken).ConfigureAwait(false);
-            return _contextVersion == contextVersion && contextVersion == sessionService.ContextVersion ? _current : null;
+            return _contextVersion == contextVersion && contextVersion == sessionService.ContextVersion
+                ? (_current, ReferenceEquals(_current, setup)) : default;
+        }
+        catch (HttpRequestException exception) when (exception.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+        {
+            return default;
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or IOException)
         {
             logger.LogInformation("Builder setup cache kept after transient failure ({ErrorType}).", exception.GetType().Name);
-            return _contextVersion == contextVersion && contextVersion == sessionService.ContextVersion ? _current : null;
+            return _contextVersion == contextVersion && contextVersion == sessionService.ContextVersion ? (_current, false) : default;
         }
         finally
         {

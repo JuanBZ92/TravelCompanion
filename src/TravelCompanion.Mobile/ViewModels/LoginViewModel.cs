@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.Input;
 using TravelCompanion.Mobile.Services;
 using TravelCompanion.Shared;
+using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Mobile.ViewModels;
 
@@ -10,39 +11,25 @@ public sealed partial class LoginViewModel(
     SessionLogoutService logoutService) : ViewModelBase
 {
     private string _pin = string.Empty;
+    private long? _publishingFrom;
 
     public string PageTitle => Resource("TabLogin");
-    public string LoginExistingTrip => Resource("LoginExistingTrip");
-    public string LoginPinHint => Resource("LoginPinHint");
-    public string LoginTitle => Resource("LoginTitle");
-    public string LoginDescription => Resource("LoginDescription");
-    public string LoginFreePreview => Resource("LoginFreePreview");
-    public string LoginOpenTrip => Resource("LoginOpenTrip");
-    public string LoginBiometric => Resource("LoginBiometric");
-    public string LoginRecoverEmail => Resource("LoginRecoverEmail");
 
     public string Pin
     {
         get => _pin;
-        set
-        {
-            var normalized = new string((value ?? string.Empty)
-                .Where(char.IsDigit)
-                .Take(6)
-                .ToArray());
-
-            if (SetProperty(ref _pin, normalized))
-            {
-                OnPropertyChanged(nameof(PinLengthText));
-            }
-        }
+        set => SetProperty(ref _pin, value ?? string.Empty);
     }
 
-    public string PinLengthText => $"{Pin.Length} / 6";
-
     public bool CanUseBiometricUnlock => sessionService.HasSession && sessionService.IsBiometricEnabled;
+    public bool IsSwitchCommitted => IsBusy && _publishingFrom is long origin && origin != sessionService.ContextVersion;
 
-    public string CreateTripText => Resource("CreateTrip");
+    public void Dismiss()
+    {
+        ResetLoadState();
+        Pin = string.Empty;
+    }
+
     [RelayCommand]
     private Task CreateTripAsync() => AuthenticateAsync("0000", true);
 
@@ -51,44 +38,59 @@ public sealed partial class LoginViewModel(
 
     private Task AuthenticateAsync(string inputPin, bool createTrip)
     {
-        return LoadAsync(async () =>
+        return LoadAsync(async cancellationToken =>
         {
-            var pin = new string(inputPin.Where(char.IsDigit).Take(6).ToArray());
-            if (pin.Length is not (4 or 6))
-            {
-                ErrorMessage = LocalizationResourceManager.Instance.GetString("LoginPinLengthError");
-                return;
-            }
-
-            var session = await apiClient.LoginWithPinAsync(pin);
-            if (session is null)
-            {
-                ErrorMessage = LocalizationResourceManager.Instance.GetString("LoginPinNotFound");
-                return;
-            }
-
-            if (sessionService.HasSession)
-            {
-                await logoutService.LogoutAsync();
-            }
-
-            await sessionService.SaveAsync(session);
-            // Clear snapshots after saving so capability-bound UI is reset using the
-            // newly authenticated tier rather than the previous session.
-            await logoutService.ResetContentAsync(session.UserId);
-            if (Shell.Current is AppShell appShell)
-            {
-                appShell.ApplySessionTabs(sessionService);
-            }
             Pin = string.Empty;
+            if (inputPin.Length is not (4 or 6) || !inputPin.All(char.IsDigit))
+            {
+                ErrorMessage = Resource("KyotoPinInvalid");
+                return;
+            }
 
-            var route = session.MustChangePassword
-                    ? LocalUnlockRouting.ChangePasswordRoute
-                    : AppShell.GetAuthenticatedLandingRoute(sessionService);
-            await Shell.Current.GoToAsync(route);
-            if (createTrip && sessionService.RequiresTripSetup)
-                await BuilderSetupNavigation.OpenAsync();
+            var version = sessionService.ContextVersion;
+            var session = await apiClient.LoginWithPinAsync(inputPin, cancellationToken);
+            if (cancellationToken.IsCancellationRequested || version != sessionService.ContextVersion) return;
+            if (session is null || createTrip != (session.AccessMode == SessionAccessMode.FreeMapPreview))
+            {
+                ErrorMessage = Resource(createTrip ? "KyotoLoginUnavailable" : "LoginPinNotFound");
+                return;
+            }
+
+            await EnterSessionAsync(session, version, cancellationToken, createTrip: createTrip);
         });
+    }
+
+    private async Task EnterSessionAsync(AuthSessionDto session, long version, CancellationToken cancellationToken,
+        bool createTrip = false, bool recovering = false)
+    {
+        var outgoing = sessionService.HasSession ? sessionService.CurrentUserId : null;
+        _publishingFrom = version;
+        try
+        {
+            await sessionService.ReplaceIfCurrentAsync(session, version, cancellationToken, apiClient.LogoutAsync, ActivateAsync);
+        }
+        finally
+        {
+            if (_publishingFrom == version) _publishingFrom = null;
+        }
+
+        // After publication Shell may remove the presenting page. Finish the switch only for
+        // the exact session that won, even when the previous page cancels its pending work.
+        async Task ActivateAsync(long published)
+        {
+            if (outgoing.HasValue && outgoing != session.UserId)
+                await logoutService.ResetContentAsync(outgoing, expectedContextVersion: published);
+            if (published != sessionService.ContextVersion) return;
+            await logoutService.ResetContentAsync(session.UserId, expectedContextVersion: published);
+            if (published != sessionService.ContextVersion) return;
+            if (Shell.Current is AppShell appShell) appShell.ApplySessionTabs(sessionService);
+            var route = session.MustChangePassword ? LocalUnlockRouting.ChangePasswordRoute
+                : recovering ? nameof(TravelCompanion.Mobile.Pages.AccountPage)
+                : AppShell.GetAuthenticatedLandingRoute(sessionService);
+            await Shell.Current.GoToAsync(route);
+            if (createTrip && published == sessionService.ContextVersion && !session.MustChangePassword && sessionService.RequiresTripSetup)
+                await BuilderSetupNavigation.OpenAsync();
+        }
     }
 
     [RelayCommand]
@@ -103,19 +105,23 @@ public sealed partial class LoginViewModel(
     [RelayCommand]
     private Task RecoverWithEmailAsync() => LoadAsync(async cancellationToken =>
     {
+        Pin = string.Empty;
+        var version = sessionService.ContextVersion;
+        bool Current() => !cancellationToken.IsCancellationRequested && version == sessionService.ContextVersion;
         var email = await Shell.Current.DisplayPromptAsync(
             Resource("AccountRecoverTitle"),
             Resource("AccountRecoverPrompt"),
             Resource("AccountSendCode"),
             Resource("CommonCancel"),
             keyboard: Keyboard.Email);
-        if (string.IsNullOrWhiteSpace(email)) return;
+        if (!Current() || string.IsNullOrWhiteSpace(email)) return;
 
         var requested = await apiClient.RequestEmailCodeAsync(
             null,
             email,
             System.Globalization.CultureInfo.CurrentUICulture.Name,
             cancellationToken);
+        if (!Current()) return;
         if (requested is null)
             throw new InvalidOperationException(Resource("AccountCodeSendError"));
 
@@ -126,24 +132,24 @@ public sealed partial class LoginViewModel(
             Resource("CommonCancel"),
             keyboard: Keyboard.Numeric,
             maxLength: 6);
-        if (string.IsNullOrWhiteSpace(code)) return;
+        if (!Current() || string.IsNullOrWhiteSpace(code)) return;
 
         var session = await apiClient.VerifyEmailCodeAsync(
             null,
             email,
             new string(code.Where(char.IsDigit).ToArray()),
-            cancellationToken) ?? throw new InvalidOperationException(Resource("AccountCodeInvalid"));
-        await MauiProgram.Services.GetRequiredService<JournalStore>().TransferLinkedTripAsync(session);
-        await MauiProgram.Services.GetRequiredService<ExpenseStore>().TransferLinkedTripAsync(session);
-        await MauiProgram.Services.GetRequiredService<DayPlannerStore>().DiscardLinkedPreviewAsync(session);
-
-        if (sessionService.HasSession)
-            await logoutService.ResetContentAsync(sessionService.CurrentUserId);
-        await sessionService.SaveAsync(session);
-        if (Shell.Current is AppShell appShell) appShell.ApplySessionTabs(sessionService);
-        await Shell.Current.GoToAsync(sessionService.MustChangePassword
-            ? LocalUnlockRouting.ChangePasswordRoute
-            : nameof(TravelCompanion.Mobile.Pages.AccountPage));
+            cancellationToken);
+        if (!Current()) return;
+        if (session is null) throw new InvalidOperationException(Resource("AccountCodeInvalid"));
+        if (session.LinkedFromUserId is not null)
+        {
+            await MauiProgram.Services.GetRequiredService<JournalStore>().TransferLinkedTripAsync(session);
+            if (!Current()) return;
+            await MauiProgram.Services.GetRequiredService<ExpenseStore>().TransferLinkedTripAsync(session);
+            if (!Current()) return;
+            await MauiProgram.Services.GetRequiredService<DayPlannerStore>().DiscardLinkedPreviewAsync(session);
+        }
+        await EnterSessionAsync(session, version, cancellationToken, recovering: true);
     });
 
     private static string Resource(string key) => LocalizationResourceManager.Instance.GetString(key);

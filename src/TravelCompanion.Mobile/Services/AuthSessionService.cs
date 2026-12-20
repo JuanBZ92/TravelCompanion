@@ -193,6 +193,28 @@ public sealed class AuthSessionService
     internal Task<long?> SaveIfCurrentAsync(AuthSessionDto session, long expectedContextVersion, CancellationToken ct) =>
         SaveCoreAsync(session, expectedContextVersion, ct);
 
+    internal async Task ReplaceIfCurrentAsync(AuthSessionDto session, long expectedContextVersion, CancellationToken ct,
+        Func<string, CancellationToken, Task> revokePrevious, Func<long, Task> activate)
+    {
+        string? outgoing = null;
+        if (HasSession)
+        {
+            try { outgoing = await GetTokenAsync().WaitAsync(TimeSpan.FromSeconds(1), ct); }
+            catch (TimeoutException) { } // A failed read cannot prevent local credential replacement.
+        }
+
+        // Publish and remove the old storage slot before any network wait. The write gate
+        // is released before activation, which must also work while revocation is pending.
+        if (await SaveIfCurrentAsync(session, expectedContextVersion, ct) is not { } published) return;
+        var revocation = string.IsNullOrWhiteSpace(outgoing) || outgoing == session.Token
+            ? Task.CompletedTask : TryRevokeTokenAsync(outgoing, revokePrevious);
+        try
+        {
+            if (published == ContextVersion) await activate(published);
+        }
+        finally { await revocation; }
+    }
+
     private async Task<long?> SaveCoreAsync(AuthSessionDto session, long? expectedContextVersion, CancellationToken ct)
     {
         long invalidation;
@@ -233,7 +255,7 @@ public sealed class AuthSessionService
             }
             RemoveTokenQuietly(previousKey);
             if (previousKey != TokenKey) RemoveTokenQuietly(TokenKey);
-            StateChanged?.Invoke(this, EventArgs.Empty);
+            if (publishedVersion == ContextVersion) StateChanged?.Invoke(this, EventArgs.Empty);
             return publishedVersion;
         }
         finally
@@ -445,14 +467,24 @@ public sealed class AuthSessionService
             // This read is only for revocation. Ordinary reads must still reject the signed-out session.
             var token = await SecureStorage.Default.GetAsync(storageKey)
                 .WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(token)) return;
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-            await revoke(token, timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(token)) await TryRevokeTokenAsync(token, revoke).ConfigureAwait(false);
         }
         catch
         {
             // Storage failure or an offline server cannot prevent local logout.
         }
+    }
+
+    private static async Task TryRevokeTokenAsync(string token, Func<string, CancellationToken, Task> revoke)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        async Task RevokeAsync()
+        {
+            try { await revoke(token, timeout.Token).ConfigureAwait(false); }
+            catch { } // Observe late failures even if the transport ignores cancellation.
+        }
+        try { await RevokeAsync().WaitAsync(timeout.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested) { }
     }
 
     public void BeginLogout()

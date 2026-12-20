@@ -120,21 +120,395 @@ public sealed class BuilderSetupViewModelTests
     private static BuilderTripSetupDto EmptySetup() =>
         new(false, null, 0, Start, Start.AddDays(6), "japan", "Asia/Tokyo", []);
 
+    private static BuilderTripSetupDto FreeSetup() => EmptySetup() with
+    {
+        TrialAccess = new(true, TrialAccessState.NotStarted, null, null, 3, 0, "EUR", null)
+            { FreePolicy = FreeAccessPolicy.PersistentFree }
+    };
+
+    private static BuilderTripSetupDto Created(BuilderTripSetupDto setup, SaveBuilderTripSetupRequest request) =>
+        setup with
+        {
+            IsConfigured = true, TripId = Guid.NewGuid(), Revision = 1,
+            ArrivalDate = request.ArrivalDate, DepartureDate = request.DepartureDate, Segments = request.Segments,
+            TrialAccess = setup.TrialAccess! with { State = TrialAccessState.Editing }
+        };
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task Free_dates_and_hotel_fields_follow_the_remaining_city(int removed)
+    {
+        using var f = await Fixture.CreateAsync(FreeSetup());
+        var vm = f.ViewModel;
+        await vm.LoadSetupCommand.ExecuteAsync(null);
+        Assert.True(vm.IsFree);
+        var first = Assert.Single(vm.Segments);
+        Assert.True(first.ShowFirstCity);
+        Assert.False(first.ShowSegmentDates);
+        Assert.False(first.ShowHotelFields);
+        Assert.False(first.CanChangeCity);
+        first.City = "Kyoto";
+        Assert.True(first.CanChangeCity);
+        first.ExpandHotelCommand.Execute(null);
+        Assert.True(first.ShowHotelFields);
+        first.HotelAddress = "Base A";
+        vm.AddSegmentCommand.Execute(null);
+        Assert.Equal(2, vm.Segments.Count);
+        Assert.All(vm.Segments, row => Assert.True(row.ShowSegmentDates));
+        Assert.Equal(first.EndsOn.AddDays(1), vm.Segments[1].StartsOn);
+        Assert.False(vm.Segments[1].ShowFirstCity);
+        vm.Segments[1].City = "Osaka";
+        vm.Segments[1].StartsOn = vm.ArrivalDate;
+        first.EndsOn = vm.ArrivalDate;
+        vm.RemoveSegmentCommand.Execute(vm.Segments[removed]);
+        var kept = Assert.Single(vm.Segments);
+        Assert.True(kept.ShowFirstCity);
+        Assert.False(kept.ShowSegmentDates);
+        Assert.Equal(removed == 1, kept.ShowHotelFields);
+        Assert.Equal(vm.ArrivalDate, kept.StartsOn);
+        Assert.Equal(vm.DepartureDate, kept.EndsOn);
+        vm.ArrivalDate = vm.ArrivalDate.AddDays(1);
+        vm.DepartureDate = vm.ArrivalDate;
+        Assert.Equal(vm.ArrivalDate, kept.StartsOn);
+        Assert.Equal(vm.ArrivalDate, kept.EndsOn);
+        vm.RemoveSegmentCommand.Execute(kept);
+        vm.AddSegmentCommand.Execute(null);
+        Assert.Same(kept, Assert.Single(vm.Segments));
+        Assert.Equal(LocalizationResourceManager.Instance["SetupTooManyCities"], vm.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(91, true)]
+    [InlineData(92, false)]
+    public async Task Free_trip_respects_inclusive_builder_day_limits(int days, bool allowed)
+    {
+        var setup = FreeSetup();
+        using var f = await Fixture.CreateAsync(setup);
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        f.ViewModel.DepartureDate = f.ViewModel.ArrivalDate.AddDays(days - 1);
+        f.ViewModel.Segments[0].City = "Kyoto";
+        f.Api.SaveBuilderSetup = request => Task.FromResult<BuilderTripSetupDto?>(Created(setup, request));
+        await f.ViewModel.SaveSetupCommand.ExecuteAsync(null);
+        Assert.Equal(allowed ? 1 : 0, f.Api.BuilderSaveRequests.Count);
+        if (allowed)
+        {
+            var city = Assert.Single(f.Api.BuilderSaveRequests[0].Segments);
+            Assert.Equal(Start, city.StartsOn);
+            Assert.Equal(Start.AddDays(days - 1), city.EndsOn);
+        }
+        else Assert.Equal(LocalizationResourceManager.Instance["SetupMaxDays"], f.ViewModel.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(-2, false)]
+    [InlineData(-1, true)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public async Task Free_segments_allow_only_contiguous_days_or_a_shared_transfer_day(int offset, bool allowed)
+    {
+        var setup = FreeSetup();
+        using var f = await Fixture.CreateAsync(setup);
+        var vm = f.ViewModel;
+        await vm.LoadSetupCommand.ExecuteAsync(null);
+        vm.AddSegmentCommand.Execute(null);
+        vm.Segments[0].City = "Kyoto";
+        vm.Segments[1].City = "Osaka";
+        vm.Segments[1].StartsOn = vm.Segments[1].StartsOn.AddDays(offset);
+        f.Api.SaveBuilderSetup = request => Task.FromResult<BuilderTripSetupDto?>(Created(setup, request));
+        await vm.SaveSetupCommand.ExecuteAsync(null);
+        Assert.Equal(allowed ? 1 : 0, f.Api.BuilderSaveRequests.Count);
+        Assert.Equal(!allowed, vm.HasError);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Existing_accommodation_remains_visible_and_paid_keeps_all_fields(bool free)
+    {
+        var setup = (free ? FreeSetup() : EmptySetup()) with
+        {
+            IsConfigured = true, TripId = Guid.NewGuid(), Revision = 2,
+            Segments = [new("Kyoto", Start, Start.AddDays(6), null, "Manual address")]
+        };
+        using var f = await Fixture.CreateAsync(setup);
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        var segment = Assert.Single(f.ViewModel.Segments);
+        Assert.True(segment.ShowHotelFields);
+        Assert.False(segment.CanAddHotel);
+        Assert.Equal(!free, segment.ShowSegmentDates);
+        Assert.Equal(!free, f.ViewModel.IsPaid);
+        Assert.Equal("Manual address", segment.HotelAddress);
+        Assert.Equal(LocalizationResourceManager.Instance["SetupSave"], f.ViewModel.PrimaryButtonText);
+    }
+
+    [Fact]
+    public async Task Free_offline_entry_keeps_the_address_without_external_search_permission()
+    {
+        using var f = await Fixture.CreateAsync(FreeSetup());
+        f.Session.ApplyCapabilities(new(false, false, true, false, true));
+        f.Bootstrap.Refresh = (_, _) => throw new HttpRequestException("offline");
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        Assert.Empty(f.ViewModel.SuggestedCities);
+        var city = Assert.Single(f.ViewModel.Segments);
+        city.City = "Kyoto";
+        city.HotelName = "Kamo";
+        city.HotelAddress = "Manual address";
+        await f.ViewModel.SearchHotelSuggestionsAsync(city);
+        Assert.True(city.ShowHotelFields);
+        Assert.Equal("Manual address", city.ToDto().HotelAddress);
+        Assert.Empty(f.Api.HotelSearches);
+        Assert.Equal(LocalizationResourceManager.Instance["SetupNoHotels"], f.ViewModel.StatusMessage);
+    }
+
+    [Theory]
+    [InlineData("city")]
+    [InlineData("name")]
+    [InlineData("address")]
+    [InlineData("reference")]
+    public async Task Setup_reveals_oversized_suggestions_before_writing(string field)
+    {
+        using var f = await Fixture.CreateAsync(FreeSetup());
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        var city = Assert.Single(f.ViewModel.Segments);
+        city.City = field == "city" ? new string('x', 121) : "Tokyo";
+        if (field == "name") city.HotelName = new string('x', 181);
+        if (field == "address") city.HotelAddress = new string('x', 301);
+        if (field == "reference") city.HotelPlaceId = new string('x', 161);
+        await f.ViewModel.SaveSetupCommand.ExecuteAsync(null);
+        Assert.Equal(field != "city", city.ShowHotelFields);
+        Assert.Empty(f.Api.BuilderSaveRequests);
+        Assert.Equal(LocalizationResourceManager.Instance[field == "city" ? "KyotoSetupCityLimit" : "KyotoSetupHotelLimit"],
+            f.ViewModel.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(FreeAccessPolicy.PersistentFree, -1, true)]
+    [InlineData(FreeAccessPolicy.TimedTrial, -1, false)]
+    [InlineData(FreeAccessPolicy.TimedTrial, 1, true)]
+    public async Task Free_setup_uses_actual_editing_policy_and_expiry(FreeAccessPolicy policy, int hours, bool allowed)
+    {
+        var setup = FreeSetup();
+        using var f = await Fixture.CreateAsync(setup);
+        setup = setup with { TrialAccess = setup.TrialAccess! with
+        {
+            State = TrialAccessState.Editing, FreePolicy = policy, EditingExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(hours)
+        }};
+        f.Api.FetchBuilderSetup = () => Task.FromResult<BuilderTripSetupDto?>(setup);
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        f.ViewModel.Segments[0].City = "Kyoto";
+        f.Api.SaveBuilderSetup = request => Task.FromResult<BuilderTripSetupDto?>(Created(setup, request));
+        await f.ViewModel.SaveSetupCommand.ExecuteAsync(null);
+        Assert.Equal(allowed ? 1 : 0, f.Api.BuilderSaveRequests.Count);
+        Assert.Equal(allowed, f.Session.CanEditItinerary);
+    }
+
+    [Fact]
+    public async Task Offline_setup_cannot_restore_revoked_editing()
+    {
+        var setup = FreeSetup();
+        using var f = await Fixture.CreateAsync(setup);
+        await f.Store.SaveAsync(setup);
+        f.Session.ApplyTrialAccess(setup.TrialAccess! with { State = TrialAccessState.Revoked });
+        f.Api.FetchBuilderSetup = () => throw new HttpRequestException("offline");
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        Assert.Single(f.ViewModel.Segments).City = "Kyoto";
+        await f.ViewModel.SaveSetupCommand.ExecuteAsync(null);
+        Assert.False(f.Session.CanEditItinerary);
+        Assert.Empty(f.Api.BuilderSaveRequests);
+        Assert.Empty(f.Api.HotelSearches);
+    }
+
+    [Theory]
+    [InlineData(401)]
+    [InlineData(403)]
+    [InlineData(0)]
+    public async Task Server_denial_or_empty_response_never_opens_the_cached_form(int status)
+    {
+        var setup = FreeSetup();
+        using var f = await Fixture.CreateAsync(setup);
+        await f.Store.SaveAsync(setup);
+        f.Api.FetchBuilderSetup = () => status == 0 ? Task.FromResult<BuilderTripSetupDto?>(null)
+            : throw new HttpRequestException("denied", null, (System.Net.HttpStatusCode)status);
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        Assert.True(f.ViewModel.HasError);
+        Assert.Empty(f.ViewModel.Segments);
+        Assert.Empty(f.Api.BuilderSaveRequests);
+    }
+
+    [Fact]
+    public async Task Offline_creation_requires_authoritative_read_before_writing()
+    {
+        var setup = FreeSetup();
+        using var f = await Fixture.CreateAsync(setup);
+        await f.Store.SaveAsync(setup);
+        f.Api.FetchBuilderSetup = () => throw new IOException("offline");
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        var city = Assert.Single(f.ViewModel.Segments);
+        city.City = "Kyoto";
+        await f.ViewModel.SaveSetupCommand.ExecuteAsync(null);
+        Assert.True(f.ViewModel.HasError);
+        Assert.Empty(f.Api.BuilderSaveRequests);
+        f.Api.FetchBuilderSetup = () => Task.FromResult<BuilderTripSetupDto?>(setup);
+        f.Api.SaveBuilderSetup = request => Task.FromResult<BuilderTripSetupDto?>(Created(setup, request));
+        await f.ViewModel.RetryCommand.ExecuteAsync(null);
+        Assert.False(f.ViewModel.HasError, f.ViewModel.ErrorMessage);
+        Assert.Equal("Kyoto", Assert.Single(f.Api.BuilderSaveRequests).Segments[0].City);
+    }
+
+    [Theory]
+    [InlineData("city")]
+    [InlineData("capability")]
+    [InlineData("session")]
+    public async Task Free_hotel_search_rejects_late_answers_after_a_context_change(string change)
+    {
+        using var f = await Fixture.CreateAsync(FreeSetup());
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        var city = Assert.Single(f.ViewModel.Segments);
+        city.City = "Kyoto";
+        city.HotelName = "Kamo";
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var response = new TaskCompletionSource<IReadOnlyList<PlaceSuggestionDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Api.Autocomplete = (_, _, _) => { started.SetResult(); return response.Task; };
+        var searching = f.ViewModel.SearchHotelSuggestionsAsync(city);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        if (change == "city") city.City = "Osaka";
+        else if (change == "capability") f.Session.ApplyCapabilities(new(false, false, true, false, true));
+        else await f.Session.SaveAsync(new(Guid.NewGuid(), "other@example.test", "Other", false, "other-token"));
+        response.SetResult([new("old", "Old hotel", "Old address")]);
+        await searching;
+        Assert.Empty(city.HotelSuggestions);
+        Assert.Empty(city.HotelPlaceId);
+        Assert.Single(f.Api.HotelSearches);
+    }
+
+    [Fact]
+    public async Task Lost_creation_response_double_tap_and_offline_retry_confirm_once_without_replay()
+    {
+        var setup = FreeSetup();
+        using var f = await Fixture.CreateAsync(setup);
+        var vm = f.ViewModel;
+        await vm.LoadSetupCommand.ExecuteAsync(null);
+        var city = Assert.Single(vm.Segments);
+        city.City = "Kyoto";
+        city.HotelName = "Kamo";
+        var pending = new TaskCompletionSource<BuilderTripSetupDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Api.SaveBuilderSetup = _ => pending.Task;
+        var first = vm.SaveSetupCommand.ExecuteAsync(null);
+        await vm.SaveSetupCommand.ExecuteAsync(null);
+        await vm.CancelCommand.ExecuteAsync(null);
+        var confirmed = Created(setup, Assert.Single(f.Api.BuilderSaveRequests));
+        pending.SetException(new HttpRequestException("lost"));
+        await first;
+        Assert.True(vm.HasError);
+        Assert.Null(f.Session.CurrentTripId);
+        f.Api.FetchBuilderSetup = () => throw new IOException("offline");
+        await vm.RetryCommand.ExecuteAsync(null);
+        Assert.Empty(Shell.Current.Navigations);
+        Assert.Same(city, Assert.Single(vm.Segments));
+        Assert.Equal("Kamo", city.HotelName);
+        f.Api.FetchBuilderSetup = () => Task.FromResult<BuilderTripSetupDto?>(confirmed);
+        await vm.RetryCommand.ExecuteAsync(null);
+        Assert.False(vm.HasError, vm.ErrorMessage);
+        Assert.Equal(confirmed.TripId, f.Session.CurrentTripId);
+        Assert.Single(f.Api.BuilderSaveRequests);
+        Assert.Single(f.Bootstrap.Confirmations);
+        Assert.Equal("//main/schedule", Assert.Single(Shell.Current.Navigations).Route);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Uncertain_save_can_repeat_only_after_a_fresh_unchanged_authorized_setup(bool revoked)
+    {
+        var setup = FreeSetup();
+        using var f = await Fixture.CreateAsync(setup);
+        var vm = f.ViewModel;
+        await vm.LoadSetupCommand.ExecuteAsync(null);
+        vm.Segments[0].City = "Kyoto";
+        f.Api.SaveBuilderSetup = _ => throw new TaskCanceledException("timeout");
+        await vm.SaveSetupCommand.ExecuteAsync(null);
+        var reads = 0;
+        var fresh = revoked ? setup with { TrialAccess = setup.TrialAccess! with { State = TrialAccessState.Revoked } } : setup;
+        f.Api.FetchBuilderSetup = () => { reads++; return Task.FromResult<BuilderTripSetupDto?>(fresh); };
+        f.Api.SaveBuilderSetup = request => Task.FromResult<BuilderTripSetupDto?>(Created(setup, request));
+        await vm.RetryCommand.ExecuteAsync(null);
+        Assert.Equal(1, reads);
+        Assert.Equal(revoked ? 1 : 2, f.Api.BuilderSaveRequests.Count);
+        Assert.Equal(revoked, vm.HasError);
+        Assert.Equal(!revoked, f.Session.CanEditItinerary);
+        Assert.Equal("Kyoto", vm.Segments[0].City);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_newer_draft_or_another_creation_requires_review_before_discarding_edits(bool changeDraft)
+    {
+        var setup = FreeSetup();
+        using var f = await Fixture.CreateAsync(setup);
+        var vm = f.ViewModel;
+        await vm.LoadSetupCommand.ExecuteAsync(null);
+        vm.Segments[0].City = "Kyoto";
+        f.Api.SaveBuilderSetup = _ => throw new HttpRequestException("lost");
+        await vm.SaveSetupCommand.ExecuteAsync(null);
+        var fresh = Created(setup, Assert.Single(f.Api.BuilderSaveRequests));
+        if (changeDraft) vm.Segments[0].City = "Osaka";
+        else fresh = fresh with { Segments = [fresh.Segments[0] with { City = "Osaka" }] };
+        f.Api.FetchBuilderSetup = () => Task.FromResult<BuilderTripSetupDto?>(fresh);
+        var prompts = 0;
+        Shell.Current.Confirm = () => Task.FromResult(++prompts == 2);
+        await vm.RetryCommand.ExecuteAsync(null);
+        Assert.Equal(changeDraft ? "Osaka" : "Kyoto", vm.Segments[0].City);
+        Assert.Null(f.Session.CurrentTripId);
+        await vm.RetryCommand.ExecuteAsync(null);
+        Assert.Equal(fresh.TripId, f.Session.CurrentTripId);
+        Assert.Equal(fresh.Segments[0].City, vm.Segments[0].City);
+        Assert.Equal(2, prompts);
+        Assert.Single(f.Api.BuilderSaveRequests);
+    }
+
+    [Fact]
+    public async Task Reopening_after_lost_creation_refreshes_the_cached_empty_setup()
+    {
+        var setup = FreeSetup();
+        using var f = await Fixture.CreateAsync(setup);
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        f.ViewModel.Segments[0].City = "Kyoto";
+        f.Api.SaveBuilderSetup = _ => throw new IOException("lost");
+        await f.ViewModel.SaveSetupCommand.ExecuteAsync(null);
+        await f.ViewModel.CancelCommand.ExecuteAsync(null);
+        var fresh = Created(setup, Assert.Single(f.Api.BuilderSaveRequests));
+        f.Api.FetchBuilderSetup = () => Task.FromResult<BuilderTripSetupDto?>(fresh);
+        var reopened = new BuilderSetupViewModel(f.Api, f.Session, new(), f.Bootstrap, new(), f.Store, new());
+        await reopened.LoadSetupCommand.ExecuteAsync(null);
+        Assert.False(reopened.HasError, reopened.ErrorMessage);
+        Assert.True(reopened.IsEditing);
+        Assert.Equal("Kyoto", Assert.Single(reopened.Segments).City);
+        Assert.Equal(fresh.TripId, f.Session.CurrentTripId);
+        Assert.Single(f.Api.BuilderSaveRequests);
+    }
+
     [Theory]
     [InlineData(true, false, "//main/schedule")]
     [InlineData(false, false, "//main/map")]
-    [InlineData(false, true, "//main/map")]
-    public async Task Cancel_returns_to_the_original_tab_with_valid_access(bool editing, bool free, string route)
+    [InlineData(false, true, null)]
+    public async Task Cancel_returns_to_the_original_tab_with_valid_access(bool editing, bool free, string? route)
     {
         var setup = editing ? TwoWeekSetup() : EmptySetup();
         if (free) setup = setup with { TrialAccess = new(true, TrialAccessState.NotStarted, null, null, 3, 0, "EUR", null) };
         using var f = await Fixture.CreateAsync(setup);
         await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        var closes = 0;
+        BuilderSetupNavigation.OnClose = () => { closes++; return Task.CompletedTask; };
 
         await f.ViewModel.CancelCommand.ExecuteAsync(null);
 
         Assert.True(f.Session.HasSession);
-        Assert.Equal(route, Assert.Single(Shell.Current.Navigations).Route);
+        Assert.Equal(1, closes);
+        if (free) Assert.Empty(Shell.Current.Navigations);
+        else Assert.Equal(route, Assert.Single(Shell.Current.Navigations).Route);
         Assert.Empty(f.Api.BuilderSaveRequests);
     }
 
@@ -466,6 +840,8 @@ public sealed class BuilderSetupViewModelTests
             [hotel, hotel with { Id = Guid.NewGuid(), Neighborhood = "Kyoto, Japan" },
                 hotel with { Id = Guid.NewGuid(), Category = "Food", Tags = ["restaurant"] }], [], null);
         await fixture.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        Assert.Contains("Tokyo", fixture.ViewModel.SuggestedCities);
+        Assert.Contains("Kyoto", fixture.ViewModel.SuggestedCities);
         var segment = Assert.Single(fixture.ViewModel.Segments);
         segment.City = "Tokyo";
         segment.HotelName = "sak";

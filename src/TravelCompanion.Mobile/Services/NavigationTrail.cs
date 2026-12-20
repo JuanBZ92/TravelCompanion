@@ -4,8 +4,10 @@ namespace TravelCompanion.Mobile.Services;
 public sealed class NavigationTrail
 {
     private readonly List<string> _routes = [];
-    public void Visit(string route)
+    public void Visit(string route, bool freeSetupPending = false)
     {
+        // The empty Trip tab only opens setup over Map. Back must not reopen that modal.
+        if (freeSetupPending && route == "schedule") return;
         if (_routes.LastOrDefault() == route) return;
         _routes.Add(route);
         if (_routes.Count > 32) _routes.RemoveAt(0);

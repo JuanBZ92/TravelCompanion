@@ -135,7 +135,9 @@ namespace TravelCompanion.Mobile.Services
     }
     public static class PaywallNavigation
     {
+        public static Func<PaywallEntryPoint, bool, Task>? OnOpen { get; set; }
         public static Task OpenAsync(PaywallEntryPoint entryPoint, bool limitReached = false) =>
-            Shell.Current.GoToAsync("pass", new() { ["EntryPoint"] = entryPoint });
+            OnOpen?.Invoke(entryPoint, limitReached)
+                ?? Shell.Current.GoToAsync("pass", new() { ["EntryPoint"] = entryPoint });
     }
 }

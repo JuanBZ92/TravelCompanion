@@ -1140,4 +1140,64 @@ A tu manera.</value></data>
   <data name="PlaceUnavailable" xml:space="preserve"><value>Este lugar ya no está disponible con tu acceso actual.</value></data>
   <data name="PlaceOffline" xml:space="preserve"><value>No pudimos actualizar la ficha. Estás viendo la última información guardada.</value></data>
   <data name="ItemReminderPreviewOnly" xml:space="preserve"><value>Podés consultar los horarios de los avisos. Las notificaciones están desactivadas en esta versión.</value></data>
+  <data name="KyotoLoginTitle" xml:space="preserve"><value>Japón, a tu ritmo.</value></data>
+  <data name="KyotoLoginDescription" xml:space="preserve"><value>Elegí una ciudad, guardá los lugares que te gustan y armá el viaje de a poco.</value></data>
+  <data name="KyotoLoginFree" xml:space="preserve"><value>Gratis, sin crear una cuenta.</value></data>
+  <data name="KyotoLoginCreate" xml:space="preserve"><value>Crear mi viaje</value></data>
+  <data name="KyotoLoginExisting" xml:space="preserve"><value>Ya tengo un PIN</value></data>
+  <data name="KyotoLoginOptions" xml:space="preserve"><value>Más opciones</value></data>
+  <data name="KyotoLoginHideOptions" xml:space="preserve"><value>Ocultar opciones</value></data>
+  <data name="KyotoLoginUnavailable" xml:space="preserve"><value>No pudimos iniciar tu viaje gratis. Volvé a intentarlo.</value></data>
+  <data name="KyotoPinTitle" xml:space="preserve"><value>Volver a tu viaje</value></data>
+  <data name="KyotoPinInstructions" xml:space="preserve"><value>Ingresá el PIN de 4 o 6 dígitos que recibiste para abrir tu viaje.</value></data>
+  <data name="KyotoPinOpen" xml:space="preserve"><value>Abrir mi viaje</value></data>
+  <data name="KyotoPinRecover" xml:space="preserve"><value>Recuperar el PIN por correo</value></data>
+  <data name="KyotoPinClose" xml:space="preserve"><value>Cerrar ingreso con PIN</value></data>
+  <data name="KyotoPinInvalid" xml:space="preserve"><value>Ingresá un PIN de 4 o 6 dígitos.</value></data>
+  <data name="KyotoExplore" xml:space="preserve"><value>Explorar</value></data>
+  <data name="KyotoHavePin" xml:space="preserve"><value>Tengo un PIN</value></data>
+  <data name="KyotoDiary" xml:space="preserve"><value>Diario</value></data>
+  <data name="KyotoLockedTitle" xml:space="preserve"><value>Una parada con pase</value></data>
+  <data name="KyotoAlreadyPass" xml:space="preserve"><value>Ya tengo un pase</value></data>
+  <data name="KyotoContact" xml:space="preserve"><value>Contactar a YUKU</value></data>
+  <data name="KyotoWhere" xml:space="preserve"><value>¿Adónde vamos?</value></data>
+  <data name="KyotoCurrent" xml:space="preserve"><value>Actual</value></data>
+  <data name="KyotoFreeLabel" xml:space="preserve"><value>Gratis</value></data>
+  <data name="KyotoOpenMap" xml:space="preserve"><value>Abrir en Google Maps</value></data>
+  <data name="KyotoCluster" xml:space="preserve"><value>{0} lugares con pase</value></data>
+  <data name="KyotoMapLoading" xml:space="preserve"><value>Cargando mapa…</value></data>
+  <data name="KyotoFreeExploreOne" xml:space="preserve"><value>Ver 1 lugar gratis</value></data>
+  <data name="KyotoFreeExploreMany" xml:space="preserve"><value>Ver {0} lugares gratis</value></data>
+  <data name="KyotoFreeChangeCity" xml:space="preserve"><value>Elegir otra ciudad</value></data>
+  <data name="KyotoFreeStay" xml:space="preserve"><value>Seguir en {0}</value></data>
+  <data name="KyotoFreeLockedOne" xml:space="preserve"><value>Este lugar forma parte del Pase Japón. En {0} también hay 1 lugar para explorar gratis.</value></data>
+  <data name="KyotoFreeLockedMany" xml:space="preserve"><value>Este lugar forma parte del Pase Japón. En {1} también hay {0} lugares para explorar gratis.</value></data>
+  <data name="KyotoFreeOnlyPass" xml:space="preserve"><value>Todas las paradas de {0} requieren un pase.</value></data>
+  <data name="KyotoFreePickHelp" xml:space="preserve"><value>Todas las paradas de {0} requieren un pase. Podés explorar otra ciudad o seguir acá.</value></data>
+  <data name="KyotoFreeNoAccess" xml:space="preserve"><value>Ya no tenés acceso a este mapa.</value></data>
+  <data name="KyotoFreePlace" xml:space="preserve"><value>Lugar</value></data>
+  <data name="KyotoFreeTemple" xml:space="preserve"><value>Templo</value></data>
+  <data name="KyotoFreeShrine" xml:space="preserve"><value>Santuario</value></data>
+  <data name="KyotoFreeMuseum" xml:space="preserve"><value>Museo</value></data>
+  <data name="KyotoFreeGarden" xml:space="preserve"><value>Jardín</value></data>
+  <data name="KyotoFreePark" xml:space="preserve"><value>Parque</value></data>
+  <data name="KyotoFreeCafe" xml:space="preserve"><value>Cafetería</value></data>
+  <data name="KyotoFreeRestaurant" xml:space="preserve"><value>Restaurante</value></data>
+  <data name="KyotoFreeMarket" xml:space="preserve"><value>Mercado</value></data>
+  <data name="KyotoFreeWalk" xml:space="preserve"><value>Paseo</value></data>
+  <data name="KyotoFreeViewpoint" xml:space="preserve"><value>Mirador</value></data>
+  <data name="KyotoFreeAttraction" xml:space="preserve"><value>Atracción</value></data>
+  <data name="KyotoFreeHistory" xml:space="preserve"><value>Historia</value></data>
+  <data name="KyotoFreeDistrict" xml:space="preserve"><value>Barrio</value></data>
+  <data name="KyotoSetupTitle" xml:space="preserve"><value>Tu viaje a Japón</value></data>
+  <data name="KyotoSetupDescription" xml:space="preserve"><value>Empecemos por las fechas y la primera ciudad. El resto puede esperar.</value></data>
+  <data name="KyotoSetupClose" xml:space="preserve"><value>Cerrar el armado del viaje</value></data>
+  <data name="KyotoSetupFirstCity" xml:space="preserve"><value>Primera ciudad</value></data>
+  <data name="KyotoSetupChange" xml:space="preserve"><value>Cambiar</value></data>
+  <data name="KyotoSetupHotel" xml:space="preserve"><value>Agregar alojamiento</value></data>
+  <data name="KyotoSetupOptional" xml:space="preserve"><value>Opcional</value></data>
+  <data name="KyotoSetupAddCity" xml:space="preserve"><value>Agregar otra ciudad</value></data>
+  <data name="KyotoSetupVerify" xml:space="preserve"><value>No pudimos confirmar el guardado. Reintentá para verificar primero el viaje. Conservamos tus cambios.</value></data>
+  <data name="KyotoSetupHotelLimit" xml:space="preserve"><value>Revisá el alojamiento. Usá hasta 180 caracteres para el nombre y 300 para la dirección. Si hace falta, ingresalo a mano.</value></data>
+  <data name="KyotoSetupCityLimit" xml:space="preserve"><value>Usá hasta 120 caracteres por ciudad.</value></data>
 </root>

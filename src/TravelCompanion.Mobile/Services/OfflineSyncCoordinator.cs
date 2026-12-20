@@ -167,7 +167,7 @@ public sealed class OfflineSyncCoordinator(
 
         if (comparison.FreeCatalogChanged)
         {
-            await freeMapStore.ClearAsync().ConfigureAwait(false);
+            await freeMapStore.InvalidateCatalogAsync().ConfigureAwait(false);
         }
     }
 

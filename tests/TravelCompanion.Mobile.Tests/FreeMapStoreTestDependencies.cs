@@ -17,7 +17,11 @@ public sealed class TravelCompanionApiClient
         Task.FromResult<RecommendationDto?>(null);
     public Task<ApiCallResult<RecommendationDto>> GetPlaceDetailResultAsync(string token, Guid id) =>
         Task.FromResult(ApiCallResult<RecommendationDto>.TransientFailure());
-    public Task<AuthSessionDto?> LoginWithPinAsync(string pin) => throw new NotSupportedException();
+    public Func<string, CancellationToken, Task<AuthSessionDto?>> Login { get; set; } =
+        (_, _) => throw new NotSupportedException();
+    public Task<AuthSessionDto?> LoginWithPinAsync(string pin, CancellationToken ct = default) => Login(pin, ct);
+    public Func<string, CancellationToken, Task> Logout { get; set; } = (_, _) => Task.CompletedTask;
+    public Task LogoutAsync(string token, CancellationToken ct = default) => Logout(token, ct);
     public Func<string, Task<TravelerAccountDto?>> FetchAccount { get; set; } = _ => throw new NotSupportedException();
     public Func<string, Guid, Task<AuthSessionDto?>> ArchiveTrip { get; set; } = (_, _) => throw new NotSupportedException();
     public Task<TravelerAccountDto?> GetAccountAsync(string token, CancellationToken ct) => FetchAccount(token);

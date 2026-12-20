@@ -176,6 +176,7 @@ public sealed class MobileDiscoverStore
 public sealed class MobileTodayStore { public Task InvalidateAllAsync() => Task.CompletedTask; }
 public sealed class FreeMapStore
 {
+    public Task InvalidateCatalogAsync() => ClearAsync();
     public Task ClearAsync() => Task.CompletedTask;
     public Task<OfflineCacheResult<IReadOnlyList<FreeMapCityDto>>?> GetCachedCitiesAsync(CancellationToken ct) =>
         Task.FromResult<OfflineCacheResult<IReadOnlyList<FreeMapCityDto>>?>(null);

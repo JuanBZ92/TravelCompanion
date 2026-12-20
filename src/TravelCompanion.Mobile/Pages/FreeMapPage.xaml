@@ -4,219 +4,222 @@
              xmlns:services="clr-namespace:TravelCompanion.Mobile.Services"
              xmlns:dtos="clr-namespace:TravelCompanion.Shared.Dtos;assembly=TravelCompanion.Shared"
              xmlns:viewModels="clr-namespace:TravelCompanion.Mobile.ViewModels"
+             xmlns:pages="clr-namespace:TravelCompanion.Mobile.Pages"
              x:Class="TravelCompanion.Mobile.Pages.FreeMapPage"
              x:DataType="viewModels:FreeMapViewModel"
-             Title="{Binding [TabMap], Source={x:Static services:LocalizationResourceManager.Instance}}"
-             Shell.NavBarIsVisible="False"
-             SafeAreaEdges="All"
-             BackgroundColor="{StaticResource Mist}">
+             Title="{Binding [TabMap], Source={x:Static services:LocalizationResourceManager.Instance}}" Shell.NavBarIsVisible="False"
+             SafeAreaEdges="All" BackgroundColor="{StaticResource KyotoLeaf}">
+    <ContentPage.Resources>
+        <Style x:Key="Filter" TargetType="Button" BasedOn="{StaticResource KyotoLink}">
+            <Setter Property="MinimumHeightRequest" Value="50"/>
+            <Setter Property="FontFamily" Value="OpenSansRegular"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Padding" Value="42,6,8,6"/>
+            <Setter Property="BorderWidth" Value="1"/>
+            <Setter Property="BorderColor" Value="{StaticResource KyotoLine}"/>
+        </Style>
+        <Style x:Key="CardBody" TargetType="Label" BasedOn="{StaticResource KyotoBody}">
+            <Setter Property="FontSize" Value="17"/>
+        </Style>
+        <Style x:Key="CardTitle" TargetType="Label" BasedOn="{StaticResource KyotoTitle}">
+            <Setter Property="FontSize" Value="27"/>
+            <Setter Property="CharacterSpacing" Value="-0.42"/>
+        </Style>
+    </ContentPage.Resources>
     <Grid x:Name="RootLayout" SizeChanged="OnPageLayoutSizeChanged">
-        <Grid x:Name="MapContainer" BackgroundColor="#E8E2DA">
-            <VerticalStackLayout x:Name="MapFallback"
-                                 Padding="28"
-                                 Spacing="8"
-                                 HorizontalOptions="Center"
-                                 VerticalOptions="Center">
-                <Label Text="YUKU MAP"
-                       CharacterSpacing="5"
-                       FontSize="11"
-                       FontAttributes="Bold"
-                       TextColor="{StaticResource Ink}"
-                       HorizontalTextAlignment="Center" />
-                <Label Text="{Binding [UxMapFallback], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                       FontFamily="serif"
-                       FontSize="22"
-                       TextColor="#1A1714"
-                       HorizontalTextAlignment="Center" />
-            </VerticalStackLayout>
-        </Grid>
-
-        <Grid Padding="20,18"
-              RowDefinitions="Auto,Auto,*"
-              InputTransparent="True"
-              CascadeInputTransparent="False">
-            <Border x:Name="MapHeader" Grid.Row="0" BackgroundColor="#F2F8F3ED" Stroke="#D8CFC4" StrokeThickness="1" Padding="16,12" IsVisible="{Binding ShowMapSummary}">
-                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="8">
-                    <VerticalStackLayout Spacing="2">
-                        <Label Text="{Binding [UxMapExplore], Source={x:Static services:LocalizationResourceManager.Instance}}" CharacterSpacing="4" FontSize="10" FontAttributes="Bold" TextColor="{StaticResource EditorialMuted}" />
-                        <Label Text="{Binding [UxMapCurated], Source={x:Static services:LocalizationResourceManager.Instance}}" FontFamily="serif" FontSize="25" TextColor="#1A1714" />
-                    </VerticalStackLayout>
-                    <Button LineBreakMode="WordWrap" Grid.Column="1"
-                            Text="{Binding [UxChangePin], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                            Command="{Binding LogoutCommand}"
-                            Style="{StaticResource GhostButton}"
-                            FontSize="12"
-                            Padding="10,6"
-                            MinimumHeightRequest="48" />
-                    <CollectionView Grid.Row="1" Grid.ColumnSpan="2"
-                                    ItemsSource="{Binding Cities}"
-                                    SelectedItem="{Binding SelectedCity, Mode=TwoWay}"
-                                    SelectionMode="Single"
-                                    HeightRequest="48"
-                                    HorizontalScrollBarVisibility="Never">
-                        <CollectionView.ItemsLayout>
-                            <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
-                        </CollectionView.ItemsLayout>
-                        <CollectionView.ItemTemplate>
-                            <DataTemplate x:DataType="dtos:FreeMapCityDto">
-                                <Border Padding="16,9" BackgroundColor="{StaticResource Mist}" Stroke="#D8CFC4" StrokeThickness="1">
-                                    <VisualStateManager.VisualStateGroups>
-                                        <VisualStateGroup Name="CommonStates">
-                                            <VisualState Name="Normal" />
-                                            <VisualState Name="Selected">
-                                                <VisualState.Setters>
-                                                    <Setter Property="BackgroundColor" Value="#3D3329" />
-                                                    <Setter Property="Stroke" Value="#3D3329" />
-                                                    <Setter TargetName="CityLabel" Property="Label.TextColor" Value="#FFFFFF" />
-                                                </VisualState.Setters>
-                                            </VisualState>
-                                        </VisualStateGroup>
-                                    </VisualStateManager.VisualStateGroups>
-                                    <Label x:Name="CityLabel" Text="{Binding Name}" FontSize="13" TextColor="#1A1714" />
-                                </Border>
+        <Grid x:Name="MapContent" RowDefinitions="Auto,*,Auto">
+            <VerticalStackLayout x:Name="MapHeader" Padding="0,6,0,0" SizeChanged="OnHeaderSizeChanged">
+                <Grid ColumnDefinitions="*,Auto" Padding="24,0,16,4" ColumnSpacing="8">
+                    <Label x:Name="ExploreTitle" Style="{StaticResource KyotoTitle}" Text="{Binding [KyotoExplore], Source={x:Static services:LocalizationResourceManager.Instance}}" VerticalOptions="Center"/>
+                    <Button Grid.Column="1" x:Name="OpenPin" Style="{StaticResource KyotoLink}"
+                            Text="{Binding [KyotoHavePin], Source={x:Static services:LocalizationResourceManager.Instance}}" Clicked="OnOpenPin" VerticalOptions="Center"/>
+                </Grid>
+                <ScrollView x:Name="CityStrip" Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                    <HorizontalStackLayout x:Name="CityTabs" Padding="16,0" BindableLayout.ItemsSource="{Binding CityOptions}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="viewModels:FreeMapCityOption">
+                                <Grid>
+                                    <Button Text="{Binding Name}" Style="{StaticResource KyotoLink}" Loaded="OnCityLoaded"
+                                            MinimumHeightRequest="54" FontSize="16" FontFamily="OpenSansRegular" CommandParameter="{Binding City}"
+                                            Command="{Binding ChooseCityCommand, Source={RelativeSource AncestorType={x:Type viewModels:FreeMapViewModel}}}">
+                                        <Button.Triggers>
+                                            <DataTrigger TargetType="Button" Binding="{Binding IsCurrent}" Value="True">
+                                                <Setter Property="FontFamily" Value="OpenSansSemibold"/>
+                                                <Setter Property="TextColor" Value="{StaticResource KyotoInk}"/>
+                                                <Setter Property="SemanticProperties.Hint" Value="{Binding [KyotoCurrent], Source={x:Static services:LocalizationResourceManager.Instance}}"/>
+                                            </DataTrigger>
+                                        </Button.Triggers>
+                                    </Button>
+                                    <BoxView IsVisible="{Binding IsCurrent}" HeightRequest="3" WidthRequest="68" CornerRadius="2"
+                                             HorizontalOptions="Center" VerticalOptions="End" Color="{StaticResource KyotoCedar}"
+                                             InputTransparent="True" AutomationProperties.IsInAccessibleTree="False"/>
+                                </Grid>
                             </DataTemplate>
-                        </CollectionView.ItemTemplate>
-                    </CollectionView>
-                </Grid>
-            </Border>
-
-            <Border Grid.Row="1" Margin="0,10,0,0" Padding="12,8" BackgroundColor="#F2F8F3ED" Stroke="#D8CFC4" StrokeThickness="1" IsVisible="{Binding HasStatus}">
-                <Label Text="{Binding StatusMessage}" FontSize="12" TextColor="#6E675F" />
-            </Border>
-
-            <Border x:Name="PreviewPanel" Grid.Row="2" Margin="0,0,0,8" VerticalOptions="End" Style="{StaticResource MapPreviewPanel}"
-                    SizeChanged="OnPreviewSizeChanged" IsVisible="{Binding HasPreview}">
-                <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="6">
-                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" HeightRequest="48" IsVisible="{Binding HasSelection}">
-                        <Label Text="{Binding SelectedMarkerPosition}"
-                               FontSize="11"
-                               TextColor="{StaticResource Muted}"
-                               VerticalTextAlignment="Center" />
-                        <Label Grid.Column="1"
-                               Text="{Binding SelectedRecommendationType}"
-                               CharacterSpacing="2"
-                               FontSize="9"
-                               FontAttributes="Bold"
-                               TextColor="{StaticResource Muted}"
-                               HorizontalTextAlignment="Center"
-                               VerticalTextAlignment="Center"
-                               LineBreakMode="TailTruncation"
-                               MaxLines="1" />
-                        <Button Grid.Column="2"
-                                Text="×"
-                                Command="{Binding CloseSelectionCommand}"
-                                Style="{StaticResource MapPreviewNavigationButton}"
-                                WidthRequest="48"
-                                MinimumWidthRequest="48"
-                                HeightRequest="48"
-                                MinimumHeightRequest="48"
-                                FontSize="16"
-                                SemanticProperties.Description="{Binding [UxClose], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                    </Grid>
-
-                    <ScrollView x:Name="RecommendationPreviewScroll" Grid.Row="1" MaximumHeightRequest="220">
-                      <VerticalStackLayout Spacing="6">
-                        <VerticalStackLayout Spacing="5" IsVisible="{Binding IsUnlockedSelection}">
-                            <Label Text="{Binding SelectedRecommendation.Title}"
-                                   FontFamily="serif"
-                                   FontSize="22"
-                                   TextColor="{StaticResource Ink}"
-                                   LineBreakMode="WordWrap" />
-                            <Label Text="{Binding SelectedLocationText}"
-                                   FontSize="11"
-                                   TextColor="{StaticResource Muted}"
-                                   LineBreakMode="WordWrap" />
-                            <Label Text="{Binding SelectedRecommendation.DisplayDescription}"
-                                   FontSize="13"
-                                   TextColor="{StaticResource InkSoft}"
-                                   LineHeight="1.2"
-                                   LineBreakMode="WordWrap" />
-                            <Label Text="{Binding SelectedMetadataText}"
-                                   FontSize="11"
-                                   TextColor="{StaticResource Muted}"
-                                   LineBreakMode="WordWrap" />
-                            <Label Text="{Binding SelectedTagsText}"
-                                   FontSize="11"
-                                   TextColor="#8A6F3D"
-                                   LineBreakMode="WordWrap" />
-                    </VerticalStackLayout>
-
-                    <VerticalStackLayout Spacing="6" IsVisible="{Binding IsLockedSelection}">
-                        <Label Text="{Binding [UxLockedPlace], Source={x:Static services:LocalizationResourceManager.Instance}}" FontFamily="serif" FontSize="21" TextColor="{StaticResource Ink}" />
-                        <Label Text="{Binding [UxLockedPlaceHelp], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="13" TextColor="{StaticResource Muted}" LineHeight="1.2" />
-                        <Button LineBreakMode="WordWrap" Text="{Binding [UxActivatePass], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding RedeemPassCommand}" Style="{StaticResource EditorialPrimaryButton}" MinimumHeightRequest="48" />
-                        <Button LineBreakMode="WordWrap" Text="{Binding [UxCreateTrip], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding StartFreeBuilderCommand}" Style="{StaticResource GhostButton}" MinimumHeightRequest="48" />
-                        <Button LineBreakMode="WordWrap" Text="{Binding [UxMoreActions], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding MoreAccessOptionsCommand}" Style="{StaticResource GhostButton}" MinimumHeightRequest="48" />
-                    </VerticalStackLayout>
-
-                    <VerticalStackLayout Spacing="4" IsVisible="{Binding ShowMapSummary}">
-                        <Label Text="{Binding [UxFreeSelection], Source={x:Static services:LocalizationResourceManager.Instance}}" CharacterSpacing="3" FontSize="10" FontAttributes="Bold" TextColor="{StaticResource EditorialMuted}" />
-                        <Label IsVisible="{Binding HasNoMarkers}" Text="{Binding [MapNoPlaces], Source={x:Static services:LocalizationResourceManager.Instance}}" FontFamily="serif" FontSize="20" TextColor="{StaticResource Ink}" />
-                        <Grid IsVisible="{Binding HasMarkers}" ColumnDefinitions="*,*" ColumnSpacing="6">
-                            <Button Text="{Binding FreeCountText}" Command="{Binding SelectFirstMarkerCommand}"
-                                    CommandParameter="{x:Static dtos:FreeMapMarkerAccess.Unlocked}"
-                                    Style="{StaticResource GhostButton}" Padding="32,6,4,6" FontSize="15" LineBreakMode="WordWrap" />
-                            <Image Source="pin_free.png" WidthRequest="30" HeightRequest="30" HorizontalOptions="Start" Margin="4,0"
-                                   InputTransparent="True" AutomationProperties.IsInAccessibleTree="False" />
-                            <Button Grid.Column="1" Text="{Binding PassCountText}" Command="{Binding SelectFirstMarkerCommand}"
-                                    CommandParameter="{x:Static dtos:FreeMapMarkerAccess.Locked}"
-                                    Style="{StaticResource GhostButton}" Padding="32,6,4,6" FontSize="15" LineBreakMode="WordWrap" />
-                            <Image Grid.Column="1" Source="pin_pass.png" WidthRequest="30" HeightRequest="30" HorizontalOptions="Start" Margin="4,0"
-                                   InputTransparent="True" AutomationProperties.IsInAccessibleTree="False" />
+                        </BindableLayout.ItemTemplate>
+                    </HorizontalStackLayout>
+                </ScrollView>
+                <BoxView HeightRequest="1" Color="{StaticResource KyotoLine}"/>
+                <VerticalStackLayout IsVisible="{Binding ShowMapSummary}">
+                    <Grid x:Name="Filters" IsVisible="{Binding HasMarkers}" ColumnDefinitions="*,*" ColumnSpacing="12" Margin="22,8,22,12"
+                          RowDefinitions="Auto,Auto" SizeChanged="OnFilterSizeChanged">
+                        <Grid Grid.Column="0" x:Name="FreeSlot">
+                            <Button x:Name="FreeFilter" Style="{StaticResource Filter}" Text="{Binding FreeCountText}"
+                                    Command="{Binding FilterCommand}"
+                                    CommandParameter="{x:Static dtos:FreeMapMarkerAccess.Unlocked}">
+                                <Button.Triggers>
+                                    <DataTrigger TargetType="Button" Binding="{Binding IsFreeFilter}" Value="True">
+                                        <Setter Property="BackgroundColor" Value="{StaticResource KyotoLinen}"/>
+                                        <Setter Property="TextColor" Value="{StaticResource KyotoInk}"/>
+                                        <Setter Property="FontFamily" Value="OpenSansSemibold"/>
+                                        <Setter Property="BorderWidth" Value="1"/>
+                                        <Setter Property="BorderColor" Value="{StaticResource KyotoCedar}"/>
+                                        <Setter Property="SemanticProperties.Hint" Value="{Binding [KyotoCurrent], Source={x:Static services:LocalizationResourceManager.Instance}}"/>
+                                    </DataTrigger>
+                                </Button.Triggers>
+                            </Button>
+                            <Image Source="kyoto_free.png" WidthRequest="26" HeightRequest="35" Aspect="AspectFit"
+                                   Margin="12,0,0,0" HorizontalOptions="Start" VerticalOptions="Center"
+                                   InputTransparent="True" AutomationProperties.IsInAccessibleTree="False"/>
                         </Grid>
-                        <Label IsVisible="{Binding HasMarkers}" Text="{Binding [UxTapPin], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="13" TextColor="#6E675F" />
-                        <Button Text="{Binding [UxCreateTripTrial], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                Command="{Binding StartFreeBuilderCommand}"
-                                LineBreakMode="WordWrap"
-                                MinimumHeightRequest="48"
-                                Padding="10,12"
-                                Margin="0,8,0,0"
-                                BackgroundColor="#3D3329"
-                                TextColor="White"
-                                CornerRadius="0" />
-                        <Button LineBreakMode="WordWrap" Text="{Binding [UxHavePass], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                Command="{Binding RedeemPassCommand}"
-                                Style="{StaticResource GhostButton}"
-                                CornerRadius="0" />
-                    </VerticalStackLayout>
-                      </VerticalStackLayout>
-                    </ScrollView>
-                    <Grid Grid.Row="2" ColumnDefinitions="48,*,48" ColumnSpacing="8" HeightRequest="48" IsVisible="{Binding HasSelection}">
-                        <Button LineBreakMode="WordWrap" Text="‹"
-                                Command="{Binding SelectPreviousMarkerCommand}"
-                                IsEnabled="{Binding CanBrowseMarkers}"
-                                Style="{StaticResource MapPreviewNavigationButton}"
-                                SemanticProperties.Description="{Binding [UxPreviousPlace], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                        <HorizontalStackLayout Grid.Column="1" Spacing="8" HorizontalOptions="Center">
-                            <ImageButton Source="itinerary_add.svg"
-                                         Command="{Binding AddSelectedToItineraryCommand}"
-                                         IsVisible="{Binding IsUnlockedSelection}"
-                                         Style="{StaticResource MapPreviewIconButton}"
-                                         SemanticProperties.Description="{Binding [UxAddToTrip], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                            <ImageButton Source="tab_map.svg"
-                                         Command="{Binding OpenSelectedMapCommand}"
-                                         IsVisible="{Binding IsUnlockedSelection}"
-                                         Style="{StaticResource MapPreviewIconButton}"
-                                         SemanticProperties.Description="{Binding [UxOpenMaps], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                        </HorizontalStackLayout>
-                        <Button LineBreakMode="WordWrap" Grid.Column="2"
-                                Text="›"
-                                Command="{Binding SelectNextMarkerCommand}"
-                                IsEnabled="{Binding CanBrowseMarkers}"
-                                Style="{StaticResource MapPreviewNavigationButton}"
-                                SemanticProperties.Description="{Binding [UxNextPlace], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                        <Grid Grid.Column="1" x:Name="PassSlot">
+                            <Button x:Name="PassFilter" Style="{StaticResource Filter}" Text="{Binding PassCountText}"
+                                    Command="{Binding FilterCommand}"
+                                    CommandParameter="{x:Static dtos:FreeMapMarkerAccess.Locked}">
+                                <Button.Triggers>
+                                    <DataTrigger TargetType="Button" Binding="{Binding IsPassFilter}" Value="True">
+                                        <Setter Property="BackgroundColor" Value="{StaticResource KyotoLinen}"/>
+                                        <Setter Property="TextColor" Value="{StaticResource KyotoInk}"/>
+                                        <Setter Property="FontFamily" Value="OpenSansSemibold"/>
+                                        <Setter Property="BorderWidth" Value="1"/>
+                                        <Setter Property="BorderColor" Value="{StaticResource KyotoCedar}"/>
+                                        <Setter Property="SemanticProperties.Hint" Value="{Binding [KyotoCurrent], Source={x:Static services:LocalizationResourceManager.Instance}}"/>
+                                    </DataTrigger>
+                                </Button.Triggers>
+                            </Button>
+                            <Image Source="kyoto_locked.png" WidthRequest="26" HeightRequest="35" Aspect="AspectFit"
+                                   Margin="12,0,0,0" HorizontalOptions="Start" VerticalOptions="Center"
+                                   InputTransparent="True" AutomationProperties.IsInAccessibleTree="False"/>
+                        </Grid>
                     </Grid>
-                </Grid>
-            </Border>
+                    <Button x:Name="ChangeCity" IsVisible="{Binding ShowCityPickerAction}" Text="{Binding [KyotoFreeChangeCity], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                            Style="{StaticResource KyotoLink}" Command="{Binding OpenCityPickerCommand}"/>
+                </VerticalStackLayout>
+            </VerticalStackLayout>
 
-            <Border Grid.Row="2" Margin="0,0,0,8" Padding="16" VerticalOptions="End" BackgroundColor="{StaticResource Mist}" Stroke="#B42318" StrokeThickness="1" IsVisible="{Binding HasError}">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                    <Label Text="{Binding ErrorMessage}" FontSize="13" TextColor="#B42318" VerticalOptions="Center" />
-                    <Button LineBreakMode="WordWrap" Grid.Column="1" Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding LoadCommand}" Style="{StaticResource GhostButton}" />
-                </Grid>
-            </Border>
+            <Grid Grid.Row="1" x:Name="MapContainer" IsVisible="{Binding HasPreview}">
+                <Label x:Name="MapFallback" Style="{StaticResource KyotoBody}" Margin="24"
+                       Text="{Binding [UxMapFallback], Source={x:Static services:LocalizationResourceManager.Instance}}" HorizontalTextAlignment="Center" VerticalOptions="Center"/>
+            </Grid>
+            <ActivityIndicator Grid.Row="1" IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
+                               Color="{StaticResource KyotoCedar}" SemanticProperties.Description="{Binding [KyotoMapLoading], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                               HorizontalOptions="Center" VerticalOptions="Center"/>
+
+            <Grid Grid.Row="2" x:Name="PreviewPanel" RowDefinitions="Auto,Auto" SizeChanged="OnPreviewSizeChanged">
+                <VerticalStackLayout IsVisible="{Binding HasSelection}" Padding="24,0">
+                    <Grid WidthRequest="64" HorizontalOptions="Center">
+                        <Button x:Name="CloseCard" Style="{StaticResource KyotoLink}" Command="{Binding CloseSelectionCommand}"
+                                SemanticProperties.Description="{Binding [UxClose], Source={x:Static services:LocalizationResourceManager.Instance}}" ToolTipProperties.Text="{Binding [UxClose], Source={x:Static services:LocalizationResourceManager.Instance}}"/>
+                        <BoxView Color="{StaticResource KyotoWalnut}" HeightRequest="4" WidthRequest="44" CornerRadius="2"
+                                 VerticalOptions="Center" HorizontalOptions="Center" InputTransparent="True" AutomationProperties.IsInAccessibleTree="False"/>
+                    </Grid>
+                    <Grid ColumnDefinitions="48,*,48">
+                        <ImageButton Source="kyoto_prev.png" Command="{Binding SelectPreviousMarkerCommand}" IsVisible="{Binding CanBrowseMarkers}"
+                                     Style="{StaticResource KyotoIcon}" SemanticProperties.Description="{Binding [UxPreviousPlace], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                     SemanticProperties.Hint="{Binding SelectedMarkerPosition}"/>
+                        <HorizontalStackLayout Grid.Column="1" Spacing="8" HorizontalOptions="Center" IsVisible="{Binding IsUnlockedSelection}">
+                            <ImageButton Source="kyoto_calendar.png" Style="{StaticResource KyotoIcon}" Command="{Binding AddSelectedToItineraryCommand}"
+                                         SemanticProperties.Description="{Binding [UxAddToTrip], Source={x:Static services:LocalizationResourceManager.Instance}}" ToolTipProperties.Text="{Binding [UxAddToTrip], Source={x:Static services:LocalizationResourceManager.Instance}}"/>
+                            <ImageButton Source="kyoto_direction.png" Style="{StaticResource KyotoIcon}" Command="{Binding OpenSelectedMapCommand}"
+                                         SemanticProperties.Description="{Binding [KyotoOpenMap], Source={x:Static services:LocalizationResourceManager.Instance}}" ToolTipProperties.Text="{Binding [KyotoOpenMap], Source={x:Static services:LocalizationResourceManager.Instance}}"/>
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Grid.Column="1" Spacing="8" HorizontalOptions="Center" IsVisible="{Binding IsLockedSelection}">
+                            <ImageButton Source="kyoto_explore.png" Style="{StaticResource KyotoIcon}" Command="{Binding ExploreFreeCommand}" IsVisible="{Binding CanExploreFree}"
+                                         SemanticProperties.Description="{Binding ExploreFreeText}" ToolTipProperties.Text="{Binding ExploreFreeText}"/>
+                            <ImageButton Source="kyoto_ticket.png" Style="{StaticResource KyotoIcon}" Command="{Binding RedeemPassCommand}"
+                                         SemanticProperties.Description="{Binding [KyotoAlreadyPass], Source={x:Static services:LocalizationResourceManager.Instance}}" ToolTipProperties.Text="{Binding [KyotoAlreadyPass], Source={x:Static services:LocalizationResourceManager.Instance}}"/>
+                            <ImageButton Source="kyoto_contact.png" Style="{StaticResource KyotoIcon}" IsVisible="{Binding HasContactUrl}" Command="{Binding ContactCommand}"
+                                         SemanticProperties.Description="{Binding [KyotoContact], Source={x:Static services:LocalizationResourceManager.Instance}}" ToolTipProperties.Text="{Binding [KyotoContact], Source={x:Static services:LocalizationResourceManager.Instance}}"/>
+                        </HorizontalStackLayout>
+                        <ImageButton Grid.Column="2" Source="kyoto_next.png" Command="{Binding SelectNextMarkerCommand}" IsVisible="{Binding CanBrowseMarkers}"
+                                     Style="{StaticResource KyotoIcon}" SemanticProperties.Description="{Binding [UxNextPlace], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                     SemanticProperties.Hint="{Binding SelectedMarkerPosition}"/>
+                    </Grid>
+                    <BoxView HeightRequest="1" Margin="0,8,0,0" Color="{StaticResource KyotoLine}"/>
+                </VerticalStackLayout>
+                <ScrollView x:Name="RecommendationPreviewScroll" Grid.Row="1" MaximumHeightRequest="350">
+                    <VerticalStackLayout Padding="26,0">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" IsVisible="{Binding HasError}" Margin="0,8">
+                            <Label Text="{Binding ErrorMessage}" Style="{StaticResource KyotoCaption}" VerticalOptions="Center"/>
+                            <Button Grid.Column="1" Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding RetryCommand}" Style="{StaticResource KyotoLink}"/>
+                        </Grid>
+                        <Label IsVisible="{Binding HasStatus}" Style="{StaticResource KyotoCaption}" Text="{Binding StatusMessage}" Margin="0,8"/>
+                        <Label IsVisible="{Binding HasNoMarkers}" Text="{Binding [MapNoPlaces], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource KyotoBody}" Margin="0,12"/>
+                        <VerticalStackLayout IsVisible="{Binding IsUnlockedSelection}" Spacing="10" Padding="0,16,0,24">
+                            <Label Text="{Binding SelectedRecommendation.Title}" Style="{StaticResource CardTitle}"/>
+                            <Label Style="{StaticResource KyotoCaption}" Text="{Binding SelectedSummaryText}" FontFamily="OpenSansSemibold"/>
+                            <Label Text="{Binding SelectedDescription}" IsVisible="{Binding HasSelectedDescription}" Style="{StaticResource CardBody}"/>
+                        </VerticalStackLayout>
+                        <VerticalStackLayout IsVisible="{Binding IsLockedSelection}" Spacing="12" Padding="0,16,0,24">
+                            <Label Text="{Binding [KyotoLockedTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource CardTitle}"/>
+                            <Label Text="{Binding LockedHelpText}" Style="{StaticResource CardBody}"/>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </ScrollView>
+            </Grid>
         </Grid>
-
-        <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" Color="#3D3329" HorizontalOptions="Center" VerticalOptions="Center" />
+        <Grid x:Name="CityPicker" BackgroundColor="{StaticResource KyotoLeaf}" IsVisible="{Binding IsCityPickerOpen}"
+              RowDefinitions="*,Auto" Padding="26,0,26,18" MaximumWidthRequest="480">
+            <ScrollView x:Name="CityScroll">
+                <VerticalStackLayout Padding="0,24,0,12">
+                    <Grid Margin="2,0,2,22" ColumnDefinitions="*,Auto">
+                        <Label Text="YUKU" CharacterSpacing="4" FontFamily="OpenSansSemibold" FontSize="17"
+                               TextColor="{StaticResource KyotoInk}" VerticalOptions="Center"/>
+                        <Label Grid.Column="1" Text="日本" FontFamily="serif" FontSize="19" CharacterSpacing="2"
+                               TextColor="{StaticResource KyotoBronze}" AutomationProperties.IsInAccessibleTree="False"/>
+                    </Grid>
+                    <ImageButton HorizontalOptions="End" Source="kyoto_close.png" Command="{Binding CloseCityPickerCommand}"
+                                 Style="{StaticResource KyotoIcon}" SemanticProperties.Description="{Binding [UxClose], Source={x:Static services:LocalizationResourceManager.Instance}}"/>
+                    <Label x:Name="PickerTitle" Text="{Binding [KyotoWhere], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                           Style="{StaticResource KyotoTitle}" Margin="0,10,0,22"/>
+                    <Label Text="{Binding CityPickerHelpText}" Style="{StaticResource KyotoBody}" Margin="0,0,0,28"/>
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding CityOptions}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="viewModels:FreeMapCityOption">
+                                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" MinimumHeightRequest="80">
+                                    <BoxView Grid.ColumnSpan="2" HeightRequest="1" Color="{StaticResource KyotoLine}"/>
+                                    <VerticalStackLayout Grid.Row="1" Spacing="4" Margin="2,10" VerticalOptions="Center">
+                                        <Label Text="{Binding Name}" Style="{StaticResource KyotoTitle}" FontSize="21"/>
+                                        <Label Text="{Binding CountText}" Style="{StaticResource KyotoCaption}" IsVisible="{Binding HasCounts}"/>
+                                    </VerticalStackLayout>
+                                    <Image Grid.Row="1" Grid.Column="1" Source="kyoto_arrow.png" WidthRequest="16" HeightRequest="16"
+                                           AutomationProperties.IsInAccessibleTree="False">
+                                        <Image.Triggers>
+                                            <DataTrigger TargetType="Image" Binding="{Binding IsCurrent}" Value="True">
+                                                <Setter Property="IsVisible" Value="False"/>
+                                            </DataTrigger>
+                                        </Image.Triggers>
+                                    </Image>
+                                    <Label Grid.Row="1" Grid.Column="1" Style="{StaticResource KyotoCaption}" VerticalOptions="Center"
+                                           FontFamily="OpenSansSemibold" TextColor="{StaticResource KyotoInk}" Text="{Binding [KyotoCurrent], Source={x:Static services:LocalizationResourceManager.Instance}}" IsVisible="{Binding IsCurrent}"/>
+                                    <Button Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource KyotoLink}"
+                                            SemanticProperties.Description="{Binding Name}" SemanticProperties.Hint="{Binding CountText}"
+                                            CommandParameter="{Binding City}" VerticalOptions="Fill"
+                                            Command="{Binding ChooseCityCommand, Source={RelativeSource AncestorType={x:Type viewModels:FreeMapViewModel}}}">
+                                        <Button.Triggers>
+                                            <DataTrigger TargetType="Button" Binding="{Binding IsCurrent}" Value="True">
+                                                <Setter Property="IsVisible" Value="False"/>
+                                            </DataTrigger>
+                                        </Button.Triggers>
+                                    </Button>
+                                </Grid>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                    <BoxView HeightRequest="1" Color="{StaticResource KyotoLine}"/>
+                </VerticalStackLayout>
+            </ScrollView>
+            <Button Grid.Row="1" Text="{Binding StayInCityText}" Command="{Binding CloseCityPickerCommand}" Style="{StaticResource KyotoTextAction}"/>
+        </Grid>
+        <pages:PinAccessSheet x:Name="PinSheet"/>
     </Grid>
 </ContentPage>

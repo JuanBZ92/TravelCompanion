@@ -32,12 +32,18 @@ namespace TravelCompanion.Mobile.Services
     {
         public Task LogoutAsync() => throw new NotSupportedException();
         public Func<Task> Reset { get; set; } = () => Task.CompletedTask;
+        public List<(Guid? UserId, long? Version)> Resets { get; } = [];
         public Task ResetContentAsync(Guid? userId, bool preservePendingItineraryAction = false,
-            long? expectedContextVersion = null, CancellationToken cancellationToken = default) => Reset();
+            long? expectedContextVersion = null, CancellationToken cancellationToken = default)
+        {
+            Resets.Add((userId, expectedContextVersion));
+            return Reset();
+        }
     }
     public static class BuilderSetupNavigation
     {
-        public static Task OpenAsync() => Task.CompletedTask;
+        public static Func<Task>? OnOpen { get; set; }
+        public static Task OpenAsync() => OnOpen?.Invoke() ?? Task.CompletedTask;
         public static Func<Task>? OnClose { get; set; }
         public static Task CloseAsync() => OnClose?.Invoke() ?? Task.CompletedTask;
     }

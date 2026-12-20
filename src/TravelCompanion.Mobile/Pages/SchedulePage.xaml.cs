@@ -175,8 +175,23 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
         {
             if (sessionService.IsBuilder && sessionService.RequiresTripSetup)
             {
+                var appearance = _appearanceVersion;
+                var context = sessionService.ContextVersion;
+                var newFreeTrip = sessionService.IsFreeMapPreview && sessionService.CurrentTripId is null;
                 // Let Shell finish selecting the tab before opening the setup route.
                 await Task.Yield();
+                if (newFreeTrip)
+                {
+                    // Like first login, present over the map. Returning to this empty
+                    // tab on cancel would fire OnAppearing and reopen setup.
+                    bool CanStart() => context == sessionService.ContextVersion
+                        && sessionService.HasSession && sessionService.HasKnownValidAccess
+                        && sessionService.IsFreeMapPreview && sessionService.RequiresTripSetup
+                        && sessionService.CurrentTripId is null;
+                    if (!CanStart() || appearance != _appearanceVersion || Shell.Current.CurrentPage != this) return;
+                    await Shell.Current.GoToAsync("//main/map");
+                    if (!CanStart() || Shell.Current.CurrentPage is not FreeMapPage) return;
+                }
                 await TravelCompanion.Mobile.Services.BuilderSetupNavigation.OpenAsync();
                 return;
             }

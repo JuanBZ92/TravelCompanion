@@ -4,11 +4,18 @@ namespace TravelCompanion.Mobile.Services;
 
 public static class BuilderSetupNavigation
 {
-    public static Task OpenAsync()
+    private static int _opening;
+
+    public static async Task OpenAsync()
     {
-        var navigation = Shell.Current.Navigation;
-        if (navigation.ModalStack.OfType<BuilderSetupPage>().Any()) return Task.CompletedTask;
-        return navigation.PushModalAsync(MauiProgram.Services.GetRequiredService<BuilderSetupPage>());
+        if (Interlocked.Exchange(ref _opening, 1) != 0) return;
+        try
+        {
+            var navigation = Shell.Current.Navigation;
+            if (navigation.ModalStack.OfType<BuilderSetupPage>().Any()) return;
+            await navigation.PushModalAsync(MauiProgram.Services.GetRequiredService<BuilderSetupPage>());
+        }
+        finally { Interlocked.Exchange(ref _opening, 0); }
     }
 
     public static async Task CloseAsync()

@@ -248,7 +248,7 @@ public sealed partial class JournalViewModel(MobileBootstrapStore bootstrapStore
         AddMemoryCommand.NotifyCanExecuteChanged();
     }
     [RelayCommand] private Task OpenAccountAsync() => sessions.IsFreeMapPreview
-        ? BuilderSetupNavigation.OpenAsync() : Shell.Current.GoToAsync("//main/account");
+        ? BuilderSetupNavigation.OpenAsync() : Shell.Current.GoToAsync("//main/access/account");
     [RelayCommand] private async Task OpenPhotoAsync(JournalThumbnail? photo)
     {
         if (opening || photo is null || renderedScope is not { } scope || !store.IsCurrent(scope)

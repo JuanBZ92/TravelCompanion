@@ -58,6 +58,50 @@ public sealed class FreeMapStoreTests
     }
 
     [Fact]
+    public async Task Cached_city_totals_are_scoped_and_mismatched_cities_are_not_saved()
+    {
+        var (store, api, disk, session) = await Setup();
+        await store.RefreshCityAsync("token", "tokyo");
+        Assert.Equal((0, 0), store.KnownCounts("tokyo"));
+        Assert.Null(store.KnownCounts("kyoto"));
+        Assert.Null(await store.RefreshCityAsync("token", "kyoto"));
+        Assert.Equal(1, disk.Writes);
+        Assert.Null(await store.GetCachedCityAsync("kyoto"));
+        api.FetchCity = () => Task.FromResult<FreeMapPreviewDto?>(Preview with
+        {
+            City = Preview.City with { Slug = "kyoto", Name = "Kyoto" }, LockedCount = 1,
+            Markers = [new("kyoto-1", 35, 136, FreeMapMarkerAccess.Locked, null)]
+        });
+        await store.RefreshCityAsync("token", "kyoto");
+        Assert.Equal((0, 1), store.KnownCounts("kyoto"));
+        Assert.True(store.HasFreshSnapshot("tokyo"));
+        session.ExpireIfCurrent(session.ContextVersion);
+        Assert.Null(store.KnownCounts("kyoto"));
+        Assert.False(store.HasFreshSnapshot("tokyo"));
+        Assert.Null(await store.GetCachedCityAsync("tokyo"));
+        await session.SaveAsync(new(Guid.NewGuid(), "new@example.test", "Test", false, "other-token", Guid.NewGuid()));
+        Assert.Null(store.KnownCounts("kyoto"));
+        Assert.Null(await store.GetCachedCityAsync("kyoto"));
+    }
+
+    [Fact]
+    public async Task Late_denial_does_not_invalidate_the_new_sessions_fresh_preview()
+    {
+        var (store, api, disk, session) = await Setup();
+        var pending = new TaskCompletionSource<FreeMapPreviewDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        api.FetchCity = () => pending.Task;
+        var previous = store.RefreshCityAsync("token", "tokyo");
+        await session.SaveAsync(new(Guid.NewGuid(), "new@example.test", "Test", false, "other-token", Guid.NewGuid()));
+        api.FetchCity = () => Task.FromResult<FreeMapPreviewDto?>(Preview);
+        await store.RefreshCityAsync("other-token", "tokyo");
+        pending.SetException(new HttpRequestException("expired", null, System.Net.HttpStatusCode.Unauthorized));
+        Assert.Null(await previous);
+        Assert.True(session.HasKnownValidAccess);
+        Assert.True(store.HasFreshSnapshot("tokyo"));
+        Assert.Single(disk.Entries);
+    }
+
+    [Fact]
     public async Task Legacy_map_with_displaced_markers_is_never_reused()
     {
         var (store, api, disk, session) = await Setup();

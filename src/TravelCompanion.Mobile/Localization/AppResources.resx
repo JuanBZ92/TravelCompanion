@@ -1140,4 +1140,64 @@ Your way.</value></data>
   <data name="PlaceUnavailable" xml:space="preserve"><value>This place is no longer available with your current access.</value></data>
   <data name="PlaceOffline" xml:space="preserve"><value>We couldn't refresh this place. You're viewing the last saved details.</value></data>
   <data name="ItemReminderPreviewOnly" xml:space="preserve"><value>You can preview reminder times here. Notifications are disabled in this version.</value></data>
+  <data name="KyotoLoginTitle" xml:space="preserve"><value>Japan, at your pace.</value></data>
+  <data name="KyotoLoginDescription" xml:space="preserve"><value>Choose a city, save places you like and plan your trip as you go.</value></data>
+  <data name="KyotoLoginFree" xml:space="preserve"><value>Free, no account needed.</value></data>
+  <data name="KyotoLoginCreate" xml:space="preserve"><value>Create my trip</value></data>
+  <data name="KyotoLoginExisting" xml:space="preserve"><value>I already have a PIN</value></data>
+  <data name="KyotoLoginOptions" xml:space="preserve"><value>More options</value></data>
+  <data name="KyotoLoginHideOptions" xml:space="preserve"><value>Hide options</value></data>
+  <data name="KyotoLoginUnavailable" xml:space="preserve"><value>We couldn&apos;t start your free trip. Please try again.</value></data>
+  <data name="KyotoPinTitle" xml:space="preserve"><value>Return to your trip</value></data>
+  <data name="KyotoPinInstructions" xml:space="preserve"><value>Enter the 4- or 6-digit PIN you received to open your trip.</value></data>
+  <data name="KyotoPinOpen" xml:space="preserve"><value>Open my trip</value></data>
+  <data name="KyotoPinRecover" xml:space="preserve"><value>Recover my PIN by email</value></data>
+  <data name="KyotoPinClose" xml:space="preserve"><value>Close PIN entry</value></data>
+  <data name="KyotoPinInvalid" xml:space="preserve"><value>Enter a 4- or 6-digit PIN.</value></data>
+  <data name="KyotoExplore" xml:space="preserve"><value>Explore</value></data>
+  <data name="KyotoHavePin" xml:space="preserve"><value>I have a PIN</value></data>
+  <data name="KyotoDiary" xml:space="preserve"><value>Journal</value></data>
+  <data name="KyotoLockedTitle" xml:space="preserve"><value>A stop with a pass</value></data>
+  <data name="KyotoAlreadyPass" xml:space="preserve"><value>I already have a pass</value></data>
+  <data name="KyotoContact" xml:space="preserve"><value>Contact YUKU</value></data>
+  <data name="KyotoWhere" xml:space="preserve"><value>Where to?</value></data>
+  <data name="KyotoCurrent" xml:space="preserve"><value>Current</value></data>
+  <data name="KyotoFreeLabel" xml:space="preserve"><value>Free</value></data>
+  <data name="KyotoOpenMap" xml:space="preserve"><value>Open in Google Maps</value></data>
+  <data name="KyotoCluster" xml:space="preserve"><value>{0} places with a pass</value></data>
+  <data name="KyotoMapLoading" xml:space="preserve"><value>Loading map…</value></data>
+  <data name="KyotoFreeExploreOne" xml:space="preserve"><value>See 1 free place</value></data>
+  <data name="KyotoFreeExploreMany" xml:space="preserve"><value>See {0} free places</value></data>
+  <data name="KyotoFreeChangeCity" xml:space="preserve"><value>Choose another city</value></data>
+  <data name="KyotoFreeStay" xml:space="preserve"><value>Stay in {0}</value></data>
+  <data name="KyotoFreeLockedOne" xml:space="preserve"><value>This stop is part of the Japan Pass. There’s also 1 free place to explore in {0}.</value></data>
+  <data name="KyotoFreeLockedMany" xml:space="preserve"><value>This stop is part of the Japan Pass. There are also {0} free places to explore in {1}.</value></data>
+  <data name="KyotoFreeOnlyPass" xml:space="preserve"><value>All the stops in {0} require a pass.</value></data>
+  <data name="KyotoFreePickHelp" xml:space="preserve"><value>All the stops in {0} require a pass. You can explore another city or stay here.</value></data>
+  <data name="KyotoFreeNoAccess" xml:space="preserve"><value>You no longer have access to this map.</value></data>
+  <data name="KyotoFreePlace" xml:space="preserve"><value>Place</value></data>
+  <data name="KyotoFreeTemple" xml:space="preserve"><value>Temple</value></data>
+  <data name="KyotoFreeShrine" xml:space="preserve"><value>Shrine</value></data>
+  <data name="KyotoFreeMuseum" xml:space="preserve"><value>Museum</value></data>
+  <data name="KyotoFreeGarden" xml:space="preserve"><value>Garden</value></data>
+  <data name="KyotoFreePark" xml:space="preserve"><value>Park</value></data>
+  <data name="KyotoFreeCafe" xml:space="preserve"><value>Café</value></data>
+  <data name="KyotoFreeRestaurant" xml:space="preserve"><value>Restaurant</value></data>
+  <data name="KyotoFreeMarket" xml:space="preserve"><value>Market</value></data>
+  <data name="KyotoFreeWalk" xml:space="preserve"><value>Walk</value></data>
+  <data name="KyotoFreeViewpoint" xml:space="preserve"><value>Viewpoint</value></data>
+  <data name="KyotoFreeAttraction" xml:space="preserve"><value>Attraction</value></data>
+  <data name="KyotoFreeHistory" xml:space="preserve"><value>History</value></data>
+  <data name="KyotoFreeDistrict" xml:space="preserve"><value>Neighborhood</value></data>
+  <data name="KyotoSetupTitle" xml:space="preserve"><value>Your trip to Japan</value></data>
+  <data name="KyotoSetupDescription" xml:space="preserve"><value>Let’s start with the dates and the first city. The rest can wait.</value></data>
+  <data name="KyotoSetupClose" xml:space="preserve"><value>Close trip setup</value></data>
+  <data name="KyotoSetupFirstCity" xml:space="preserve"><value>First city</value></data>
+  <data name="KyotoSetupChange" xml:space="preserve"><value>Change</value></data>
+  <data name="KyotoSetupHotel" xml:space="preserve"><value>Add accommodation</value></data>
+  <data name="KyotoSetupOptional" xml:space="preserve"><value>Optional</value></data>
+  <data name="KyotoSetupAddCity" xml:space="preserve"><value>Add another city</value></data>
+  <data name="KyotoSetupVerify" xml:space="preserve"><value>We couldn&apos;t confirm the save. Try again to check the trip first. Your edits are still here.</value></data>
+  <data name="KyotoSetupHotelLimit" xml:space="preserve"><value>Check the accommodation. Use up to 180 characters for its name and 300 for its address. If needed, enter it manually.</value></data>
+  <data name="KyotoSetupCityLimit" xml:space="preserve"><value>Use up to 120 characters for each city.</value></data>
 </root>

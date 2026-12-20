@@ -3,7 +3,9 @@ namespace TravelCompanion.Mobile
     // Native Shell is a platform boundary; authentication and routing remain production code.
     public class AppShell : Shell
     {
-        public static string GetAuthenticatedLandingRoute(Services.AuthSessionService _) => "//main/schedule";
+        public static Func<Services.AuthSessionService, string>? LandingRoute { get; set; }
+        public static string GetAuthenticatedLandingRoute(Services.AuthSessionService session) =>
+            LandingRoute?.Invoke(session) ?? "//main/schedule";
         public int SessionTabUpdates { get; private set; }
         public void ApplySessionTabs(Services.AuthSessionService _) => SessionTabUpdates++;
         public Task SignOutAsync() => Task.CompletedTask;

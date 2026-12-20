@@ -33,6 +33,42 @@ public partial class BuilderSetupPage : ContentPage
             EditorialUi.RevealError(FormScroll, ValidationMessage);
     }
 
+    private void OnDatesSizeChanged(object? sender, EventArgs e)
+    {
+        if (sender is not Grid { Width: > 0, IsVisible: true } dates || dates.Children.Count != 2) return;
+        var first = (View)dates.Children[0];
+        var second = (View)dates.Children[1];
+        if (first.Handler is null || second.Handler is null) return;
+        static double WidthFor(IView view) => view.Measure(double.PositiveInfinity, double.PositiveInfinity).Width;
+        var stack = Math.Max(WidthFor(first), WidthFor(second)) * 2 + dates.ColumnSpacing > dates.Width;
+        if ((Grid.GetRow(second) == 1) == stack) return;
+        Grid.SetRow(second, stack ? 1 : 0);
+        Grid.SetColumn(second, stack ? 0 : 1);
+        Grid.SetColumnSpan(first, stack ? 2 : 1);
+        Grid.SetColumnSpan(second, stack ? 2 : 1);
+        dates.RowSpacing = stack ? 12 : 0;
+    }
+
+    private void OnTripFieldLoaded(object? sender, EventArgs e)
+    {
+        if (sender is View field) SetNativeUnderlineHidden(field, _viewModel.IsFree);
+    }
+
+    private void OnTripFieldUnloaded(object? sender, EventArgs e)
+    {
+        if (sender is View field) SetNativeUnderlineHidden(field, false);
+    }
+
+    partial void SetNativeUnderlineHidden(View field, bool hidden);
+
+    private void OnChangeCity(object? sender, EventArgs e)
+    {
+        if (sender is not Button { CommandParameter: Entry city }) return;
+        if (!city.IsFocused && !city.Focus()) return;
+        city.CursorPosition = 0;
+        city.SelectionLength = city.Text?.Length ?? 0;
+    }
+
     private async void OnHotelTextChanged(object? sender, TextChangedEventArgs e)
     {
         if (sender is not Entry { IsFocused: true, BindingContext: BuilderSegmentViewModel current }
@@ -86,7 +122,7 @@ public partial class BuilderSetupPage : ContentPage
         if (suggestion is null) return;
 
         var segment = _viewModel.Segments.FirstOrDefault(candidate =>
-            candidate.HotelSuggestions.Any(item => item.PlaceId == suggestion.PlaceId));
+            candidate.HotelSuggestions.Any(item => ReferenceEquals(item, suggestion)));
         if (segment is null) return;
 
         await _viewModel.SelectHotelAsync(segment, suggestion);

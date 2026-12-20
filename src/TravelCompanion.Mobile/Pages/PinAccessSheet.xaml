@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:viewModels="clr-namespace:TravelCompanion.Mobile.ViewModels"
+             xmlns:services="clr-namespace:TravelCompanion.Mobile.Services"
+             x:Class="TravelCompanion.Mobile.Pages.PinAccessSheet"
+             x:DataType="viewModels:LoginViewModel" IsVisible="False">
+    <Grid>
+        <BoxView BackgroundColor="Transparent" Color="#4A4A2F20" AutomationProperties.IsInAccessibleTree="False">
+            <BoxView.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnClose" />
+            </BoxView.GestureRecognizers>
+        </BoxView>
+        <Border x:Name="Panel" BackgroundColor="{StaticResource KyotoLeaf}" StrokeThickness="0" StrokeShape="RoundRectangle 30,30,0,0"
+                VerticalOptions="End" HeightRequest="478" MaximumWidthRequest="480" Padding="0">
+            <Grid RowDefinitions="Auto,*">
+                <Grid x:Name="SheetHeader" Padding="0,13,0,18">
+                    <BoxView Color="{StaticResource KyotoWalnut}" HeightRequest="4" WidthRequest="44" CornerRadius="2"
+                             HorizontalOptions="Center" VerticalOptions="Start" AutomationProperties.IsInAccessibleTree="False" />
+                    <ImageButton Style="{StaticResource KyotoIcon}" Source="kyoto_close.png" Margin="0,9,17,0"
+                                 HorizontalOptions="End" VerticalOptions="Start" Clicked="OnClose"
+                                 SemanticProperties.Description="{Binding [KyotoPinClose], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                </Grid>
+                <ScrollView x:Name="SheetScroll" Grid.Row="1">
+                    <VerticalStackLayout x:Name="SheetBody" VerticalOptions="Start" Padding="28,0,28,30" Spacing="12">
+                        <Label x:Name="Heading" Style="{StaticResource KyotoTitle}"
+                               Text="{Binding [KyotoPinTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                        <Label Style="{StaticResource KyotoBody}" Margin="0,8,0,12"
+                               Text="{Binding [KyotoPinInstructions], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                        <Border BackgroundColor="{StaticResource KyotoPaper}" Stroke="{StaticResource KyotoCedar}"
+                                StrokeThickness="1.5" StrokeShape="RoundRectangle 12" Padding="14,2" MinimumHeightRequest="56">
+                            <Entry x:Name="PinEntry" Text="{Binding Pin}" Keyboard="Numeric" MaxLength="6" IsPassword="True"
+                                   ReturnType="Go" ReturnCommand="{Binding LoginCommand}" IsEnabled="{Binding IsNotBusy}"
+                                   IsTextPredictionEnabled="False" IsSpellCheckEnabled="False" BackgroundColor="Transparent"
+                                   FontSize="22" CharacterSpacing="5" TextColor="{StaticResource KyotoInk}"
+                                   Placeholder="PIN" PlaceholderColor="{StaticResource KyotoSepia}" MinimumHeightRequest="48"
+                                   SemanticProperties.Hint="{Binding [KyotoPinInstructions], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                        </Border>
+                        <Label x:Name="PinError" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}"
+                               Style="{StaticResource KyotoCaption}" TextColor="{StaticResource KyotoInk}" />
+                        <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" Color="{StaticResource KyotoCedar}" />
+                        <Button Style="{StaticResource KyotoPrimary}" Margin="0,10,0,0" IsEnabled="{Binding IsNotBusy}"
+                                Command="{Binding LoginCommand}" Text="{Binding [KyotoPinOpen], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                        <Button Style="{StaticResource KyotoTextAction}" IsEnabled="{Binding IsNotBusy}"
+                                Command="{Binding RecoverWithEmailCommand}" Text="{Binding [KyotoPinRecover], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                        <Button Style="{StaticResource KyotoLink}" IsEnabled="{Binding IsNotBusy}" IsVisible="{Binding CanUseBiometricUnlock}"
+                                Command="{Binding UnlockWithBiometricsCommand}" Text="{Binding [LoginBiometric], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                    </VerticalStackLayout>
+                </ScrollView>
+            </Grid>
+        </Border>
+    </Grid>
+</ContentView>

@@ -10,13 +10,16 @@ public partial class AppShell : Shell
     private int _pendingMutationCount;
     private readonly NavigationTrail _tabHistory = new();
     private bool _returningToTab;
+    private bool _freeTabs;
+    private bool _freeSetupPending;
 
     protected override void OnNavigated(ShellNavigatedEventArgs args)
     {
         base.OnNavigated(args);
-        var route = CurrentItem?.CurrentItem?.CurrentItem?.Route;
+        var section = CurrentItem?.CurrentItem;
+        var route = section == MapTab ? "map" : section == AccessTab ? "access" : section?.CurrentItem?.Route;
         if (CurrentItem?.Route != "main") { _tabHistory.Clear(); return; }
-        if (!_returningToTab && route is not null && route != "logout") _tabHistory.Visit(route);
+        if (!_returningToTab && route is not null && route != "logout") _tabHistory.Visit(route, _freeSetupPending);
     }
 
     public async Task<bool> TryPreviousTabAsync()
@@ -55,10 +58,6 @@ public partial class AppShell : Shell
         var sessionService = MauiProgram.Services.GetRequiredService<AuthSessionService>();
         sessionService.StateChanged += OnSessionStateChanged;
         MauiProgram.Services.GetRequiredService<OfflineSyncCoordinator>().PendingCountChanged += OnPendingCountChanged;
-        if (sessionService.IsFreeMapPreview)
-        {
-            FreeMapTab.Content ??= MauiProgram.Services.GetRequiredService<FreeMapPage>();
-        }
         ApplySessionTabs(sessionService);
 
         if (sessionService.HasSession)
@@ -72,7 +71,9 @@ public partial class AppShell : Shell
 
     public void ApplySessionTabs(AuthSessionService sessionService)
     {
-        FreeMapTab.IsVisible = false;
+        _freeSetupPending = sessionService.IsFreeMapPreview && sessionService.RequiresTripSetup
+            && sessionService.CurrentTripId is null;
+        ApplyFreeAppearance(sessionService.HasSession && sessionService.IsFreeMapPreview);
         if (!sessionService.HasSession)
         {
             _tabHistory.Clear();
@@ -83,19 +84,44 @@ public partial class AppShell : Shell
         // previous section while switching tabs or leaving the authenticated shell.
         SetSectionVisible(ScheduleTab, !sessionService.IsFreeMapPreview || sessionService.IsBuilder);
         SetSectionVisible(AssistantTab, sessionService.IsBuilder || sessionService.CanUseAssistant);
-        SetSectionVisible(PassTab, sessionService.IsFreeMapPreview);
-        SetSectionVisible(AccountTab, !sessionService.IsFreeMapPreview);
-        if (sessionService.IsFreeMapPreview && MapTab.Content is not FreeMapPage)
-        {
-            MapTab.ContentTemplate = null;
-            MapTab.Content = new FreeMapPage();
-        }
-        else if (!sessionService.IsFreeMapPreview && MapTab.Content is FreeMapPage)
-        {
-            MapTab.ContentTemplate = null;
-            MapTab.Content = MauiProgram.Services.GetRequiredService<MapPage>();
-        }
+        // Android caches native pages per ShellContent. Replacing Content in a
+        // mounted section can leave the outgoing Free page visible after PIN login.
+        SelectContent(MapTab, PaidMapContent, PreviewMapContent, sessionService.IsFreeMapPreview);
+        SelectContent(AccessTab, AccountTab, PassTab, sessionService.IsFreeMapPreview);
         MainTabs.IsVisible = true;
+    }
+
+    private static void SelectContent(Tab tab, ShellContent paid, ShellContent preview, bool free)
+    {
+        var (active, inactive) = free ? (preview, paid) : (paid, preview);
+        active.IsVisible = true;
+        tab.CurrentItem = active;
+        inactive.IsVisible = false;
+    }
+
+    private void ApplyFreeAppearance(bool free)
+    {
+        if (_freeTabs == free) return;
+        _freeTabs = free;
+        _tabHistory.Clear();
+        // Android can retain the previous bar's colors when an attached property
+        // is cleared. Restore both light and dark values for paid sessions.
+        SetTabColor(TabBarBackgroundColorProperty, "KyotoLeaf", "AccentSoft", "NightSurface");
+        SetTabColor(TabBarForegroundColorProperty, "KyotoTabActive", "Accent", "PrimaryDark");
+        SetTabColor(TabBarTitleColorProperty, "KyotoTabActive", "Accent", "Paper");
+        SetTabColor(TabBarUnselectedColorProperty, "KyotoTabInactive", "Muted", "NightMuted");
+        ScheduleTab.Icon = free ? "kyoto_trip.png" : "tab_trip.svg";
+        MapTab.Icon = free ? "kyoto_map.png" : "tab_map.svg";
+        AssistantTab.Icon = free ? "kyoto_assistant.png" : "tab_ideas.svg";
+        JournalTab.Icon = free ? "kyoto_diary.png" : "tab_journal.svg";
+        AccessTab.Icon = free ? "kyoto_pass.png" : "tab_account.svg";
+        ApplyLocalizedTitles();
+
+        void SetTabColor(BindableProperty property, string key, string light, string dark)
+        {
+            var resources = Application.Current!.Resources;
+            MainTabs.SetAppThemeColor(property, (Color)resources[free ? key : light], (Color)resources[free ? key : dark]);
+        }
     }
 
     private static void SetSectionVisible(ShellContent content, bool visible) =>
@@ -214,13 +240,12 @@ public partial class AppShell : Shell
         LoginTab.Title = resources["TabLogin"];
         BiometricUnlockTab.Title = resources["TabBiometricUnlock"];
         ChangePasswordTab.Title = resources["TabChangePassword"];
-        FreeMapTab.Title = resources["TabMap"];
         MapTab.Title = resources["TabMap"];
         ScheduleTab.Title = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "es" ? "Viaje" : "Trip";
         AssistantTab.Title = _pendingMutationCount > 0
             ? $"{resources["TabAssistant"]} ({_pendingMutationCount})"
             : resources["TabAssistant"];
-        AccountTab.Title = resources["TabAccount"];
-        PassTab.Title = resources["PaywallPageTitle"];
+        AccessTab.Title = _freeTabs ? resources["PaywallPageTitle"] : resources["TabAccount"];
+        JournalTab.Title = _freeTabs ? resources["KyotoDiary"] : "Journal";
     }
 }

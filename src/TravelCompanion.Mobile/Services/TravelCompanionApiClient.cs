@@ -249,6 +249,8 @@ public sealed partial class TravelCompanionApiClient
     {
         using var request = CreateAuthorizedRequest(HttpMethod.Get, "api/mobile/free-map/cities", token);
         using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+            response.EnsureSuccessStatusCode();
         if (!response.IsSuccessStatusCode)
         {
             return null;
@@ -269,6 +271,8 @@ public sealed partial class TravelCompanionApiClient
             $"api/mobile/free-map/{Uri.EscapeDataString(citySlug)}",
             token);
         using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+            response.EnsureSuccessStatusCode();
         if (!response.IsSuccessStatusCode)
         {
             return null;

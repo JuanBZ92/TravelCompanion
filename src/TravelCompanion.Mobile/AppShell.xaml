@@ -28,12 +28,6 @@
         ContentTemplate="{DataTemplate pages:ChangePasswordPage}"
         Route="change-password" />
 
-    <ShellContent
-        x:Name="FreeMapTab"
-        Title="Map"
-        ContentTemplate="{DataTemplate pages:FreeMapPage}"
-        Route="free-map" />
-
     <TabBar x:Name="MainTabs" Route="main">
         <ShellContent
             x:Name="ScheduleTab"
@@ -42,12 +36,10 @@
             ContentTemplate="{DataTemplate pages:SchedulePage}"
             Route="schedule" />
 
-        <ShellContent
-            x:Name="MapTab"
-            Title="Map"
-            Icon="tab_map.svg"
-            ContentTemplate="{DataTemplate pages:MapPage}"
-            Route="map" />
+        <Tab x:Name="MapTab" Title="Map" Icon="tab_map.svg" Route="map">
+            <ShellContent x:Name="PaidMapContent" ContentTemplate="{DataTemplate pages:MapPage}" />
+            <ShellContent x:Name="PreviewMapContent" IsVisible="False" ContentTemplate="{DataTemplate pages:FreeMapPage}" />
+        </Tab>
 
         <ShellContent
             x:Name="AssistantTab"
@@ -59,14 +51,10 @@
         <ShellContent x:Name="JournalTab" Title="Journal" Icon="tab_journal.svg"
                       ContentTemplate="{DataTemplate pages:JournalPage}" Route="journal" />
 
-        <ShellContent
-            x:Name="AccountTab"
-            Title="Cuenta"
-            Icon="tab_account.svg"
-            ContentTemplate="{DataTemplate pages:AccountPage}"
-            Route="account" />
-        <ShellContent x:Name="PassTab" Title="Pase Japón" Icon="tab_pass.svg"
-                      ContentTemplate="{DataTemplate pages:PaywallPage}" Route="pass" />
+        <Tab x:Name="AccessTab" Route="access" Title="Cuenta" Icon="tab_account.svg">
+            <ShellContent x:Name="AccountTab" ContentTemplate="{DataTemplate pages:AccountPage}" Route="account"/>
+            <ShellContent x:Name="PassTab" IsVisible="False" ContentTemplate="{DataTemplate pages:PaywallPage}" Route="pass"/>
+        </Tab>
     </TabBar>
 
 </Shell>

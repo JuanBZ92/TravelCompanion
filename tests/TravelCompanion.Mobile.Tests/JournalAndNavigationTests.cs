@@ -145,6 +145,25 @@ public sealed class JournalAndNavigationTests
     }
 
     [Fact]
+    public void Cancelling_Free_setup_does_not_leave_a_trip_tab_that_reopens_the_modal()
+    {
+        var history = new NavigationTrail();
+        history.Visit("map", freeSetupPending: true);
+        history.Visit("schedule", freeSetupPending: true);
+        history.Visit("map", freeSetupPending: true);
+        Assert.Null(history.Previous);
+
+        history.Visit("journal", freeSetupPending: true);
+        history.Visit("schedule", freeSetupPending: true);
+        history.Visit("map", freeSetupPending: true);
+        Assert.Equal("journal", history.Previous);
+
+        history.Visit("schedule", freeSetupPending: false);
+        history.Visit("map", freeSetupPending: false);
+        Assert.Equal("schedule", history.Previous);
+    }
+
+    [Fact]
     public void Closing_requires_two_root_back_presses_within_two_seconds()
     {
         var guard = new ExitBackPressGuard();

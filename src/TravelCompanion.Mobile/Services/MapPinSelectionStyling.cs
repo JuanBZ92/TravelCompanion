@@ -33,7 +33,8 @@ public static class MapPinSelectionStyling
 
                 if (recommendationPin.BindingContext is FreeMapMarkerDto marker)
                 {
-                    FreeMapPinIcons.Apply(handler.PlatformView, FreeMapPinStyle.For(marker.Access, recommendationPin.IsSelected));
+                    FreeMapPinIcons.Apply(handler.PlatformView, FreeMapPinStyle.For(marker.Access, recommendationPin.IsSelected),
+                        recommendationPin.ClusterCount, recommendationPin.BadgeBelowAnchor);
                     return;
                 }
 

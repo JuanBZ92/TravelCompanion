@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+    <!-- Explicit keys only. Paid pages retain the editorial application theme. -->
+    <Color x:Key="KyotoLeaf">#FFFAF2</Color>
+    <Color x:Key="KyotoPaper">#F8F1E5</Color>
+    <Color x:Key="KyotoInk">#412E24</Color>
+    <Color x:Key="KyotoSepia">#705B4B</Color>
+    <Color x:Key="KyotoLine">#DECEB7</Color>
+    <Color x:Key="KyotoCedar">#8C6250</Color>
+    <Color x:Key="KyotoIvory">#FFF9EF</Color>
+    <Color x:Key="KyotoLinen">#EFE1CF</Color>
+    <Color x:Key="KyotoCocoa">#684E3D</Color>
+    <Color x:Key="KyotoBronze">#7E6643</Color>
+    <Color x:Key="KyotoWalnut">#776255</Color>
+    <Color x:Key="KyotoFieldLine">#AE8F71</Color>
+    <Color x:Key="KyotoTabActive">#84472F</Color>
+    <Color x:Key="KyotoTabInactive">#695649</Color>
+
+    <Style x:Key="KyotoBody" TargetType="Label">
+        <Setter Property="FontFamily" Value="OpenSansRegular"/>
+        <Setter Property="FontSize" Value="16"/>
+        <Setter Property="TextColor" Value="{StaticResource KyotoCocoa}"/>
+        <Setter Property="LineHeight" Value="1.2"/>
+        <Setter Property="LineBreakMode" Value="WordWrap"/>
+    </Style>
+    <Style x:Key="KyotoCaption" TargetType="Label" BasedOn="{StaticResource KyotoBody}">
+        <Setter Property="FontSize" Value="14"/>
+    </Style>
+    <Style x:Key="KyotoTitle" TargetType="Label" BasedOn="{StaticResource KyotoBody}">
+        <Setter Property="FontFamily" Value="serif"/>
+        <Setter Property="FontSize" Value="30"/>
+        <Setter Property="LineHeight" Value="1.05"/>
+        <Setter Property="TextColor" Value="{StaticResource KyotoInk}"/>
+        <Setter Property="SemanticProperties.HeadingLevel" Value="Level1"/>
+    </Style>
+    <Style x:Key="KyotoLink" TargetType="Button">
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="FontFamily" Value="OpenSansSemibold"/>
+        <Setter Property="TextColor" Value="{StaticResource KyotoCocoa}"/>
+        <Setter Property="BackgroundColor" Value="Transparent"/>
+        <Setter Property="MinimumWidthRequest" Value="48"/>
+        <Setter Property="MinimumHeightRequest" Value="48"/>
+        <Setter Property="Padding" Value="8,6"/>
+        <Setter Property="BorderWidth" Value="0"/>
+        <Setter Property="CornerRadius" Value="13"/>
+        <Setter Property="LineBreakMode" Value="WordWrap"/>
+        <Setter Property="VisualStateManager.VisualStateGroups">
+            <VisualStateGroupList>
+                <VisualStateGroup x:Name="CommonStates">
+                    <VisualState x:Name="Normal" />
+                    <VisualState x:Name="Pressed">
+                        <VisualState.Setters>
+                            <Setter Property="BackgroundColor" Value="{StaticResource KyotoCocoa}" />
+                            <Setter Property="TextColor" Value="{StaticResource KyotoIvory}" />
+                        </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Disabled">
+                        <VisualState.Setters>
+                            <Setter Property="BackgroundColor" Value="{StaticResource KyotoPaper}"/>
+                            <Setter Property="TextColor" Value="{StaticResource KyotoSepia}"/>
+                            <Setter Property="BorderWidth" Value="1"/>
+                            <Setter Property="BorderColor" Value="{StaticResource KyotoLine}"/>
+                        </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Focused">
+                        <VisualState.Setters>
+                            <Setter Property="BorderColor" Value="{StaticResource KyotoInk}"/>
+                            <Setter Property="BorderWidth" Value="2"/>
+                        </VisualState.Setters>
+                    </VisualState>
+                </VisualStateGroup>
+            </VisualStateGroupList>
+        </Setter>
+    </Style>
+    <Style x:Key="KyotoPrimary" TargetType="Button" BasedOn="{StaticResource KyotoLink}">
+        <Setter Property="FontSize" Value="16"/>
+        <Setter Property="Padding" Value="16,12"/>
+        <Setter Property="MinimumHeightRequest" Value="54"/>
+        <Setter Property="TextColor" Value="{StaticResource KyotoIvory}"/>
+        <Setter Property="BackgroundColor" Value="{StaticResource KyotoCedar}"/>
+    </Style>
+    <Style x:Key="KyotoTextAction" TargetType="Button" BasedOn="{StaticResource KyotoLink}">
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="TextColor" Value="{StaticResource KyotoInk}"/>
+    </Style>
+    <Style x:Key="KyotoSecondary" TargetType="Button" BasedOn="{StaticResource KyotoTextAction}">
+        <Setter Property="Padding" Value="16,10"/>
+        <Setter Property="MinimumHeightRequest" Value="50"/>
+        <Setter Property="BorderColor" Value="{StaticResource KyotoLine}"/>
+        <Setter Property="BorderWidth" Value="1"/>
+    </Style>
+    <Style x:Key="KyotoIcon" TargetType="ImageButton">
+        <Setter Property="BackgroundColor" Value="Transparent"/>
+        <Setter Property="HeightRequest" Value="48"/>
+        <Setter Property="WidthRequest" Value="48"/>
+        <Setter Property="Padding" Value="12"/>
+        <Setter Property="CornerRadius" Value="12"/>
+        <Style.Triggers>
+            <Trigger TargetType="ImageButton" Property="IsFocused" Value="True">
+                <Setter Property="BorderColor" Value="{StaticResource KyotoInk}"/>
+                <Setter Property="BorderWidth" Value="2"/>
+            </Trigger>
+            <Trigger TargetType="ImageButton" Property="IsPressed" Value="True">
+                <Setter Property="BackgroundColor" Value="{StaticResource KyotoLinen}"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+</ResourceDictionary>

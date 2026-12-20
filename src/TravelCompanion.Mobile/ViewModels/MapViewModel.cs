@@ -313,22 +313,35 @@ public sealed partial class MapViewModel(
     [RelayCommand]
     private async Task AddToItineraryAsync(RecommendationDto? recommendation)
     {
-        if (recommendation is null || !IsUnlocked(recommendation))
-        {
-            return;
-        }
+        if (recommendation is null || !IsUnlocked(recommendation)) return;
+        await RouteToItineraryAsync(recommendation);
+    }
 
-        if (!sessionService.CanEditItinerary)
+    // The Free map never loads this ViewModel's paid catalog or its grants.
+    // Its preview authorizes only a recommendation that is free without grants.
+    internal Task AddFreePlaceAsync(RecommendationDto recommendation) =>
+        sessionService.IsFreeMapPreview && sessionService.HasSession && sessionService.HasKnownValidAccess
+        && CatalogAccess.Allows(null, recommendation)
+            ? RouteToItineraryAsync(recommendation) : Task.CompletedTask;
+
+    private async Task RouteToItineraryAsync(RecommendationDto recommendation)
+    {
+        var requiresPass = !sessionService.CanEditItinerary;
+        if (requiresPass || sessionService.RequiresTripSetup)
         {
             pendingStore.Set(recommendation);
-            await PaywallNavigation.OpenAsync(PaywallEntryPoint.Map, limitReached: true);
-            return;
-        }
-
-        if (sessionService.RequiresTripSetup)
-        {
-            pendingStore.Set(recommendation);
-            await BuilderSetupNavigation.OpenAsync();
+            var requested = pendingStore.Action;
+            try
+            {
+                if (requiresPass) await PaywallNavigation.OpenAsync(PaywallEntryPoint.Map, limitReached: true);
+                else await BuilderSetupNavigation.OpenAsync();
+            }
+            catch
+            {
+                // A failed or cancelled navigation must not seed a later trip.
+                if (ReferenceEquals(pendingStore.Action, requested)) pendingStore.TakeAction();
+                throw;
+            }
             return;
         }
 
