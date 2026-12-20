@@ -31,6 +31,8 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
     private int proposalRevision;
     private bool current => sessions.HasSession && user == sessions.CurrentUserId && trip == sessions.CurrentTripId
         && contextVersion == sessions.ContextVersion;
+    // Sync can revoke editing without changing the owner, trip or context version.
+    private bool CanPlan => current && sessions.CanEditItinerary && HasOptions && options?.Enabled == true;
 
     [ObservableProperty] private DateTime selectedDate = DateTime.Today;
     [ObservableProperty] private DateTime minimumDate = DateTime.Today;
@@ -95,12 +97,12 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
     public string CurrentPreview => Preview(proposal);
     public string ApplyBlockedReason => ShowComparison ? Text("PlannerChooseForComparison")
         : !Online ? Text("PlannerOffline")
-        : !HasOptions || options?.Enabled != true ? Text("PlannerAccessRequired")
+        : !CanPlan ? Text("PlannerAccessRequired")
         : Stale ? Text("PlannerStaleHelp")
         : pendingReplacement is not null ? Text("PlannerReplacementPending")
         : SelectedCount == 0 && !ShowOpenTrip ? Text("PlannerSelectToApply") : "";
     public bool HasApplyBlockedReason => !string.IsNullOrWhiteSpace(ApplyBlockedReason);
-    public bool CanRecoverProposal => !ShowComparison && Stale && Online && IsNotBusy && pendingApplication is null && pendingReplacement is null;
+    public bool CanRecoverProposal => current && sessions.CanEditItinerary && !ShowComparison && Stale && Online && IsNotBusy && pendingApplication is null && pendingReplacement is null;
     public string RecoverProposalLabel => Text("PlannerRecoverProposal");
     public string BackLabel => Text("PaywallBack");
     public string SelectionNotice => pendingApplication is not null ? Text("PlannerPendingSave")
@@ -117,10 +119,10 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
     }
     public IReadOnlyList<string> Paces => [Text("PlannerRelaxed"), Text("PlannerBalanced"), Text("PlannerActive")];
     public IReadOnlyList<string> Budgets => [Text("PlannerLow"), Text("PlannerMedium"), Text("PlannerHigh")];
-    public bool CanGenerate => IsNotBusy && HasOptions && options?.Enabled == true && pendingApplication is null && pendingReplacement is null && Online;
-    public bool CanApply => !ShowComparison && IsNotBusy && HasOptions && options?.Enabled == true && HasProposal && SelectedCount > 0 && pendingReplacement is null && !Stale && Online;
-    public bool CanSelect => !ShowComparison && IsNotBusy && pendingApplication is null && pendingReplacement is null;
-    public bool ShowRetry => HasError || !HasOptions || !Online;
+    public bool CanGenerate => IsNotBusy && CanPlan && pendingApplication is null && pendingReplacement is null && Online;
+    public bool CanApply => !ShowComparison && IsNotBusy && CanPlan && HasProposal && SelectedCount > 0 && pendingReplacement is null && !Stale && Online;
+    public bool CanSelect => !ShowComparison && IsNotBusy && CanPlan && pendingApplication is null && pendingReplacement is null;
+    public bool ShowRetry => HasError || !CanPlan || !Online;
     public bool ShowOpenTrip => !ShowComparison && SelectedCount == 0 && Days.SelectMany(day => day).Any(stop => stop.IsSaved);
     public bool ShowApply => !ShowComparison && !ShowOpenTrip;
     public int SelectedCount => Days.SelectMany(day => day).Count(stop => stop.IsSelected && !stop.IsSaved);
@@ -156,7 +158,8 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
                 previousAlternative = cached.PreviousAlternative;
                 proposalRequest = cached.ProposalRequest ?? (cached.Request?.OperationId == cached.Proposal?.OperationId ? cached.Request : null);
                 seenRecommendations.UnionWith(cached.SeenRecommendationIds ?? []);
-                if (options is not null) ApplyOptions(options, date ?? cached.SelectedDate ?? request?.StartDate, useProfile: true);
+                // Cached options restore the draft layout, never permission to send mutations.
+                if (options is not null) ApplyOptions(options, date ?? cached.SelectedDate ?? request?.StartDate, useProfile: true, fromCache: true);
                 if ((cached.Preferences ?? request?.Preferences) is { } preferences) ApplyPreferences(preferences);
                 dayCount = cached.SelectedDate.HasValue ? cached.DayCount : request?.DayCount ?? 1;
                 if (proposal is not null)
@@ -199,8 +202,8 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
             if (!current) return;
             ApplySchedule(snapshot?.Value.Schedule);
         }
-        if (pendingApplication is not null) StatusMessage = Text("PlannerPendingSave");
-        else if (pendingReplacement is not null) StatusMessage = Text("PlannerReplacementPending");
+        // SelectionNotice already describes a pending save. Keep any read-only message visible.
+        if (pendingReplacement is not null) StatusMessage = Text("PlannerReplacementPending");
         await PersistAsync(ct);
     }
     private void ApplySchedule(TripScheduleDto? value)
@@ -234,7 +237,7 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         OnPropertyChanged(nameof(ExistingPlansSummary)); OnPropertyChanged(nameof(HasExistingPlansSummary));
         OnPropertyChanged(nameof(ResultExistingPlansSummary)); OnPropertyChanged(nameof(HasResultExistingPlansSummary));
     }
-    private void ApplyOptions(DayPlanOptionsDto value, DateOnly? date, bool useProfile)
+    private void ApplyOptions(DayPlanOptionsDto value, DateOnly? date, bool useProfile, bool fromCache = false)
     {
         options = value;
         initializing = true;
@@ -245,10 +248,10 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         if (SelectedDate < MinimumDate || SelectedDate > MaximumDate) SelectedDate = MinimumDate;
         if (useProfile) ApplyPreferences(new(value.Profile.TravelPace, value.Profile.BudgetLevel, value.Profile.Interests));
         initializing = false;
-        HasOptions = true;
+        HasOptions = !fromCache;
         Quota = value.TrialAccess is { IsTrial: true } access
             ? string.Format(Text("PlannerFreeUses"), access.DayImprovementsRemaining) : Text("PlannerPassUses");
-        if (!value.Enabled) StatusMessage = Text("PlannerReadOnly");
+        if (!value.Enabled || !sessions.CanEditItinerary) StatusMessage = Text("PlannerReadOnly");
         UpdateRange(); NotifyActions();
     }
     private void ApplyPreferences(DayPlanPreferencesDto preferences)
@@ -296,17 +299,17 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         Interests.Where(item => item.IsSelected).Select(item => item.Key).ToArray());
     [RelayCommand] private Task GenerateAsync() => RunAsync(async ct =>
     {
-        if (options?.Enabled != true || trip is null || !Online || pendingApplication is not null || pendingReplacement is not null) return;
+        if (!CanPlan || options is null || trip is null || !Online || pendingApplication is not null || pendingReplacement is not null) return;
         if (Interests.Count(item => item.IsSelected) > 3) { ErrorMessage = Text("PlannerInterestLimit"); return; }
         if (proposal?.OperationId == request?.OperationId) request = null;
         request ??= new(trip.Value, options.Revision, DateOnly.FromDateTime(SelectedDate), dayCount,
             Guid.NewGuid(), CurrentPreferences(), CultureInfo.CurrentUICulture.Name);
         await PersistAsync(ct); // Retry this exact request after a timeout or restart.
         var token = await sessions.GetTokenAsync();
-        if (token is null || !current) return;
+        if (token is null || !CanPlan) return;
         var old = CaptureAlternative();
         var response = await client.GenerateAsync(token, request, ct);
-        if (!current || response.TripId != trip || response.OperationId != request.OperationId) return;
+        if (!CanPlan || response.TripId != trip || response.OperationId != request.OperationId) return;
         previousAlternative = old is not null && SameRange(old.Proposal, response)
             && !SameIdeas(old.Proposal, response) ? old : null;
         ShowComparison = false;
@@ -320,6 +323,7 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
             UpdateQuota();
         }
         await PersistAsync(ct);
+        if (!CanPlan) return;
         await Shell.Current.GoToAsync(nameof(DayPlanProposalPage), new ShellNavigationQueryParameters { ["Planner"] = this });
     }, "PlannerGenerating");
 
@@ -372,7 +376,7 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
     {
         if (!CanRecoverProposal) return;
         await RefreshOptionsAsync();
-        if (!current || !Online || options?.Enabled != true) return;
+        if (!CanPlan || !Online) return;
         await Shell.Current.GoToAsync("..");
     }
     private void SelectionChanged()
@@ -424,15 +428,15 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
     }
     [RelayCommand] private Task ApplyAsync() => RunAsync(async ct =>
     {
-        if (ShowComparison || proposal is null || trip is null || SelectedCount == 0 || pendingReplacement is not null || Stale || !Online) return;
+        if (!CanPlan || ShowComparison || proposal is null || trip is null || SelectedCount == 0 || pendingReplacement is not null || Stale || !Online) return;
         pendingApplication ??= new(proposal.OperationId, trip.Value, proposalRevision, Guid.NewGuid(),
             Days.SelectMany(day => day).Where(stop => stop.IsSelected && !stop.IsSaved).Select(stop => stop.Value.Id).ToArray(),
             CultureInfo.CurrentUICulture.Name);
         NotifyActions(); await PersistAsync(ct);
         var token = await sessions.GetTokenAsync();
-        if (token is null || !current) return;
+        if (token is null || !CanPlan) return;
         var result = await client.ApplyAsync(token, pendingApplication, ct);
-        if (!current || result.TripId != trip) return;
+        if (!CanPlan || result.TripId != trip) return;
         if (!result.Applied) { ErrorMessage = result.Message; return; }
         // A replay can return an earlier receipt than the options or schedule we just read.
         var knownRevision = Math.Max(options?.Revision ?? 0, schedule?.Revision ?? 0);
@@ -440,15 +444,15 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         // The entire selection is one revision. Finish the confirmed write even if the screen closes.
         await bootstrap.ApplyConfirmedAsync(contextVersion, Math.Max(result.Revision, knownRevision), async () =>
         {
-            if (!current) return false;
+            if (!CanPlan) return false;
             // ScheduleUpdated may have no subscriber yet, or the delta may need a full reload.
             await todayStore.InvalidateAllAsync();
-            if (!current || olderReceipt || !await bootstrap.UpsertScheduleItemsAsync(result.Items, result.Revision)
-                || !current) return false;
+            if (!CanPlan || olderReceipt || !await bootstrap.UpsertScheduleItemsAsync(result.Items, result.Revision)
+                || !CanPlan) return false;
             await builderTripStore.UpdateRevisionAsync(result.Revision);
-            return current;
+            return CanPlan;
         });
-        if (!current) return;
+        if (!CanPlan) return;
         var applied = pendingApplication.SelectedStopIds.ToHashSet();
         suppressSelectionSave = true;
         try
@@ -470,7 +474,7 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         UpdateQuota();
         StatusMessage = result.Message;
         await PersistAsync();
-        if (!current || ct.IsCancellationRequested) return;
+        if (!CanPlan || ct.IsCancellationRequested) return;
         NotifySelection();
         SemanticScreenReader.Default.Announce(StatusMessage);
         _ = RefreshRemindersAsync();
@@ -496,6 +500,15 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
     }
     public void CancelLoadingOperation() => operation?.Cancel();
     public void NotifyNetworkState() => NotifyActions();
+    public void NotifyAccessState()
+    {
+        if (current && !sessions.CanEditItinerary)
+        {
+            HasOptions = false;
+            StatusMessage = Text("PlannerReadOnly");
+        }
+        NotifyActions();
+    }
     public async Task SaveDraftAsync() { if (current) await PersistSelectionAsync(); }
     private Task PersistAsync(CancellationToken ct = default) => user is { } userId && trip is { } tripId && current
         ? store.SaveAsync(userId, tripId, new(options, request, proposal,
@@ -516,10 +529,25 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         catch (DayPlanApiException error)
         {
             if (!current) return;
+            if (error.Status == System.Net.HttpStatusCode.Unauthorized)
+            {
+                sessions.ExpireIfCurrent(contextVersion);
+                if (current) ErrorMessage = Text("SetupSessionExpired");
+                return;
+            }
             if (error.Code == "stale") { Stale = true; request = null; pendingApplication = null; await PersistSelectionAsync(); }
             if (error.Code is "selection" or "operation") { request = null; pendingApplication = null; pendingReplacement = null; await PersistSelectionAsync(); }
-            if (error.Code == "access") HasOptions = false;
-            if (error.Code == "unavailable") localApiReachable = false;
+            // A 403 can follow a lost acknowledgement. Keep the mutation for an authorized replay.
+            if (error.Code == "access" || error.Status == System.Net.HttpStatusCode.Forbidden && error.Code != "quota")
+            {
+                HasOptions = false;
+                if (error.Code == "unavailable")
+                {
+                    ErrorMessage = Text("ItemEditingUnavailable");
+                    return;
+                }
+            }
+            else if (error.Code == "unavailable") localApiReachable = false;
             ErrorMessage = error.Code is "stale" or "quota" or "upgrade" or "selection" or "access" or "operation"
                 ? error.Message : Text("PlannerConnectionError");
             if (error.Code is "quota" or "upgrade") await PaywallNavigation.OpenAsync(PaywallEntryPoint.Today, limitReached: true);
@@ -549,7 +577,7 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
             if (current) ErrorMessage = error is System.Security.Cryptography.CryptographicException
                 ? Text("PlannerLocalSaveFailed") : Text("PlannerConnectionError");
         }
-        finally { IsBusy = false; NotifyActions(); }
+        finally { IsBusy = false; NotifyAccessState(); }
     }
     private void NotifySelection()
     {
@@ -564,10 +592,12 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         OnPropertyChanged(nameof(ApplyBlockedReason)); OnPropertyChanged(nameof(HasApplyBlockedReason));
         OnPropertyChanged(nameof(CanRecoverProposal)); NotifyComparison();
         OnPropertyChanged(nameof(DurationPassHint)); OnPropertyChanged(nameof(HasDurationPassHint));
+        var selectable = CanSelect;
+        var canPlan = CanPlan;
         foreach (var stop in Days.SelectMany(day => day))
         {
-            stop.SetSelectable(CanSelect);
-            stop.SetReplaceable(CanReplace(stop));
+            stop.SetSelectable(selectable);
+            stop.SetReplaceable(canPlan && IsReplacementCandidate(stop));
             if (!IsBusy && pendingReplacement?.StopId == stop.Value.Id)
                 stop.ReplacementNotice = Text("PlannerReplacementPending");
         }

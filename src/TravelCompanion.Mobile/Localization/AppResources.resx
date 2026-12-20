@@ -525,6 +525,8 @@ Your way.</value></data>
   <data name="AccountSignOut" xml:space="preserve"><value>Sign out</value></data>
   <data name="DiagnosticsTitle" xml:space="preserve"><value>App diagnostics</value></data>
   <data name="DiagnosticsShare" xml:space="preserve"><value>Share diagnostics</value></data>
+  <data name="BetaPreviewLargeText" xml:space="preserve"><value>Beta · Preview text at 150%</value></data>
+  <data name="BetaRestoreText" xml:space="preserve"><value>Beta · Use system text size</value></data>
   <data name="DiagnosticsCancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="DiagnosticsConsent" xml:space="preserve"><value>Share a file with the app version, device model and operating system, screens opened and recent technical errors. It excludes PINs, tokens, notes, photos and trip content. Logs stay on this device until you choose to share them.</value></data>
   <data name="DiagnosticsFailed" xml:space="preserve"><value>We could not share diagnostics. Please try again.</value></data>
@@ -752,6 +754,7 @@ Your way.</value></data>
   <data name="UxDocuments" xml:space="preserve"><value>Documents</value></data>
   <data name="UxDocument" xml:space="preserve"><value>DOCUMENT</value></data>
   <data name="UxLinkDocument" xml:space="preserve"><value>Link or change document</value></data>
+  <data name="UxFileActionLabel" xml:space="preserve"><value>File</value></data>
   <data name="UxOpenDocument" xml:space="preserve"><value>Open linked document</value></data>
   <data name="UxPlanName" xml:space="preserve"><value>Plan name</value></data>
   <data name="UxPlaceOptional" xml:space="preserve"><value>Place (optional)</value></data>

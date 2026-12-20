@@ -33,7 +33,7 @@
                 <BoxView Grid.Column="2" HeightRequest="1" BackgroundColor="#E2DBD0" VerticalOptions="Center" />
             </Grid>
 
-            <VerticalStackLayout Spacing="14">
+            <VerticalStackLayout x:Name="AccessActions" Spacing="14">
                 <Border Padding="16,8" BackgroundColor="#FFFDF8" Stroke="#DDD4C7" StrokeShape="RoundRectangle 14">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                         <Entry Text="{Binding Pin}" Keyboard="Numeric" MaxLength="6" IsPassword="True"

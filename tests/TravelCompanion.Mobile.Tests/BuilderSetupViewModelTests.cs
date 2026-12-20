@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using TravelCompanion.Mobile.Services;
 using TravelCompanion.Mobile.ViewModels;
+using TravelCompanion.Shared;
 using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Mobile.Tests;
@@ -118,6 +119,168 @@ public sealed class BuilderSetupViewModelTests
 
     private static BuilderTripSetupDto EmptySetup() =>
         new(false, null, 0, Start, Start.AddDays(6), "japan", "Asia/Tokyo", []);
+
+    [Theory]
+    [InlineData(true, false, "//main/schedule")]
+    [InlineData(false, false, "//main/map")]
+    [InlineData(false, true, "//main/map")]
+    public async Task Cancel_returns_to_the_original_tab_with_valid_access(bool editing, bool free, string route)
+    {
+        var setup = editing ? TwoWeekSetup() : EmptySetup();
+        if (free) setup = setup with { TrialAccess = new(true, TrialAccessState.NotStarted, null, null, 3, 0, "EUR", null) };
+        using var f = await Fixture.CreateAsync(setup);
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+
+        await f.ViewModel.CancelCommand.ExecuteAsync(null);
+
+        Assert.True(f.Session.HasSession);
+        Assert.Equal(route, Assert.Single(Shell.Current.Navigations).Route);
+        Assert.Empty(f.Api.BuilderSaveRequests);
+    }
+
+    [Fact]
+    public async Task Cancel_after_expired_save_and_retry_returns_to_login_without_saving()
+    {
+        using var f = await Fixture.CreateAsync(TwoWeekSetup());
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        f.ViewModel.Segments[0].HotelName = "Draft";
+        f.Session.ExpireIfCurrent(f.Session.ContextVersion);
+        await f.ViewModel.SaveSetupCommand.ExecuteAsync(null);
+        await f.ViewModel.RetryCommand.ExecuteAsync(null);
+        Assert.Equal("Draft", f.ViewModel.Segments[0].HotelName);
+
+        await f.ViewModel.CancelCommand.ExecuteAsync(null);
+
+        Assert.Equal("//login", Assert.Single(Shell.Current.Navigations).Route);
+        Assert.False(f.Session.HasSession);
+        Assert.Empty(f.Api.BuilderSaveRequests);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Closing_setup_cannot_navigate_to_a_hidden_tab_or_override_another_session(bool save, bool replace)
+    {
+        var setup = TwoWeekSetup();
+        using var f = await Fixture.CreateAsync(setup);
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        f.Api.SaveBuilderSetup = _ => Task.FromResult<BuilderTripSetupDto?>(setup with { Revision = 5 });
+        var otherTrip = Guid.NewGuid();
+        BuilderSetupNavigation.OnClose = async () =>
+        {
+            f.Session.Clear();
+            if (replace)
+                await f.Session.SaveAsync(new(Guid.NewGuid(), "other@example.test", "Other", false, "other-token", otherTrip));
+        };
+
+        if (save) await f.ViewModel.SaveSetupCommand.ExecuteAsync(null);
+        else await f.ViewModel.CancelCommand.ExecuteAsync(null);
+
+        Assert.Equal(save ? 1 : 0, f.Api.BuilderSaveRequests.Count);
+        if (replace)
+        {
+            Assert.Equal(otherTrip, f.Session.CurrentTripId);
+            Assert.Empty(Shell.Current.Navigations);
+        }
+        else
+        {
+            Assert.False(f.Session.HasSession);
+            Assert.Equal("//login", Assert.Single(Shell.Current.Navigations).Route);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Authorized_free_and_paid_setup_can_create_a_trip(bool free)
+    {
+        TrialAccessStatusDto? trial = free
+            ? new(true, TrialAccessState.NotStarted, null, null, 3, 0, "EUR", null)
+                { FreePolicy = FreeAccessPolicy.PersistentFree }
+            : null;
+        var setup = EmptySetup() with { TrialAccess = trial };
+        using var f = await Fixture.CreateAsync(setup);
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        f.ViewModel.Segments[0].City = "Tokyo";
+        f.ViewModel.Segments[0].HotelName = "Sakura";
+        var trip = Guid.NewGuid();
+        f.Api.SaveBuilderSetup = request => Task.FromResult<BuilderTripSetupDto?>(setup with
+        {
+            IsConfigured = true, TripId = trip, Revision = 1, Segments = request.Segments,
+            TrialAccess = trial is null ? null : trial with { State = TrialAccessState.Editing }
+        });
+
+        await f.ViewModel.SaveSetupCommand.ExecuteAsync(null);
+
+        Assert.False(f.ViewModel.HasError, f.ViewModel.ErrorMessage);
+        Assert.Equal("Sakura", Assert.Single(f.Api.BuilderSaveRequests).Segments[0].HotelName);
+        Assert.Equal(trip, f.Session.CurrentTripId);
+        Assert.Equal(free, f.Session.IsFreeMapPreview);
+        Assert.True(f.Session.CanEditItinerary);
+        Assert.Equal("//main/schedule", Assert.Single(Shell.Current.Navigations).Route);
+    }
+
+    [Theory]
+    [InlineData("expired")]
+    [InlineData("read-only")]
+    [InlineData("revoked")]
+    [InlineData("during-token-read")]
+    public async Task Cached_hotel_draft_survives_denied_save_and_retry_without_sending(string loss)
+    {
+        var setup = TwoWeekSetup();
+        using var f = await Fixture.CreateAsync(setup);
+        await f.NewStore().SaveAsync(setup);
+        f.Api.FetchBuilderSetup = () => throw new HttpRequestException("offline");
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        Assert.True(f.Session.CanEditItinerary);
+        var hotel = f.ViewModel.Segments[1];
+        hotel.HotelName = "Kamo II";
+        if (loss == "expired") f.Session.ExpireIfCurrent(f.Session.ContextVersion);
+        else if (loss == "during-token-read")
+            SecureStorage.Default.BeforeGet = _ =>
+            {
+                f.Session.ExpireIfCurrent(f.Session.ContextVersion);
+                return Task.CompletedTask;
+            };
+        else
+            f.Session.ApplySyncState(new(new(true, true, loss == "read-only", false, false),
+                DateTimeOffset.UtcNow.AddDays(1), setup.TripId, null, null, 1, setup.Revision, 1, 1, 1,
+                AccessMode: loss == "read-only" ? SessionAccessMode.BuilderReadOnly : SessionAccessMode.Builder));
+
+        try { await f.ViewModel.SaveSetupCommand.ExecuteAsync(null); }
+        finally { SecureStorage.Default.BeforeGet = null; }
+        Assert.False(f.Session.CanEditItinerary);
+        await f.ViewModel.RetryCommand.ExecuteAsync(null);
+
+        Assert.Empty(f.Api.BuilderSaveRequests);
+        Assert.Same(hotel, f.ViewModel.Segments[1]);
+        Assert.Equal("Kamo II", hotel.HotelName);
+        Assert.Equal("Base B", hotel.HotelAddress);
+        Assert.Equal(LocalizationResourceManager.Instance[f.Session.HasKnownValidAccess
+            ? "ItemEditingUnavailable" : "SetupSessionExpired"], f.ViewModel.ErrorMessage);
+        Assert.Empty(Shell.Current.Navigations);
+    }
+
+    [Fact]
+    public async Task Retry_after_transport_failure_rechecks_permission_before_resending_the_draft()
+    {
+        using var f = await Fixture.CreateAsync(TwoWeekSetup());
+        await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
+        f.ViewModel.Segments[1].HotelName = "Kamo II";
+        f.Api.SaveBuilderSetup = _ => throw new HttpRequestException("offline");
+        await f.ViewModel.SaveSetupCommand.ExecuteAsync(null);
+        Assert.Single(f.Api.BuilderSaveRequests);
+        f.Session.ExpireIfCurrent(f.Session.ContextVersion);
+
+        await f.ViewModel.RetryCommand.ExecuteAsync(null);
+
+        Assert.Single(f.Api.BuilderSaveRequests);
+        Assert.Equal("Kamo II", f.ViewModel.Segments[1].HotelName);
+        Assert.Equal(LocalizationResourceManager.Instance["SetupSessionExpired"], f.ViewModel.ErrorMessage);
+        Assert.Empty(Shell.Current.Navigations);
+    }
 
     private static BuilderTripSetupDto TwoWeekSetup() => new(true, Guid.NewGuid(), 4, Start, Start.AddDays(13),
         "Japan", "Asia/Tokyo",
@@ -341,7 +504,12 @@ public sealed class BuilderSetupViewModelTests
         public static async Task<Fixture> CreateAsync(BuilderTripSetupDto setup)
         {
             var fixture = new Fixture();
-            await fixture.Session.SaveAsync(new(Guid.NewGuid(), "setup@example.test", "Traveler", false, "setup-token", setup.TripId));
+            var free = setup.TrialAccess?.IsTrial == true;
+            await fixture.Session.SaveAsync(new(Guid.NewGuid(), "setup@example.test", "Traveler", false, "setup-token", setup.TripId,
+                AccessMode: free ? SessionAccessMode.FreeMapPreview : SessionAccessMode.Builder,
+                ExperienceMode: ExperienceMode.SelfServiceBuilder,
+                Capabilities: new(!free, true, setup.TrialAccess?.CanEdit ?? true, false, !setup.TripId.HasValue),
+                TrialAccess: setup.TrialAccess));
             fixture.Api.FetchBuilderSetup = () => Task.FromResult<BuilderTripSetupDto?>(setup);
             fixture.Store = fixture.NewStore();
             fixture.ViewModel = new(fixture.Api, fixture.Session, new(), fixture.Bootstrap, new(), fixture.Store, new());
@@ -351,6 +519,7 @@ public sealed class BuilderSetupViewModelTests
 
         public void Dispose()
         {
+            BuilderSetupNavigation.OnClose = null;
             ViewModel.CancelLoading();
             ViewModel.CancelHotelSearches();
             Session.Clear();

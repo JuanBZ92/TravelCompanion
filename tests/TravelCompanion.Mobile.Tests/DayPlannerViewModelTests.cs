@@ -208,6 +208,335 @@ public sealed partial class DayPlannerViewModelTests
         Assert.DoesNotContain(fixture.ViewModel.Days.SelectMany(day => day), row => row.IsSaved);
     }
 
+    [Theory]
+    [InlineData("expired", "generate")]
+    [InlineData("expired", "replace")]
+    [InlineData("expired", "apply")]
+    [InlineData("read-only", "generate")]
+    [InlineData("read-only", "replace")]
+    [InlineData("read-only", "apply")]
+    [InlineData("capability", "generate")]
+    [InlineData("capability", "replace")]
+    [InlineData("capability", "apply")]
+    public async Task Open_proposal_cannot_send_a_mutation_after_losing_edit_access(string denial, string action)
+    {
+        using var fixture = await Fixture.CreateAsync(paid: true);
+        await GenerateForReplacementAsync(fixture);
+        var planner = fixture.ViewModel;
+        var row = planner.Days[0][0];
+        Assert.True(planner.CanGenerate);
+        Assert.True(planner.CanApply);
+        Assert.True(row.CanReplaceRow);
+        var sent = fixture.HttpRequests;
+
+        fixture.WithdrawEditing(denial);
+        // Exercise the command even if the UI has already disabled its button.
+        await (action switch
+        {
+            "generate" => planner.GenerateCommand.ExecuteAsync(null),
+            "replace" => planner.ReplaceStopCommand.ExecuteAsync(row),
+            "apply" => planner.ApplyCommand.ExecuteAsync(null),
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
+        });
+
+        Assert.Equal(sent, fixture.HttpRequests);
+        Assert.False(planner.CanGenerate);
+        Assert.False(planner.CanApply);
+        Assert.DoesNotContain(planner.Days.SelectMany(day => day), stop => stop.CanReplaceRow || stop.IsSaved);
+        var draft = await fixture.Store.ReadAsync(fixture.Session.UserId, fixture.Trip);
+        Assert.Null(draft?.PendingApplication);
+        Assert.Null(draft?.PendingReplacement);
+    }
+
+    [Fact]
+    public async Task Permission_change_refreshes_an_open_proposal_without_waiting_for_a_tap()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        await GenerateForReplacementAsync(fixture);
+        var planner = fixture.ViewModel;
+        var sent = fixture.HttpRequests;
+        fixture.WithdrawEditing("capability");
+        planner.NotifyAccessState();
+
+        Assert.False(planner.CanGenerate);
+        Assert.False(planner.CanApply);
+        Assert.False(planner.CanSelect);
+        Assert.True(planner.HasApplyBlockedReason);
+        Assert.All(planner.Days.SelectMany(day => day), row =>
+        {
+            Assert.False(row.CanReplaceRow);
+            Assert.False(row.CanSelectRow);
+        });
+        Assert.Equal(sent, fixture.HttpRequests);
+
+        // A new permission alone must not resurrect stale options.
+        fixture.Sessions.ApplyCapabilities(fixture.Session.Capabilities!);
+        planner.NotifyAccessState();
+        Assert.False(planner.CanApply);
+        await planner.RefreshAsync();
+        Assert.True(planner.CanApply);
+        Assert.True(planner.CanGenerate);
+    }
+
+    [Fact]
+    public async Task Reopening_a_draft_does_not_authorize_edits_if_options_cannot_be_checked()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        await GenerateForReplacementAsync(fixture);
+        fixture.WithdrawEditing("capability");
+        fixture.ViewModel.NotifyAccessState();
+        await fixture.ViewModel.SaveDraftAsync();
+        fixture.Sessions.ApplyCapabilities(fixture.Session.Capabilities!);
+        fixture.OptionsUnavailable = true;
+
+        var reopened = fixture.NewViewModel();
+        await reopened.InitializeAsync(null);
+        Assert.True(reopened.HasProposal);
+        Assert.True(reopened.ShowRetry);
+        Assert.False(reopened.CanApply);
+        Assert.False(reopened.CanGenerate);
+        await reopened.ApplyCommand.ExecuteAsync(null);
+        Assert.Empty(fixture.ApplicationRequests);
+
+        fixture.OptionsUnavailable = false;
+        await reopened.RefreshAsync();
+        Assert.True(reopened.CanApply);
+        await reopened.ApplyCommand.ExecuteAsync(null);
+        Assert.Single(fixture.ApplicationRequests);
+    }
+
+    [Fact]
+    public async Task Bare_unauthorized_response_expires_the_current_session_and_stops_repeated_sends()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        await GenerateForReplacementAsync(fixture);
+        fixture.RejectApply = HttpStatusCode.Unauthorized;
+        await fixture.ViewModel.ApplyCommand.ExecuteAsync(null);
+        Assert.False(fixture.Sessions.HasKnownValidAccess);
+        Assert.Equal(DayPlannerViewModel.Text("SetupSessionExpired"), fixture.ViewModel.ErrorMessage);
+        Assert.False(fixture.ViewModel.CanApply);
+        await fixture.ViewModel.ApplyCommand.ExecuteAsync(null);
+        Assert.Single(fixture.ApplicationRequests);
+        Assert.Empty(fixture.Bootstrap.Confirmations);
+    }
+
+    [Fact]
+    public async Task Late_unauthorized_response_cannot_expire_the_next_session()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        await GenerateForReplacementAsync(fixture);
+        var next = fixture.Session with { UserId = Guid.NewGuid(), TripId = Guid.NewGuid() };
+        fixture.Apply = async (_, _, _) =>
+        {
+            await fixture.Sessions.SaveAsync(next);
+            throw new DayPlanApiException(HttpStatusCode.Unauthorized, "unavailable", null);
+        };
+        await fixture.ViewModel.ApplyCommand.ExecuteAsync(null);
+        Assert.Single(fixture.ApplicationRequests);
+        Assert.Equal(next.UserId, fixture.Sessions.CurrentUserId);
+        Assert.True(fixture.Sessions.CanEditItinerary);
+        Assert.False(fixture.ViewModel.CanApply);
+        Assert.Empty(fixture.Bootstrap.Confirmations);
+    }
+
+    [Theory]
+    [InlineData(true, "upgrade")]
+    [InlineData(true, null)]
+    [InlineData(false, "upgrade")]
+    public async Task Forbidden_save_stops_resends_until_new_options_allow_editing(bool paid, string? code)
+    {
+        using var fixture = await Fixture.CreateAsync(paid: paid);
+        await GenerateForReplacementAsync(fixture);
+        var planner = fixture.ViewModel;
+        planner.Days[0][1].IsSelected = false;
+        fixture.RejectApply = HttpStatusCode.Forbidden;
+        fixture.ApplyErrorCode = code;
+        await planner.ApplyCommand.ExecuteAsync(null);
+        var first = Assert.Single(fixture.ApplicationRequests);
+        Assert.Equal(planner.Days[0][0].Value.Id, Assert.Single(first.SelectedStopIds));
+
+        // Returning from the pass screen only refreshes local state.
+        planner.NotifyAccessState();
+        planner.NotifyNetworkState();
+        Assert.False(planner.CanApply);
+        Assert.True(planner.ShowRetry);
+        Assert.True(fixture.Sessions.HasKnownValidAccess);
+        await planner.ApplyCommand.ExecuteAsync(null);
+        Assert.Single(fixture.ApplicationRequests);
+        Assert.Equal(code == "upgrade" ? 1 : 0, Shell.Current.Navigations.Count(n => n.Route == "pass"));
+
+        fixture.OptionsUnavailable = true;
+        var reopened = fixture.NewViewModel();
+        await reopened.InitializeAsync(null);
+        Assert.True(reopened.HasProposal);
+        Assert.False(reopened.CanApply);
+        await reopened.ApplyCommand.ExecuteAsync(null);
+        Assert.Single(fixture.ApplicationRequests);
+
+        fixture.OptionsUnavailable = false;
+        fixture.OptionsEnabled = false;
+        await reopened.RefreshAsync();
+        Assert.False(reopened.CanApply);
+        Assert.True(reopened.ShowRetry);
+        Assert.NotEqual(reopened.SelectionNotice, reopened.StatusMessage);
+        await reopened.ApplyCommand.ExecuteAsync(null);
+        Assert.Single(fixture.ApplicationRequests);
+        Assert.Empty(fixture.Bootstrap.Confirmations);
+
+        fixture.OptionsEnabled = true;
+        fixture.RejectApply = null;
+        await reopened.RefreshAsync();
+        Assert.True(reopened.CanApply);
+        Assert.NotEqual(reopened.SelectionNotice, reopened.StatusMessage);
+        await reopened.ApplyCommand.ExecuteAsync(null);
+        Assert.Equal(2, fixture.ApplicationRequests.Count);
+        Assert.Equal(first.MutationId, fixture.ApplicationRequests[1].MutationId);
+        Assert.Equal(first.SelectedStopIds, fixture.ApplicationRequests[1].SelectedStopIds);
+        Assert.Single(fixture.Bootstrap.Confirmations);
+    }
+
+    [Fact]
+    public async Task Upgrade_after_lost_ack_keeps_the_same_mutation_for_authorized_replay()
+    {
+        using var fixture = await Fixture.CreateAsync(paid: true);
+        await GenerateForReplacementAsync(fixture);
+        fixture.Apply = (_, _, _) => throw new HttpRequestException("Acknowledgement lost");
+        var planner = fixture.ViewModel;
+        await planner.ApplyCommand.ExecuteAsync(null);
+        var first = Assert.Single(fixture.ApplicationRequests);
+        fixture.RejectApply = HttpStatusCode.Forbidden;
+        fixture.ApplyErrorCode = "upgrade";
+        await planner.ApplyCommand.ExecuteAsync(null);
+        await planner.ApplyCommand.ExecuteAsync(null);
+        Assert.Equal(2, fixture.ApplicationRequests.Count);
+        Assert.Single(Shell.Current.Navigations, n => n.Route == "pass");
+
+        fixture.Revision = 6;
+        fixture.RejectApply = null;
+        fixture.Apply = (request, _, _) => Task.FromResult(new DayPlanApplyResponse(true, "Saved", request.TripId, 6, []));
+        await planner.RefreshAsync();
+        await planner.ApplyCommand.ExecuteAsync(null);
+
+        Assert.Equal(3, fixture.ApplicationRequests.Count);
+        Assert.All(fixture.ApplicationRequests, request =>
+        {
+            Assert.Equal(first.MutationId, request.MutationId);
+            Assert.Equal(first.ExpectedRevision, request.ExpectedRevision);
+            Assert.Equal(first.SelectedStopIds, request.SelectedStopIds);
+        });
+        Assert.Equal(6, Assert.Single(fixture.Bootstrap.Confirmations).Revision);
+    }
+
+    [Fact]
+    public async Task Stale_replacement_cannot_publish_new_cards_when_fresh_options_disable_editing()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        var original = await GenerateForReplacementAsync(fixture);
+        var row = fixture.ViewModel.Days[0][0];
+        var changed = Replacement(original, row.Value.Id).Proposal;
+        fixture.Replace = (_, _, _) => throw new DayPlanApiException(HttpStatusCode.Conflict, "stale", "Conflict");
+        fixture.Generate = (_, _, _) => Task.FromResult(changed);
+        fixture.OptionsEnabled = false;
+        await fixture.ViewModel.ReplaceStopCommand.ExecuteAsync(row);
+        Assert.Equal(2, fixture.GenerationRequests.Count);
+        Assert.Same(row, fixture.ViewModel.Days[0][0]);
+        Assert.False(fixture.ViewModel.CanApply);
+        Assert.False(fixture.ViewModel.CanGenerate);
+        Assert.Equal(row.Value.Id, (await fixture.Store.ReadAsync(fixture.Session.UserId, fixture.Trip))!
+            .Proposal!.Days[0].Stops[0].Id);
+    }
+
+    [Fact]
+    public async Task Paid_trip_reuses_the_original_mutation_only_after_editing_is_authorized_again()
+    {
+        using var fixture = await Fixture.CreateAsync(paid: true);
+        await GenerateForReplacementAsync(fixture);
+        fixture.Apply = (_, _, _) => throw new HttpRequestException("Acknowledgement lost");
+        await fixture.ViewModel.ApplyCommand.ExecuteAsync(null);
+        var first = Assert.Single(fixture.ApplicationRequests);
+        fixture.WithdrawEditing("read-only");
+        var reopened = fixture.NewViewModel();
+        await reopened.InitializeAsync(null);
+        await reopened.ApplyCommand.ExecuteAsync(null);
+        Assert.Single(fixture.ApplicationRequests);
+        Assert.Empty(fixture.Bootstrap.Confirmations);
+
+        fixture.Sessions.ApplySyncState(new(fixture.Session.Capabilities!, DateTimeOffset.UtcNow.AddDays(1),
+            fixture.Trip, null, null, 1, 6, 1, 1, 1, AccessMode: SessionAccessMode.Builder));
+        fixture.Revision = 6;
+        await reopened.RefreshAsync();
+        fixture.Apply = (request, _, _) => Task.FromResult(new DayPlanApplyResponse(true, "Saved", request.TripId, 6, []));
+        await reopened.ApplyCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, fixture.ApplicationRequests.Count);
+        Assert.Equal(first.MutationId, fixture.ApplicationRequests[1].MutationId);
+        Assert.Equal(first.SelectedStopIds, fixture.ApplicationRequests[1].SelectedStopIds);
+        Assert.Equal(6, Assert.Single(fixture.Bootstrap.Confirmations).Revision);
+        Assert.Null((await fixture.Store.ReadAsync(fixture.Session.UserId, fixture.Trip))!.PendingApplication);
+    }
+
+    [Fact]
+    public async Task Late_generation_after_expiry_cannot_publish_or_cache_a_proposal()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        await fixture.ViewModel.InitializeAsync(Start);
+        fixture.Generate = (request, _, _) =>
+        {
+            fixture.WithdrawEditing("expired");
+            return Task.FromResult(Proposal(request));
+        };
+        await fixture.ViewModel.GenerateCommand.ExecuteAsync(null);
+
+        Assert.Single(fixture.GenerationRequests);
+        Assert.False(fixture.ViewModel.HasProposal);
+        Assert.False(fixture.ViewModel.CanGenerate);
+        Assert.False(fixture.ViewModel.CanApply);
+        Assert.Null((await fixture.Store.ReadAsync(fixture.Session.UserId, fixture.Trip))?.Proposal);
+    }
+
+    [Fact]
+    public async Task Late_replacement_after_capability_loss_cannot_replace_the_original_idea()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        var original = await GenerateForReplacementAsync(fixture);
+        var row = fixture.ViewModel.Days[0][0];
+        var replacement = Replacement(original, row.Value.Id);
+        fixture.Replace = (_, _, _) =>
+        {
+            fixture.WithdrawEditing("capability");
+            return Task.FromResult(replacement);
+        };
+        await fixture.ViewModel.ReplaceStopCommand.ExecuteAsync(row);
+
+        Assert.Single(fixture.ReplacementRequests);
+        var replacementId = replacement.Proposal.Days[0].Stops[0].Id;
+        Assert.DoesNotContain(fixture.ViewModel.Days.SelectMany(day => day), stop => stop.Value.Id == replacementId);
+        Assert.False(fixture.ViewModel.CanApply);
+        var draft = await fixture.Store.ReadAsync(fixture.Session.UserId, fixture.Trip);
+        Assert.NotEqual(replacementId, draft?.Proposal?.Days[0].Stops[0].Id);
+    }
+
+    [Fact]
+    public async Task Late_confirmation_after_read_only_switch_cannot_publish_a_schedule_update()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        await GenerateForReplacementAsync(fixture);
+        fixture.Apply = (request, _, _) =>
+        {
+            fixture.WithdrawEditing("read-only");
+            return Task.FromResult(new DayPlanApplyResponse(true, "Saved", request.TripId, 6, [Item(Start, "Tokyo")]));
+        };
+        await fixture.ViewModel.ApplyCommand.ExecuteAsync(null);
+
+        Assert.Single(fixture.ApplicationRequests);
+        Assert.Empty(fixture.Bootstrap.Confirmations);
+        Assert.Empty(fixture.Bootstrap.Updates);
+        Assert.Equal(0, fixture.Today.Invalidations);
+        Assert.DoesNotContain(fixture.ViewModel.Days.SelectMany(day => day), row => row.IsSaved);
+        Assert.False(fixture.ViewModel.CanGenerate);
+        Assert.False(fixture.ViewModel.CanApply);
+    }
+
     [Fact]
     public async Task Partial_application_advances_revision_for_remaining_selection_and_next_generation()
     {
@@ -726,8 +1055,24 @@ public sealed partial class DayPlannerViewModelTests
         private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
         { Converters = { new JsonStringEnumConverter() } };
         public AuthSessionService Sessions { get; } = new();
-        public AuthSessionDto Session { get; } = new(Guid.NewGuid(), "planner@example.test", "Planner", false,
-            "token", Guid.NewGuid(), AccessMode: SessionAccessMode.FreeMapPreview, ExperienceMode: ExperienceMode.FreePreview);
+        public AuthSessionDto Session { get; private set; } = new(Guid.NewGuid(), "planner@example.test", "Planner", false,
+            "token", Guid.NewGuid(), AccessMode: SessionAccessMode.FreeMapPreview, ExperienceMode: ExperienceMode.SelfServiceBuilder,
+            Capabilities: new(false, false, true, false, false));
+        public void WithdrawEditing(string denial)
+        {
+            var version = Sessions.ContextVersion;
+            Assert.True(Sessions.CanEditItinerary);
+            if (denial == "expired")
+                Sessions.ExpireIfCurrent(version);
+            else
+                Sessions.ApplySyncState(new(Session.Capabilities! with { CanEditItinerary = denial == "read-only" },
+                    DateTimeOffset.UtcNow.AddDays(1), Trip, null, null, 1, Revision, 1, 1, 1,
+                    AccessMode: denial == "read-only" ? SessionAccessMode.BuilderReadOnly : Session.AccessMode));
+            Assert.Equal(version, Sessions.ContextVersion);
+            Assert.Equal(Session.UserId, Sessions.CurrentUserId);
+            Assert.Equal(Trip, Sessions.CurrentTripId);
+            Assert.False(Sessions.CanEditItinerary);
+        }
         public Guid Trip => Session.TripId!.Value;
         public int Revision { get; set; } = 5;
         public TrialAccessStatusDto? TrialAccess { get; set; }
@@ -749,6 +1094,9 @@ public sealed partial class DayPlannerViewModelTests
         private readonly DayPlanClient client;
         private readonly TravelCompanionApiClient api = new();
         public bool OptionsUnavailable { get; set; }
+        public bool OptionsEnabled { get; set; } = true;
+        public HttpStatusCode? RejectApply { get; set; }
+        public string? ApplyErrorCode { get; set; }
         private Fixture(bool internalTesting, bool loopback)
         {
             Store = new(Cache, Sessions);
@@ -757,11 +1105,16 @@ public sealed partial class DayPlannerViewModelTests
                 BaseAddress = new(loopback ? "http://127.0.0.1:5289/" : "https://example.invalid/")
             }, internalTesting);
         }
-        public static async Task<Fixture> CreateAsync(bool internalTesting = false, bool loopback = false)
+        public static async Task<Fixture> CreateAsync(bool internalTesting = false, bool loopback = false, bool paid = false)
         {
             Connectivity.Current.NetworkAccess = NetworkAccess.Internet;
             Shell.Current = new();
             var fixture = new Fixture(internalTesting, loopback);
+            if (paid) fixture.Session = fixture.Session with
+            {
+                AccessMode = SessionAccessMode.Builder,
+                Capabilities = fixture.Session.Capabilities! with { CanViewFullMap = true }
+            };
             await fixture.Sessions.SaveAsync(fixture.Session);
             fixture.ViewModel = fixture.NewViewModel();
             return fixture;
@@ -783,12 +1136,19 @@ public sealed partial class DayPlannerViewModelTests
             {
                 Assert.Equal("/api/ai/day-plans/options", message.RequestUri!.AbsolutePath);
                 if (OptionsUnavailable) throw new HttpRequestException("Review API disconnected");
-                result = Options();
+                result = Options() with { Enabled = OptionsEnabled };
             }
             else if (message.RequestUri!.AbsolutePath.EndsWith("/apply", StringComparison.Ordinal))
             {
                 var request = (await message.Content!.ReadFromJsonAsync<DayPlanApplyRequest>(Json, ct))!;
                 ApplicationRequests.Add(request);
+                if (RejectApply is { } status)
+                {
+                    var denial = new HttpResponseMessage(status);
+                    if (ApplyErrorCode is { } code)
+                        denial.Content = JsonContent.Create(new DayPlanErrorDto(code, "Activate your pass"));
+                    return denial;
+                }
                 result = await Apply(request, ApplicationRequests.Count, ct);
             }
             else if (message.RequestUri!.AbsolutePath.EndsWith("/replace", StringComparison.Ordinal))

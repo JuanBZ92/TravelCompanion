@@ -39,6 +39,7 @@
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\ExpenseEditorSnapshot.cs" Link="ExpenseEditorSnapshot.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\MapContentComparison.cs" Link="MapContentComparison.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\FreeMapPinStyle.cs" Link="FreeMapPinStyle.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\Platforms\Android\FreeMapViewport.cs" Link="FreeMapViewport.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\LocalUnlockRouting.cs" Link="LocalUnlockRouting.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\BiometricUnlockViewModel.cs" Link="BiometricUnlockViewModel.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\TripSearchIndex.cs" Link="TripSearchIndex.cs" />

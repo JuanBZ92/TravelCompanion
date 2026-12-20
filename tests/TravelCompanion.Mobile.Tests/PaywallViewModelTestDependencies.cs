@@ -38,7 +38,8 @@ namespace TravelCompanion.Mobile.Services
     public static class BuilderSetupNavigation
     {
         public static Task OpenAsync() => Task.CompletedTask;
-        public static Task CloseAsync() => Task.CompletedTask;
+        public static Func<Task>? OnClose { get; set; }
+        public static Task CloseAsync() => OnClose?.Invoke() ?? Task.CompletedTask;
     }
     public sealed record StoreProductOffer(string ProductId, string? LocalizedPrice, string? CurrencyCode, bool IsAvailable, string? Error = null);
     public sealed record StorePurchaseResult(PurchaseIntentState State, string? Evidence, StoreEnvironment Environment, string? Error = null);

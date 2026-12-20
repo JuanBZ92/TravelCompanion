@@ -703,39 +703,33 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             return;
         }
 
+        if (_tripId is not { } tripId)
+        {
+            ErrorMessage = "El itinerario ya no existe o fue reemplazado en otro dispositivo. Actualiza Today antes de continuar.";
+            return;
+        }
+        var flow = new BuilderTripDeletionFlow(_sessionService, tripId, () => _tripId == tripId && CanManageItinerary);
         await LoadAsync(async ct =>
         {
-            var token = await _sessionService.GetTokenAsync();
-            if (string.IsNullOrWhiteSpace(token))
+            var result = await flow.ExecuteAsync(
+                _apiClient.GetBuilderTripSetupAsync,
+                setup =>
+                {
+                    _builderRevision = setup.Revision;
+                    return Shell.Current.DisplayAlertAsync(
+                        LocalizationResourceManager.Instance["DeleteTripTitle"],
+                        LocalizationResourceManager.Instance["DeleteTripWithDocuments"],
+                        LocalizationResourceManager.Instance["DeleteTripTitle"],
+                        "Cancelar");
+                },
+                _apiClient.DeleteBuilderTripSetupAsync,
+                ct);
+            if (!flow.IsCurrent) return;
+            if (result == BuilderTripDeletionResult.MissingToken)
             {
                 ErrorMessage = "Tu sesión venció. Vuelve a ingresar con tu PIN.";
                 return;
             }
-
-            var tripId = _tripId;
-            if (!tripId.HasValue)
-            {
-                ErrorMessage = "El itinerario ya no existe o fue reemplazado en otro dispositivo. Actualiza Today antes de continuar.";
-                return;
-            }
-
-            var contextVersion = _sessionService.ContextVersion;
-            var result = await BuilderTripDeletionFlow.ExecuteAsync(
-                tripId.Value,
-                cancellationToken => _apiClient.GetBuilderTripSetupAsync(token, cancellationToken),
-                async setup =>
-                {
-                    if (contextVersion != _sessionService.ContextVersion) return false;
-                    _builderRevision = setup.Revision;
-                    return await Shell.Current.DisplayAlertAsync(
-                        LocalizationResourceManager.Instance["DeleteTripTitle"],
-                        LocalizationResourceManager.Instance["DeleteTripWithDocuments"],
-                        LocalizationResourceManager.Instance["DeleteTripTitle"],
-                        "Cancelar") && contextVersion == _sessionService.ContextVersion;
-                },
-                async (request, cancellationToken) =>
-                    await _apiClient.DeleteBuilderTripSetupAsync(token, request, cancellationToken),
-                ct);
             if (result == BuilderTripDeletionResult.Unavailable)
             {
                 ErrorMessage = LocalizationResourceManager.Instance["ItineraryDeleteRefreshFailed"];
@@ -746,13 +740,13 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
                 ErrorMessage = "El itinerario ya no existe o fue reemplazado en otro dispositivo. Actualiza Today antes de continuar.";
                 return;
             }
-            if (result != BuilderTripDeletionResult.Deleted || contextVersion != _sessionService.ContextVersion) return;
+            if (result != BuilderTripDeletionResult.Deleted || _sessionService.CurrentUserId is not { } userId) return;
             await _builderTripStore.ClearAsync();
-            var userId = _sessionService.CurrentUserId;
-            if (userId.HasValue) { await _documents.DeleteTripAsync(userId.Value, tripId.Value); await MauiProgram.Services.GetRequiredService<JournalStore>().DeleteTripAsync(userId.Value, tripId.Value); }
-            if (userId.HasValue) await MauiProgram.Services.GetRequiredService<ExpenseStore>().DeleteTripAsync(userId.Value, tripId.Value);
-            if (userId.HasValue) await MauiProgram.Services.GetRequiredService<DayPlannerStore>().DeleteTripAsync(userId.Value, tripId.Value);
-            if (contextVersion != _sessionService.ContextVersion) return;
+            await _documents.DeleteTripAsync(userId, tripId);
+            await MauiProgram.Services.GetRequiredService<JournalStore>().DeleteTripAsync(userId, tripId);
+            await MauiProgram.Services.GetRequiredService<ExpenseStore>().DeleteTripAsync(userId, tripId);
+            await MauiProgram.Services.GetRequiredService<DayPlannerStore>().DeleteTripAsync(userId, tripId);
+            if (!flow.IsCurrent) return;
             _sessionService.MarkTripDeleted();
             await _sessionLogoutService.ResetContentAsync(userId);
             if (Shell.Current is AppShell shell)
@@ -811,21 +805,14 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
 
     private async Task DeleteTravelerItemAsync(ScheduleItemDto item)
     {
-        var version = _sessionService.ContextVersion;
         if (!CanEditSelectedDay) { await RedeemPassAsync(); return; }
-        var confirmed = await Shell.Current.DisplayAlertAsync("Quitar plan", $"¿Quitar {item.Title} del itinerario?", "Quitar", "Cancelar");
-        if (!confirmed) return;
-        var token = await _sessionService.GetTokenAsync();
-        if (string.IsNullOrWhiteSpace(token)) return;
-        var revision = _builderRevision;
-        if (!revision.HasValue)
-        {
-            var setup = await _builderTripStore.GetAsync(token);
-            revision = setup?.Revision;
-        }
-        if (!revision.HasValue || version != _sessionService.ContextVersion) return;
-        var result = await _apiClient.DeleteItineraryItemAsync(token, item.Id, revision.Value);
-        if (version != _sessionService.ContextVersion) return;
+        if (_tripId is not { } tripId) return;
+        var flow = new BuilderTripDeletionFlow(_sessionService, tripId, () => _tripId == tripId && CanEditSelectedDay);
+        var (sent, result) = await flow.DeleteItemAsync(
+            () => Shell.Current.DisplayAlertAsync("Quitar plan", $"¿Quitar {item.Title} del itinerario?", "Quitar", "Cancelar"),
+            () => _builderRevision, token => _builderTripStore.GetAsync(token),
+            (token, revision) => _apiClient.DeleteItineraryItemAsync(token, item.Id, revision));
+        if (!sent || !flow.IsCurrent) return;
         if (result?.Success != true)
         {
             ErrorMessage = result?.Message ?? "No se pudo eliminar el plan.";
@@ -834,10 +821,10 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         _builderRevision = result.Revision;
         try { await _documentLinks.RemoveReservationAsync(item.Id); }
         catch (Exception exception) { _logger.LogWarning(exception, "Could not clear document link for deleted reservation {ReservationId}", item.Id); }
-        await _bootstrapStore.ApplyConfirmedAsync(version, result.Revision, async () =>
+        await _bootstrapStore.ApplyConfirmedAsync(flow.ContextVersion, result.Revision, async () =>
         {
             await _todayStore.InvalidateAllAsync();
-            return version == _sessionService.ContextVersion
+            return flow.IsCurrent
                 && await _bootstrapStore.RemoveScheduleItemAsync(item.Id, result.Revision);
         });
     }

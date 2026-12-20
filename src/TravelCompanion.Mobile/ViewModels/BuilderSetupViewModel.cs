@@ -113,7 +113,7 @@ public sealed partial class BuilderSetupViewModel(
     private async Task RecoverConflictAsync(string token, CancellationToken ct)
     {
         _refreshRequired = true;
-        bool Current() => !ct.IsCancellationRequested && _setupContext == sessionService.ContextVersion;
+        bool Current() => !ct.IsCancellationRequested && CheckEditAccess();
         // Do not accept the offline fallback as evidence that the conflict is resolved.
         var fresh = await apiClient.GetBuilderTripSetupAsync(token, ct);
         if (!Current()) return;
@@ -403,6 +403,19 @@ public sealed partial class BuilderSetupViewModel(
 
     private bool _saveAttempted;
 
+    private bool CheckEditAccess()
+    {
+        if (_setupContext != sessionService.ContextVersion || _tripId != sessionService.CurrentTripId
+            || !sessionService.HasSession || !sessionService.HasKnownValidAccess)
+        {
+            ErrorMessage = Text("SetupSessionExpired");
+            return false;
+        }
+        if (sessionService.CanEditItinerary) return true;
+        ErrorMessage = Text("ItemEditingUnavailable");
+        return false;
+    }
+
     [RelayCommand]
     private Task SaveSetupAsync() => LoadAsync(async ct =>
     {
@@ -411,14 +424,11 @@ public sealed partial class BuilderSetupViewModel(
             ErrorMessage = Text("SetupLoadFailed");
             return;
         }
-        if (_setupContext != sessionService.ContextVersion || _tripId != sessionService.CurrentTripId)
-        {
-            ErrorMessage = Text("SetupSessionExpired");
-            return;
-        }
+        // A denied retry must keep the draft instead of reloading the saved hotel.
         _saveAttempted = true;
+        if (!CheckEditAccess()) return;
         var token = await sessionService.GetTokenAsync();
-        if (ct.IsCancellationRequested || _setupContext != sessionService.ContextVersion) return;
+        if (ct.IsCancellationRequested || !CheckEditAccess()) return;
         if (string.IsNullOrWhiteSpace(token))
         {
             ErrorMessage = Text("SetupSessionExpired");
@@ -451,11 +461,11 @@ public sealed partial class BuilderSetupViewModel(
         try { result = await apiClient.SaveBuilderTripSetupAsync(token, request, ct); }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
         {
-            if (!ct.IsCancellationRequested && _setupContext == sessionService.ContextVersion)
+            if (!ct.IsCancellationRequested && CheckEditAccess())
                 await RecoverConflictAsync(token, ct);
             return;
         }
-        if (_setupContext != sessionService.ContextVersion) return;
+        if (!CheckEditAccess()) return;
         if (result?.TripId is null)
         {
             ErrorMessage = Text("SetupDateGaps");
@@ -481,7 +491,7 @@ public sealed partial class BuilderSetupViewModel(
         if (configuredVersion != sessionService.ContextVersion || ct.IsCancellationRequested) return;
         if (Shell.Current is AppShell shell) shell.ApplySessionTabs(sessionService);
         if (isNewTrip) await analytics.TrackAsync("trip_created", "setup", tripId: result.TripId, cancellationToken: ct);
-        await BuilderSetupNavigation.CloseAsync();
+        if (!await CloseSetupAsync(configuredVersion)) return;
         var pending = pendingStore.Take();
         if (pending is not null)
         {
@@ -497,8 +507,24 @@ public sealed partial class BuilderSetupViewModel(
     private async Task CancelAsync()
     {
         pendingStore.Clear();
-        await BuilderSetupNavigation.CloseAsync();
+        if (!await CloseSetupAsync(_setupContext ?? sessionService.ContextVersion)) return;
         await Shell.Current.GoToAsync(IsEditing ? "//main/schedule" : "//main/map");
+    }
+
+    private async Task<bool> CloseSetupAsync(long expectedVersion)
+    {
+        // Popping the modal can resume the underlying page and invalidate its session.
+        await BuilderSetupNavigation.CloseAsync();
+        if (sessionService.HasSession)
+        {
+            if (sessionService.ContextVersion != expectedVersion) return false;
+            if (sessionService.HasKnownValidAccess) return true;
+            sessionService.Clear();
+        }
+
+        // Shell hides the main tabs once the session ends.
+        await Shell.Current.GoToAsync("//login");
+        return false;
     }
 
     private void SetTripId(Guid? tripId)

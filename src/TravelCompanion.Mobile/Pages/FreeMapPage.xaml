@@ -35,7 +35,7 @@
               RowDefinitions="Auto,Auto,*"
               InputTransparent="True"
               CascadeInputTransparent="False">
-            <Border Grid.Row="0" BackgroundColor="#F2F8F3ED" Stroke="#D8CFC4" StrokeThickness="1" Padding="16,12" IsVisible="{Binding ShowMapSummary}">
+            <Border x:Name="MapHeader" Grid.Row="0" BackgroundColor="#F2F8F3ED" Stroke="#D8CFC4" StrokeThickness="1" Padding="16,12" IsVisible="{Binding ShowMapSummary}">
                 <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="8">
                     <VerticalStackLayout Spacing="2">
                         <Label Text="{Binding [UxMapExplore], Source={x:Static services:LocalizationResourceManager.Instance}}" CharacterSpacing="4" FontSize="10" FontAttributes="Bold" TextColor="{StaticResource EditorialMuted}" />

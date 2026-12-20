@@ -47,6 +47,8 @@ public sealed class ScheduleItemDetailTests
             Assert.Equal($"{map} {item.Title}", detail.MapDescription);
             Assert.Equal(back, resources["UxBack"]);
             Assert.Equal(openMaps, resources["UxOpenMaps"]);
+            Assert.Equal(culture == "es" ? "Archivo" : "File", resources["UxFileActionLabel"]);
+            Assert.Equal(culture == "es" ? "Vincular o cambiar documento" : "Link or change document", resources["UxLinkDocument"]);
             Assert.Equal(culture == "es" ? "Código: QA" : "Code: QA", detail.ReservationReferenceLabel);
             Assert.Contains("09:00 - 11:15", detail.ReservationTimeLabel);
             Assert.Equal(culture == "es" ? "Traslado de Tokyo a Kyoto" : "Transfer from Tokyo to Kyoto", detail.TransferLabel);

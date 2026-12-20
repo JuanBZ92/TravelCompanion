@@ -15,7 +15,7 @@ public sealed partial class DayPlannerViewModel
     private void RememberRecommendations(DayPlanResponse value) => seenRecommendations.UnionWith(
         value.Days.SelectMany(day => day.Stops).Select(stop => stop.RecommendationId).Where(id => id != Guid.Empty));
 
-    private bool CanReplace(PlannerStopRow row) => !ShowComparison && current && IsNotBusy && HasOptions && options?.Enabled == true
+    private bool IsReplacementCandidate(PlannerStopRow row) => !ShowComparison && IsNotBusy
         && Online && (!Stale || pendingReplacement?.StopId == row.Value.Id) && pendingApplication is null && !row.IsSaved && !row.IsReplacing
         && Days.Any(day => day.Contains(row))
         && (pendingReplacement is null || pendingReplacement.StopId == row.Value.Id);
@@ -23,10 +23,12 @@ public sealed partial class DayPlannerViewModel
     [RelayCommand]
     private Task ReplaceStopAsync(PlannerStopRow? row)
     {
-        if (row is null || !CanReplace(row)) return Task.CompletedTask;
+        if (row is null) return Task.CompletedTask;
+        if (!CanPlan) { NotifyAccessState(); return Task.CompletedTask; }
+        if (!IsReplacementCandidate(row)) return Task.CompletedTask;
         return RunAsync(async ct =>
         {
-            if (proposal is null || trip is null || !current) return;
+            if (proposal is null || trip is null || !CanPlan) return;
             row.IsReplacing = true;
             row.ReplacementNotice = "";
             try
@@ -36,24 +38,24 @@ public sealed partial class DayPlannerViewModel
                 { ExpectedProposalRevision = proposal.ProposalRevision, OriginalRequest = proposalRequest };
                 NotifyActions();
                 await PersistAsync(ct); // Persist the exact mutation before sending; a lost response can be replayed.
-                if (!current) return;
+                if (!CanPlan) return;
                 var token = await sessions.GetTokenAsync();
-                if (token is null || !current) return;
+                if (token is null || !CanPlan) return;
                 DayPlanReplaceResponse result;
                 try { result = await client.ReplaceAsync(token, pendingReplacement, ct); }
                 catch (DayPlanApiException error) when (error.Code == "stale" && proposalRequest is not null)
                 {
-                    if (current) await RecoverCanonicalProposalAsync(token, row, ct);
+                    if (CanPlan) await RecoverCanonicalProposalAsync(token, row, ct);
                     return;
                 }
                 catch (DayPlanApiException error) when (error.Code is "operation" or "selection" or "stale")
                 {
-                    if (!current) return;
+                    if (!CanPlan) return;
                     // These structured rejections mean the mutation did not run. Keep the idea, release the pending state durably.
                     var unchangedSelection = Days.SelectMany(day => day).Where(stop => stop.IsSelected && !stop.IsSaved)
                         .Select(stop => stop.Value.Id).ToArray();
                     await PersistReplacementResultAsync(proposal, unchangedSelection, ct);
-                    if (!current) return;
+                    if (!CanPlan) return;
                     pendingReplacement = null;
                     request = null;
                     if (error.Code == "stale") Stale = true;
@@ -62,7 +64,7 @@ public sealed partial class DayPlannerViewModel
                     NotifySelection();
                     return;
                 }
-                if (!current) return;
+                if (!CanPlan) return;
                 ValidateReplacement(result, row);
                 var selected = Days.SelectMany(day => day).Where(stop => stop.IsSelected && !stop.IsSaved)
                     .Select(stop => stop.Value.Id).ToHashSet();
@@ -70,7 +72,7 @@ public sealed partial class DayPlannerViewModel
                     && !proposal.Days.SelectMany(day => day.Stops).Any(old => old.Id == stop.Id));
                 if (result.Replaced && newStop is not null && selected.Remove(row.Value.Id)) selected.Add(newStop.Id);
                 await PersistReplacementResultAsync(result.Proposal, selected.ToArray(), ct);
-                if (!current) return;
+                if (!CanPlan) return;
                 proposal = result.Proposal;
                 RememberRecommendations(proposal);
                 pendingReplacement = null;
@@ -87,7 +89,7 @@ public sealed partial class DayPlannerViewModel
             finally
             {
                 row.IsReplacing = false;
-                if (current && pendingReplacement?.StopId == row.Value.Id)
+                if (CanPlan && pendingReplacement?.StopId == row.Value.Id)
                     row.ReplacementNotice = Text("PlannerReplacementPending");
             }
         }, "PlannerReplacingIdea");
@@ -128,7 +130,7 @@ public sealed partial class DayPlannerViewModel
 
     private Task PersistReplacementResultAsync(DayPlanResponse value, IReadOnlyList<Guid> selected, CancellationToken ct)
     {
-        if (!current || user is null || trip is null) throw new OperationCanceledException();
+        if (!CanPlan || user is null || trip is null) throw new OperationCanceledException();
         var history = seenRecommendations.Concat(value.Days.SelectMany(day => day.Stops).Select(stop => stop.RecommendationId))
             .Where(id => id != Guid.Empty).Distinct().ToArray();
         // Save the canonical receipt before committing the visible change. Failed local writes leave the old row retryable.
@@ -140,18 +142,23 @@ public sealed partial class DayPlannerViewModel
     private async Task RecoverCanonicalProposalAsync(string token, PlannerStopRow row, CancellationToken ct)
     {
         var canonical = await client.GenerateAsync(token, proposalRequest!, ct);
-        if (!current) return;
+        if (!CanPlan) return;
         if (canonical.OperationId != proposal?.OperationId || canonical.TripId != trip)
             throw new JsonException("The recovered proposal belongs to another operation.");
         var fresh = await client.OptionsAsync(token, ct);
-        if (!current) return;
-        if (fresh.TripId != trip) throw new OperationCanceledException();
+        if (!CanPlan) return;
+        if (fresh.TripId != trip || !fresh.Enabled)
+        {
+            HasOptions = false;
+            StatusMessage = Text("PlannerReadOnly");
+            return;
+        }
         var previousIds = Days.SelectMany(day => day).Select(stop => stop.Value.Id).ToHashSet();
         var ids = canonical.Days.SelectMany(day => day.Stops).Select(stop => stop.Id).ToHashSet();
         var selected = Days.SelectMany(day => day).Where(stop => stop.IsSelected && !stop.IsSaved && ids.Contains(stop.Value.Id))
             .Select(stop => stop.Value.Id).ToArray();
         await PersistReplacementResultAsync(canonical, selected, ct);
-        if (!current) return;
+        if (!CanPlan) return;
         var saved = Days.SelectMany(day => day).Where(stop => stop.IsSaved).Select(stop => stop.Value.Id).ToHashSet();
         var itineraryRevision = proposalRevision;
         ApplyProposal(canonical, selected);

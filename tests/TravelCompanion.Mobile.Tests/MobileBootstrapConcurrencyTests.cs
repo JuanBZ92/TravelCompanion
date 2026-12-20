@@ -212,6 +212,113 @@ public sealed class MobileBootstrapConcurrencyTests
         await f.AssertScheduleAsync(2, A);
     }
 
+    [Theory]
+    [InlineData("stable", false)]
+    [InlineData("stable", true)]
+    [InlineData("account", false)]
+    [InlineData("account", true)]
+    [InlineData("trip", false)]
+    [InlineData("trip", true)]
+    [InlineData("session", false)]
+    [InlineData("session", true)]
+    public async Task Late_itinerary_response_only_reaches_its_original_context(string change, bool full)
+    {
+        var f = await Fixture.SeedAsync();
+        if (full) await f.Store.ClearUserCacheAsync(f.Session.CurrentUserId);
+        f.Publish(9, A); // Newer than B, so the revision check alone cannot protect B.
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task HoldResponse()
+        {
+            entered.SetResult();
+            return release.Task.WaitAsync(Timeout);
+        }
+        if (full) f.Api.BeforeBootstrapResponse = HoldResponse;
+        else f.Api.BeforeScheduleResponse = HoldResponse;
+
+        var pending = f.Store.RefreshItineraryAsync(f.Session.Token, f.Api.State, CancellationToken.None);
+        await entered.Task.WaitAsync(Timeout);
+        // The offline preparation path can also be waiting on this same bootstrap.
+        var preparation = full ? f.Store.RefreshResultAsync(f.Session.Token) : null;
+        if (change != "stable") await LoadNextContextAsync(f, change);
+        release.SetResult();
+        await pending.WaitAsync(Timeout);
+        if (preparation is not null)
+        {
+            var result = await preparation.WaitAsync(Timeout);
+            Assert.Equal(change == "stable", result.IsSuccess);
+            if (change != "stable") Assert.Null(result.Value);
+        }
+        if (change == "stable") await f.AssertScheduleAsync(9, A);
+        else await AssertNextContextAsync(f);
+    }
+
+    [Theory]
+    [InlineData("stable")]
+    [InlineData("account")]
+    [InlineData("trip")]
+    [InlineData("session")]
+    public async Task Late_unauthorized_bootstrap_expires_only_the_original_session(string change)
+    {
+        var f = await Fixture.SeedAsync();
+        f.Api.BootstrapStatus = S.ApiCallStatus.Unauthorized;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Api.BeforeBootstrapResponse = () => release.Task.WaitAsync(Timeout);
+        var pending = f.Store.RefreshResultAsync(f.Session.Token);
+        Assert.False(pending.IsCompleted);
+        if (change != "stable") await LoadNextContextAsync(f, change);
+        release.SetResult();
+        Assert.True((await pending.WaitAsync(Timeout)).IsUnauthorized);
+        Assert.Equal(change != "stable", f.Session.HasKnownValidAccess);
+        if (change != "stable") await AssertNextContextAsync(f);
+    }
+
+    private static async Task LoadNextContextAsync(Fixture f, string change)
+    {
+        f.Api.BeforeBootstrapResponse = null;
+        f.Api.BootstrapStatus = S.ApiCallStatus.Success;
+        if (change == "account")
+        {
+            await f.Store.ClearUserCacheAsync(f.Session.CurrentUserId);
+            f.Session.CurrentUserId = Guid.NewGuid();
+        }
+        if (change is "account" or "trip") f.Session.CurrentTripId = Guid.NewGuid();
+        f.Session.Token = "synthetic-b";
+        f.Session.ContextVersion++;
+        f.Api.State = f.Api.State with { TripId = f.Session.CurrentTripId };
+        f.Api.Bootstrap = f.Api.Bootstrap with
+        {
+            Entitlements = f.Api.Bootstrap.Entitlements with { UserId = f.Session.CurrentUserId!.Value }
+        };
+        // Load B without editing it. An edit would invalidate every older refresh,
+        // hiding whether the session/trip checks reject A by themselves.
+        f.Publish(3, B);
+        Assert.NotNull(await f.Store.RefreshAsync(f.Session.Token).WaitAsync(Timeout));
+    }
+
+    private static async Task AssertNextContextAsync(Fixture f)
+    {
+        Assert.Empty(f.Observed);
+        Assert.DoesNotContain(f.Disk.Snapshots, x => x.Schedule!.Items.Any(item => item.Id == A.Id));
+        Assert.Equal(2, f.Disk.Snapshots.Count(x => x.Schedule!.TripId == f.Session.CurrentTripId));
+        await CheckCopyAsync(null);
+        f.Restart();
+        await CheckCopyAsync(f.Api.Bootstrap.Destination.Slug);
+        f.Restart();
+        await CheckCopyAsync(null);
+
+        async Task CheckCopyAsync(string? scope)
+        {
+            var copy = await f.Store.GetCachedAsync(scope);
+            Assert.NotNull(copy);
+            var cached = copy.Value;
+            Assert.Equal(f.Session.CurrentUserId, cached.Entitlements.UserId);
+            Assert.Equal(f.Session.CurrentTripId, cached.Schedule!.TripId);
+            Assert.Equal(3, cached.Schedule.Revision);
+            Assert.Equal(B, Assert.Single(cached.Schedule.Items));
+        }
+    }
+
     [Fact]
     public async Task Intervening_catalog_change_keeps_the_current_addition_visible()
     {

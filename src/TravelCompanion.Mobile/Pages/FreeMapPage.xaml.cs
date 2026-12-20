@@ -53,7 +53,10 @@ public partial class FreeMapPage : ContentPage
         MapContainer.Children.Insert(0, _map);
 #if ANDROID
         MapContainer.SetBinding(IsVisibleProperty, nameof(FreeMapViewModel.HasPreview));
+        MapHeader.SizeChanged += OnInitialMapLayout;
+        RootLayout.SizeChanged += OnInitialMapLayout;
         _zoomControls = new Platforms.Android.MapZoomControls(_map);
+        _zoomControls.CameraReady += OnInitialMapLayout;
         MapContainer.Children.Add(_zoomControls);
 #endif
         MapFallback.IsVisible = false;
@@ -127,7 +130,18 @@ public partial class FreeMapPage : ContentPage
     {
         if (!_isActive) return;
         if (Dispatcher.IsDispatchRequired) { Dispatcher.Dispatch(TryUpdateMap); return; }
-        try { UpdateMapViewport(); RefreshMap(); FocusSelectedMarker(); }
+        try
+        {
+            UpdateMapViewport();
+#if ANDROID
+            // Leave both the preview and the selected key pending until the native camera can move.
+            if (_viewModel.HasPreview && !Platforms.Android.FreeMapViewport.CanRender(
+                _zoomControls.IsCameraReady, RootLayout.Width, RootLayout.Height, MapHeader.Height, _viewModel.HasSelection))
+                return;
+#endif
+            RefreshMap();
+            FocusSelectedMarker();
+        }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine(ex);
@@ -137,6 +151,14 @@ public partial class FreeMapPage : ContentPage
             _viewModel.ErrorMessage = LocalizationResourceManager.Instance["MapLoadError"];
         }
     }
+
+#if ANDROID
+    private void OnInitialMapLayout(object? sender, EventArgs e)
+    {
+        if (_viewModel.HasPreview && (!ReferenceEquals(_renderedPreview, _viewModel.Preview)
+            || _focusedMarkerKey != _viewModel.SelectedMarker?.MarkerKey)) TryUpdateMap();
+    }
+#endif
 
     private void RefreshMap()
     {
@@ -166,10 +188,6 @@ public partial class FreeMapPage : ContentPage
         }
         _map.MapElements.Clear();
 
-        var center = new Location(
-            (double)preview.City.CenterLatitude,
-            (double)preview.City.CenterLongitude);
-
         var pinsByKey = _pinHandlers.Keys.OfType<RecommendationMapPin>()
             .ToDictionary(pin => ((FreeMapMarkerDto)pin.BindingContext).MarkerKey, StringComparer.Ordinal);
         foreach (var marker in preview.Markers)
@@ -197,11 +215,25 @@ public partial class FreeMapPage : ContentPage
             if (!_map.Pins.Contains(pin)) _map.Pins.Add(pin);
         }
 
+        if (!changedCity) return;
+        var center = new Location((double)preview.City.CenterLatitude, (double)preview.City.CenterLongitude);
         var radiusKm = 4.5;
         foreach (var marker in preview.Markers)
             radiusKm = Math.Max(radiusKm, Location.CalculateDistance(center,
                 new Location((double)marker.Latitude, (double)marker.Longitude), DistanceUnits.Kilometers) * 1.15);
-        if (changedCity) _map.MoveToRegion(MapSpan.FromCenterAndRadius(center, Distance.FromKilometers(radiusKm)));
+#if ANDROID
+        if (!_viewModel.HasSelection && preview.Markers.Count > 0)
+        {
+            var north = (double)preview.Markers.Max(marker => marker.Latitude);
+            if (north > center.Latitude)
+            {
+                var northKm = Location.CalculateDistance(center, new Location(north, center.Longitude), DistanceUnits.Kilometers);
+                radiusKm = Platforms.Android.FreeMapViewport.FitHeader(radiusKm, northKm,
+                    RootLayout.Width, RootLayout.Height, MapHeader.Y + MapHeader.Height);
+            }
+        }
+#endif
+        _map.MoveToRegion(MapSpan.FromCenterAndRadius(center, Distance.FromKilometers(radiusKm)));
 #endif
     }
 

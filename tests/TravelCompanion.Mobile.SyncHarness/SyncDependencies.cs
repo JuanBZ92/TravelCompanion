@@ -40,6 +40,7 @@ public sealed class TravelCompanionApiClient
     public int BootstrapRequests { get; private set; }
     public bool ScheduleUnavailable { get; set; }
     public Func<Task>? BeforeScheduleResponse { get; set; }
+    public Func<Task>? BeforeBootstrapResponse { get; set; }
     public Func<Task>? BeforeSyncResponse { get; set; }
     public ApiCallStatus SyncStatus { get; set; } = ApiCallStatus.Success;
     public ApiCallStatus BootstrapStatus { get; set; } = ApiCallStatus.Success;
@@ -77,14 +78,17 @@ public sealed class TravelCompanionApiClient
         if (BeforeScheduleResponse is { } wait) await wait();
         return result;
     }
-    public Task<ApiCallResult<MobileBootstrapDto>> GetMobileBootstrapResultAsync(
+    public async Task<ApiCallResult<MobileBootstrapDto>> GetMobileBootstrapResultAsync(
         string token, string? destinationSlug = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         BootstrapRequests++;
-        if (BootstrapStatus != ApiCallStatus.Success)
-            return Task.FromResult(new ApiCallResult<MobileBootstrapDto>(BootstrapStatus));
-        return Task.FromResult(ApiCallResult<MobileBootstrapDto>.Success(Bootstrap));
+        var response = BootstrapStatus == ApiCallStatus.Success
+            ? ApiCallResult<MobileBootstrapDto>.Success(Bootstrap)
+            : new ApiCallResult<MobileBootstrapDto>(BootstrapStatus);
+        // A response already produced by the server can arrive after local cancellation.
+        if (BeforeBootstrapResponse is { } wait) await wait();
+        return response;
     }
     public Task<IReadOnlyList<TravelPackageDto>> GetPackagesAsync(string? slug, string? token, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<TravelPackageDto>>([]);

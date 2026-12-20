@@ -8,6 +8,47 @@ namespace TravelCompanion.Mobile.Tests;
 public sealed class FreeMapViewModelTests
 {
     [Theory]
+    [InlineData(false, 384, 681, 149, false, false)]
+    [InlineData(false, 384, 681, 0, true, false)]
+    [InlineData(true, 0, 681, 149, false, false)]
+    [InlineData(true, 384, -1, 149, false, false)]
+    [InlineData(true, 384, 681, 0, false, false)]
+    [InlineData(true, 384, 681, 149, false, true)]
+    [InlineData(true, 384, 681, 0, true, true)]
+    public void Camera_waits_for_layout_and_only_requires_header_for_city_summary(
+        bool ready, double width, double height, double headerHeight, bool selected, bool expected)
+    {
+        Assert.Equal(expected, Platforms.Android.FreeMapViewport.CanRender(ready, width, height, headerHeight, selected));
+    }
+
+    [Theory]
+    [InlineData(149, 3.98)] // Tokyo, system text
+    [InlineData(180, 3.98)] // Tokyo, 150%
+    [InlineData(149, 4.06)] // Osaka, system text
+    [InlineData(180, 4.06)] // Osaka, 150%
+    public void City_overview_keeps_the_northern_pin_below_the_header(double headerBottom, double northKm)
+    {
+        const double width = 384, height = 681;
+        var radius = Platforms.Android.FreeMapViewport.FitHeader(4.7, northKm, width, height, headerBottom);
+
+        var pinTop = height / 2 - northKm * width / (2 * radius) - 48;
+        Assert.InRange(pinTop - headerBottom, 7.99, 8.01);
+    }
+
+    [Theory]
+    [InlineData(0, 384, 681, 180)] // No markers north of the center
+    [InlineData(0.5, 384, 681, 180)] // Nearby markers already fit
+    [InlineData(4, 384, 950, 149)] // Tall viewport
+    [InlineData(4, 681, 384, 180)] // Insufficient room
+    [InlineData(4, 384, 472, 180)] // Exactly zero room
+    [InlineData(4, 384, 474, 180)] // One dp left would collapse the clusters
+    public void City_overview_preserves_the_existing_radius_when_no_adjustment_is_needed_or_possible(
+        double northKm, double width, double height, double headerBottom)
+    {
+        Assert.Equal(4.7, Platforms.Android.FreeMapViewport.FitHeader(4.7, northKm, width, height, headerBottom));
+    }
+
+    [Theory]
     [InlineData("es", "Ampliar mapa", "Reducir mapa")]
     [InlineData("en-US", "Zoom in", "Zoom out")]
     public void Map_zoom_actions_have_distinct_localized_names(string culture, string zoomIn, string zoomOut)

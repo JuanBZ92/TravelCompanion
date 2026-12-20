@@ -525,6 +525,8 @@ A tu manera.</value></data>
   <data name="AccountSignOut" xml:space="preserve"><value>Cerrar sesión</value></data>
   <data name="DiagnosticsTitle" xml:space="preserve"><value>Diagnóstico de la app</value></data>
   <data name="DiagnosticsShare" xml:space="preserve"><value>Compartir diagnóstico</value></data>
+  <data name="BetaPreviewLargeText" xml:space="preserve"><value>Beta · Probar texto al 150 %</value></data>
+  <data name="BetaRestoreText" xml:space="preserve"><value>Beta · Volver al tamaño del sistema</value></data>
   <data name="DiagnosticsCancel" xml:space="preserve"><value>Cancelar</value></data>
   <data name="DiagnosticsConsent" xml:space="preserve"><value>Se compartirá un archivo con la versión de la app, modelo y sistema del dispositivo, pantallas abiertas y errores técnicos recientes. No incluye PIN, tokens, notas, fotos ni contenido del viaje. Los registros permanecen en este dispositivo hasta que elijas compartirlos.</value></data>
   <data name="DiagnosticsFailed" xml:space="preserve"><value>No pudimos compartir el diagnóstico. Volvé a intentarlo.</value></data>
@@ -752,6 +754,7 @@ A tu manera.</value></data>
   <data name="UxDocuments" xml:space="preserve"><value>Documentos</value></data>
   <data name="UxDocument" xml:space="preserve"><value>DOCUMENTO</value></data>
   <data name="UxLinkDocument" xml:space="preserve"><value>Vincular o cambiar documento</value></data>
+  <data name="UxFileActionLabel" xml:space="preserve"><value>Archivo</value></data>
   <data name="UxOpenDocument" xml:space="preserve"><value>Abrir documento vinculado</value></data>
   <data name="UxPlanName" xml:space="preserve"><value>Nombre del plan</value></data>
   <data name="UxPlaceOptional" xml:space="preserve"><value>Lugar (opcional)</value></data>

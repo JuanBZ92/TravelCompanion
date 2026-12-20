@@ -13,6 +13,28 @@ namespace TravelCompanion.Mobile;
 	ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
 public class MainActivity : MauiAppCompatActivity
 {
+#if INTERNAL_BETA
+    // Process-only QA preview. Never persist a display preference or change Android settings.
+    internal static bool PreviewLargeText { get; private set; }
+
+    protected override void AttachBaseContext(global::Android.Content.Context? context)
+    {
+        if (PreviewLargeText && context is not null)
+        {
+            using var delta = new global::Android.Content.Res.Configuration { FontScale = 1.5f };
+            context = context.CreateConfigurationContext(delta);
+        }
+        base.AttachBaseContext(context);
+    }
+
+    internal void SetTextPreview(bool enabled)
+    {
+        if (PreviewLargeText == enabled || IsFinishing || IsDestroyed) return;
+        PreviewLargeText = enabled;
+        Recreate();
+    }
+#endif
+
 	protected override void OnCreate(Bundle? savedInstanceState)
 	{
 		AppCompatDelegate.DefaultNightMode = AppCompatDelegate.ModeNightNo;

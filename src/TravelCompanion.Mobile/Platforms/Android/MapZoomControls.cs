@@ -10,6 +10,9 @@ internal sealed class MapZoomControls : VerticalStackLayout
 {
     private readonly MauiMap _map;
     private GoogleMap? _camera;
+    private MapView? _waitingForLayout;
+    public bool IsCameraReady { get; private set; }
+    public event EventHandler? CameraReady;
 
     public MapZoomControls(MauiMap map)
     {
@@ -22,7 +25,13 @@ internal sealed class MapZoomControls : VerticalStackLayout
         Children.Add(CreateButton("+", "MapZoomIn", true));
         Children.Add(CreateButton("−", "MapZoomOut", false));
         map.HandlerChanged += (_, _) => Connect();
-        map.HandlerChanging += (_, _) => { _camera = null; IsVisible = false; };
+        map.HandlerChanging += (_, _) =>
+        {
+            StopWaitingForLayout();
+            IsCameraReady = false;
+            _camera = null;
+            IsVisible = false;
+        };
         map.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(map.IsVisible)) IsVisible = _camera is not null && map.IsVisible;
@@ -34,6 +43,38 @@ internal sealed class MapZoomControls : VerticalStackLayout
     {
         if (_map.Handler?.PlatformView is MapView view)
             view.GetMapAsync(new Ready(this, view));
+    }
+
+    // OnMapReady can run while the native view is still hidden or has no bounds.
+    private void CheckCameraBounds(MapView view)
+    {
+        if (view.Width <= 0 || view.Height <= 0)
+        {
+            if (CameraReady is not null && _waitingForLayout is null)
+            {
+                _waitingForLayout = view;
+                view.LayoutChange += OnMapLayout;
+            }
+            return;
+        }
+
+        StopWaitingForLayout();
+        IsCameraReady = true;
+        CameraReady?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnMapLayout(object? sender, global::Android.Views.View.LayoutChangeEventArgs e)
+    {
+        if (_waitingForLayout is { } view && ReferenceEquals(sender, view)
+            && ReferenceEquals(_map.Handler?.PlatformView, view))
+            CheckCameraBounds(view);
+    }
+
+    private void StopWaitingForLayout()
+    {
+        if (_waitingForLayout is not { } view) return;
+        view.LayoutChange -= OnMapLayout;
+        _waitingForLayout = null;
     }
 
     private Button CreateButton(string label, string description, bool zoomIn)
@@ -73,6 +114,7 @@ internal sealed class MapZoomControls : VerticalStackLayout
             googleMap.UiSettings.MapToolbarEnabled = false;
             controls._camera = googleMap;
             controls.IsVisible = controls._map.IsVisible;
+            controls.CheckCameraBounds(current);
         }
     }
 }

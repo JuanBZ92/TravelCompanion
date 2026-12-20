@@ -159,7 +159,7 @@
                         <ImageButton Source="doc_add.svg" Command="{Binding LinkDocumentCommand}"
                             WidthRequest="52" HeightRequest="52" Padding="13" BackgroundColor="Transparent" HorizontalOptions="Center"
                             SemanticProperties.Description="{Binding [UxLinkDocument], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                        <Label Text="{Binding [UxDocuments], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="12" TextColor="{StaticResource InkSoft}" HorizontalTextAlignment="Center" />
+                        <Label Text="{Binding [UxFileActionLabel], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="12" TextColor="{StaticResource InkSoft}" HorizontalTextAlignment="Center" />
                     </VerticalStackLayout>
                 </Grid>
                 <Border Padding="14,12" BackgroundColor="#FFFCF8" Stroke="#DDD4C9"

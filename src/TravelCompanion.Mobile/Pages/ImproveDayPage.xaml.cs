@@ -10,6 +10,7 @@ public partial class ImproveDayPage : TripScopedPage, IQueryAttributable
     private bool loaded;
     public ImproveDayPage(DayPlannerViewModel viewModel)
     { InitializeComponent(); BindingContext = this.viewModel = viewModel; }
+    protected override void OnTripAccessChanged() => viewModel.NotifyAccessState();
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     { if (query.TryGetValue("Date", out var value) && value is DateOnly selected) date = selected; }
     protected override async void OnAppearing()

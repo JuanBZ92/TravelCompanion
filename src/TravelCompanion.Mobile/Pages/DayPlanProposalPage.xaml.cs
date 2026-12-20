@@ -9,6 +9,7 @@ public partial class DayPlanProposalPage : TripScopedPage, IQueryAttributable
     private DayPlannerViewModel? viewModel;
     private int appearanceVersion;
     public DayPlanProposalPage() => InitializeComponent();
+    protected override void OnTripAccessChanged() => viewModel?.NotifyAccessState();
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     {
         if (query.TryGetValue("Planner", out var value) && value is DayPlannerViewModel planner)

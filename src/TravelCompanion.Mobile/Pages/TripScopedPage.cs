@@ -15,9 +15,14 @@ public class TripScopedPage : ContentPage
         base.OnAppearing(); sessions.StateChanged += SessionChanged; SessionChanged(this, EventArgs.Empty);
     }
     protected override void OnDisappearing() { sessions.StateChanged -= SessionChanged; base.OnDisappearing(); }
+    protected virtual void OnTripAccessChanged() { }
     private void SessionChanged(object? sender, EventArgs args)
     {
-        if (sessions.HasSession && sessions.CurrentUserId == user && sessions.CurrentTripId == trip && sessions.ContextVersion == version) return;
+        if (sessions.HasSession && sessions.CurrentUserId == user && sessions.CurrentTripId == trip && sessions.ContextVersion == version)
+        {
+            Dispatcher.Dispatch(OnTripAccessChanged);
+            return;
+        }
         Dispatcher.Dispatch(async () =>
         {
             Content = null;
