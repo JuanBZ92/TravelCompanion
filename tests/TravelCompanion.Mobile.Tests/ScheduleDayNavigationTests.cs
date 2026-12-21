@@ -1,5 +1,7 @@
 using TravelCompanion.Mobile.Services;
 using TravelCompanion.Mobile.ViewModels;
+using TravelCompanion.Shared;
+using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Mobile.Tests;
 
@@ -8,6 +10,108 @@ public sealed class ScheduleDayNavigationTests : IDisposable
 {
     private readonly string _originalCulture = LocalizationResourceManager.Instance.CurrentCulture.Name;
     private static readonly DateOnly FirstDate = new(2026, 10, 19);
+
+    [Theory]
+    [InlineData(4, 4, true, false)]
+    [InlineData(4, 5, true, false)]
+    [InlineData(4, 5, false, false)]
+    [InlineData(4, 4, false, true)]
+    public void Folder_or_expenses_resume_only_within_the_same_session_without_a_requested_day(
+        long panelContext, long activeContext, bool requestedDay, bool resume)
+    {
+        Assert.Equal(resume, ScheduleDayNavigation.CanResumePanel(
+            panelContext, activeContext, requestedDay ? FirstDate : null));
+    }
+
+    [Theory]
+    [InlineData(7)]
+    [InlineData(14)]
+    [InlineData(21)]
+    public void Trip_weeks_keep_the_selected_date_and_use_the_arriving_city_without_a_hotel(int length)
+    {
+        var start = new DateOnly(2027, 4, 7);
+        var transfer = start.AddDays(length / 2);
+        var end = start.AddDays(length - 1);
+        var setup = new BuilderTripSetupDto(true, Guid.NewGuid(), 1, start, end, "Japan", "Asia/Tokyo",
+            [new("Kyoto", start, transfer, "Kyoto Hotel"), new("Osaka", transfer, end)]);
+        var bases = TripDayOverview.DayBases(setup);
+        Assert.Equal(length, bases.Count);
+        ScheduleDayFilterViewModel[] Filters() => Enumerable.Range(0, length)
+            .Select(index => new ScheduleDayFilterViewModel(start.AddDays(index), index + 1, bases[start.AddDays(index)].City))
+            .ToArray();
+        var days = Filters();
+        Assert.Null(ScheduleDayNavigation.Find(days, start, -7));
+        for (var index = 0; index < length; index += 7)
+        {
+            var week = ScheduleDayNavigation.Find(days, start, index);
+            Assert.Same(days[index], week);
+            Assert.Same(days[index + 6], ScheduleDayNavigation.Find(days, week!.Date, 6));
+            Assert.Same(days[0], ScheduleDayNavigation.Find(days, week.Date, -index));
+        }
+        Assert.Null(ScheduleDayNavigation.Find(days, end, 1));
+
+        var arrival = ScheduleDayNavigation.Find(days, transfer.AddDays(-1), 1)!;
+        arrival.IsSelected = true;
+        arrival.UpdateStay(bases[transfer].HotelName);
+        Assert.Equal("Kyoto Hotel", bases[transfer.AddDays(-1)].HotelName);
+        Assert.Equal("Osaka", arrival.City);
+        Assert.Equal(arrival.FullDateLabel + " · Osaka", arrival.DisplayDescription);
+        Assert.False(arrival.CanOpenMap);
+        var refreshed = Filters();
+        Assert.Null(ScheduleDayNavigation.ResolveChoice(refreshed, arrival));
+        Assert.Same(refreshed[length / 2], ScheduleDayNavigation.Find(refreshed, arrival.Date));
+    }
+
+    [Theory]
+    [InlineData("es", "abril", "mayo", "Sáb")]
+    [InlineData("en-US", "April", "May", "Sat")]
+    public void Crossing_month_and_city_boundaries_updates_the_accessible_date_in_both_directions(
+        string culture, string firstMonth, string nextMonth, string saturday)
+    {
+        LocalizationResourceManager.Instance.SetCulture(culture);
+        var start = new DateOnly(2027, 4, 24);
+        var days = Enumerable.Range(0, 14)
+            .Select(i => new ScheduleDayFilterViewModel(start.AddDays(i), i + 1, i < 7 ? "Kyoto" : "Osaka"))
+            .ToArray();
+        var firstMay = ScheduleDayNavigation.Find(days, new DateOnly(2027, 4, 30), 1)!;
+        Assert.Equal(new DateOnly(2027, 5, 1), firstMay.Date);
+        Assert.Equal(8, firstMay.TripDayNumber);
+        Assert.Equal("1", firstMay.NumberLabel);
+        Assert.Equal(saturday, firstMay.WeekdayLabel);
+        Assert.Contains(nextMonth, firstMay.SelectedDescription(null));
+        Assert.EndsWith(" · Osaka", firstMay.SelectedDescription(null));
+        var lastApril = ScheduleDayNavigation.Find(days, firstMay.Date, -1)!;
+        Assert.Equal("30", lastApril.NumberLabel);
+        Assert.Contains(firstMonth, lastApril.SelectedDescription(null));
+        Assert.EndsWith(" · Kyoto", lastApril.SelectedDescription(null));
+    }
+
+    [Theory]
+    [InlineData(ItineraryItemOwner.Traveler)]
+    [InlineData(ItineraryItemOwner.Yuku)]
+    public void Manual_and_curated_agendas_keep_fixed_bookings_distinct_from_flexible_ideas(ItineraryItemOwner owner)
+    {
+        var date = FirstDate.AddDays(7);
+        var booking = new ScheduleItemDto(Guid.NewGuid(), null, ReservationType.Event, date,
+            new(12, 30), date, new(13, 30), "Lunch", "Osaka", "Restaurant", "", "", "",
+            null, null, null, null, null, null, ScheduleItemKind.ConfirmedReservation, owner,
+            Flexibility: ItineraryFlexibility.ConfirmedReservation);
+        var idea = booking with
+        {
+            Id = Guid.NewGuid(), Title = "Garden", StartsAt = new(9, 0), EndsAt = null,
+            PlanningKind = ScheduleItemKind.Recommendation, TimePrecision = ItineraryTimePrecision.PeriodOnly,
+            Flexibility = ItineraryFlexibility.Flexible, PeriodKey = "morning",
+            RecommendationId = Guid.NewGuid(), ItemSource = ItineraryItemSource.YukuRecommendation
+        };
+        var trip = new TripScheduleDto(Guid.NewGuid(), "QA", "Japan", FirstDate, FirstDate.AddDays(13), [idea, booking]);
+        var selected = ScheduleDayNavigation.Find(Days(14), FirstDate, 7)!;
+        Assert.Equal([booking, idea], TripDayOverview.DayPlans(trip, selected.Date));
+        Assert.Same(booking, TripDayOverview.FirstBooking(trip, selected.Date));
+        Assert.Equal("12:30", TripDayOverview.PlanTimeLabel(booking, selected.Date));
+        Assert.Equal(LocalizationResourceManager.Instance["UXAuditPeriodMorning"], TripDayOverview.PlanTimeLabel(idea, selected.Date));
+        Assert.Null(TripDayOverview.Hotel(trip, selected.Date));
+        Assert.Empty(TripDayOverview.DayPlans(trip, selected.Date.AddDays(-1)));
+    }
 
     [Fact]
     public void Adjacent_selection_returns_the_real_day_objects_and_stops_at_both_trip_limits()
@@ -48,14 +152,20 @@ public sealed class ScheduleDayNavigationTests : IDisposable
         Assert.Equal("20/10 · Yuku Hotel", day.SelectedLabel("Yuku Hotel"));
     }
 
-    [Fact]
-    public void Date_only_and_locked_days_keep_their_date_and_existing_access_indicator()
+    [Theory]
+    [InlineData("es", "Requiere pase")]
+    [InlineData("en-US", "Pass required")]
+    public void Locked_days_have_plain_dates_and_a_localized_accessible_description(string culture, string access)
     {
         var day = new ScheduleDayFilterViewModel(FirstDate, 1, "", isLocked: true);
 
-        Assert.Equal("🔒 19/10", day.SelectedLabel(null));
-        Assert.Equal("🔒 19/10 · Hotel", day.SelectedLabel("Hotel"));
-        Assert.StartsWith("🔒 ", day.FullDateLabel);
+        LocalizationResourceManager.Instance.SetCulture(culture);
+        Assert.Equal("19/10", day.SelectedLabel(null));
+        Assert.Equal("19/10 · Hotel", day.SelectedLabel("Hotel"));
+        Assert.Equal("D1", day.DayLabel);
+        Assert.DoesNotContain("🔒", day.FullDateLabel);
+        Assert.Equal("19", day.NumberLabel);
+        Assert.Equal($"{day.FullDateLabel} · {access}", day.DisplayDescription);
         Assert.True(day.IsLocked);
         Assert.False(day.IsSelected);
     }
@@ -112,8 +222,8 @@ public sealed class ScheduleDayNavigationTests : IDisposable
         day.IsSelected = true;
         day.UpdateStay("Yuku Hotel");
         Assert.True(day.IsLocked);
-        Assert.StartsWith("🔒 ", day.DisplayLabel);
-        Assert.StartsWith("🔒 ", day.DisplayDescription);
+        Assert.DoesNotContain("🔒", day.DisplayLabel);
+        Assert.EndsWith(LocalizationResourceManager.Instance["KyotoDayRequiresPass"], day.DisplayDescription);
         Assert.Contains("Yuku Hotel", day.DisplayLabel);
     }
 

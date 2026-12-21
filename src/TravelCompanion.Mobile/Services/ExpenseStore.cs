@@ -31,7 +31,11 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
     public void DenyPremium(JournalScope scope)
     {
         lock (premiumLock)
-            if (IsCurrent(scope)) Preferences.Default.Set(DenialKey(scope), Guid.NewGuid().ToString("N"));
+        {
+            if (!IsCurrent(scope)) return;
+            Preferences.Default.Set(DenialKey(scope), Guid.NewGuid().ToString("N"));
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     public async Task DeleteAccountAsync(Guid user)
@@ -177,6 +181,7 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
                 var latest = await ReadAsync(scope);
                 foreach (var value in remote.Items)
                 {
+                    if (value.TripId != scope.TripId) continue;
                     var index = latest.Items.FindIndex(x => x.Value.Id == value.Id);
                     if (index < 0) latest.Items.Add(new(value));
                     else if (latest.Items[index].Pending is null && !latest.Items[index].Conflict
@@ -250,6 +255,7 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
     private async Task MergeExpenseAsync(JournalScope scope, Guid id, SaveExpenseRequest sent,
         SaveExpenseResult? result, bool rejected, CancellationToken ct)
     {
+        if (result?.Entry is { } entry && (entry.TripId != scope.TripId || entry.Id != id)) return;
         await gate.WaitAsync(ct);
         try
         {
@@ -279,6 +285,17 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
     public bool CanUsePremiumOffline(JournalScope scope, ExpenseBook book) => IsCurrent(scope)
         && book.HasPremium && sessions.HasKnownValidAccess && Denial(scope).Length == 0
         && sessions.AccessMode is not (SessionAccessMode.FreeMapPreview or SessionAccessMode.BuilderReadOnly);
+
+    public ExpenseBreakdownDto? Breakdown(JournalScope scope, ExpenseBook book) =>
+        CanUsePremiumOffline(scope, book)
+            ? ExpensePolicy.Breakdown(book.Items.Select(item => item.Value).Where(value => value.TripId == scope.TripId),
+                !book.SettingsConflict && book.PendingSettings is { } pending ? pending.Currency : book.Settings.Currency)
+            : null;
+
+    public bool CanExport(JournalScope scope, ExpenseBook book) => CanUsePremiumOffline(scope, book)
+        && book.PendingSettings is null && !book.SettingsConflict
+        && book.Items.All(item => item.Value.TripId == scope.TripId && item.Pending is null && !item.Conflict && !item.NeedsEdit);
+
     public async Task ResolveAsync(JournalScope scope, Guid id, bool keepLocal)
     {
         await gate.WaitAsync();

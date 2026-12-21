@@ -62,6 +62,19 @@ public sealed class ScheduleTodayPresentationTests
         Assert.Equal("Personal note", ItineraryNotePreview.Resolve("Personal note", longNote));
     }
 
+    [Theory]
+    [InlineData("morning")]
+    [InlineData("midday")]
+    [InlineData("afternoon")]
+    [InlineData("night")]
+    public void Empty_periods_use_the_same_invitation_only_when_editable(string period)
+    {
+        ScheduleTodaySectionViewModel Empty(bool editable) =>
+            new(1, new DateOnly(2027, 4, 8), period, period, "", [], [], editable);
+        Assert.Equal(LocalizationResourceManager.Instance["KyotoAddPlan"], Empty(true).EmptyTitle);
+        Assert.Equal(LocalizationResourceManager.Instance["TodayEmptyTitle"], Empty(false).EmptyTitle);
+    }
+
     [Fact]
     public void Traveler_activity_uses_edited_title_and_personal_notes_and_can_be_edited()
     {

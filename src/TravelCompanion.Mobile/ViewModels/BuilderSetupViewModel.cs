@@ -38,9 +38,8 @@ public sealed partial class BuilderSetupViewModel(
     public bool IsPaid => !IsFree;
     public bool IsEditing => _tripId.HasValue;
     private static string Text(string key) => LocalizationResourceManager.Instance[key];
-    public string HeaderEyebrow => Text(IsEditing ? "SetupEditEyebrow" : "SetupCreateEyebrow");
-    public string HeaderTitle => Text(IsEditing ? "SetupEditTitle" : IsFree ? "KyotoSetupTitle" : "SetupCreateTitle");
-    public string HeaderDescription => Text(IsEditing ? "SetupEditDescription" : IsFree ? "KyotoSetupDescription" : "SetupCreateDescription");
+    public string HeaderTitle => Text(IsEditing ? "SetupEditTitle" : "KyotoSetupTitle");
+    public string HeaderDescription => Text(IsEditing ? "SetupEditDescription" : IsFree ? "KyotoSetupDescription" : "KyotoSetupPassDescription");
     public string PrimaryButtonText => Text(IsEditing ? "SetupSave" : "SetupCreate");
     public DateTime ArrivalDate
     {
@@ -128,7 +127,7 @@ public sealed partial class BuilderSetupViewModel(
     {
         foreach (var segment in Segments)
             segment.ConfigureLayout(IsFree, Segments.Count > 1, segment == Segments[0]);
-        if (IsFree && Segments.Count == 1) AlignOuterSegmentDates();
+        if (Segments.Count == 1) AlignOuterSegmentDates();
     }
 
     // Only a fresh read of the unchanged revision can authorize replaying an uncertain PUT.
@@ -302,7 +301,7 @@ public sealed partial class BuilderSetupViewModel(
     }
 
     private bool CurrentHotelContext(BuilderSegmentViewModel segment, long version) =>
-        sessionService.CanEditItinerary && _setupContext == version && sessionService.ContextVersion == version
+        !IsBusy && sessionService.CanEditItinerary && _setupContext == version && sessionService.ContextVersion == version
         && Segments.Contains(segment);
 
     public async Task SearchHotelSuggestionsAsync(BuilderSegmentViewModel segment)
@@ -512,6 +511,8 @@ public sealed partial class BuilderSetupViewModel(
             return;
         }
 
+        // A pending place detail must not change the draft after we snapshot the request.
+        CancelHotelSearches();
         var request = new SaveBuilderTripSetupRequest(
             DateOnly.FromDateTime(ArrivalDate),
             DateOnly.FromDateTime(DepartureDate),
@@ -623,7 +624,6 @@ public sealed partial class BuilderSetupViewModel(
 
         _tripId = tripId;
         OnPropertyChanged(nameof(IsEditing));
-        OnPropertyChanged(nameof(HeaderEyebrow));
         OnPropertyChanged(nameof(HeaderTitle));
         OnPropertyChanged(nameof(HeaderDescription));
         OnPropertyChanged(nameof(PrimaryButtonText));
@@ -681,12 +681,14 @@ public sealed partial class BuilderSetupViewModel(
         {
             if (string.IsNullOrWhiteSpace(segment.City))
             {
+                segment.ExpandCity();
                 error = Text("SetupCityNames");
                 return false;
             }
             // Same limits as BuilderTripSetupSegmentDto, including values supplied by suggestions.
             if (segment.City.Trim().Length > 120)
             {
+                segment.ExpandCity();
                 error = Text("KyotoSetupCityLimit");
                 return false;
             }
@@ -702,6 +704,7 @@ public sealed partial class BuilderSetupViewModel(
                     && (ReferenceEquals(segment, Segments[0]) || segment.StartsOn.Date != expectedStart.AddDays(-1)))
                 || segment.EndsOn.Date < segment.StartsOn.Date)
             {
+                segment.ExpandCity();
                 error = string.Format(Text("SetupCityOverlap"), segment.City);
                 return false;
             }
@@ -711,6 +714,7 @@ public sealed partial class BuilderSetupViewModel(
 
         if (expectedStart != DepartureDate.Date.AddDays(1))
         {
+            Segments[^1].ExpandCity();
             error = Text("SetupCityCoverage");
             return false;
         }
@@ -725,27 +729,82 @@ public sealed partial class BuilderSegmentViewModel : ObservableObject
     [ObservableProperty] private bool _isFree;
     [ObservableProperty] private bool _showSegmentDates;
     [ObservableProperty] private bool _showFirstCity;
+    [ObservableProperty] private bool _showCityFields;
     [ObservableProperty] private bool _showHotelFields;
-    public bool CanAddHotel => !ShowHotelFields;
+    public bool IsPaid => !IsFree;
+    public bool ShowCitySummary => !ShowCityFields;
+    public bool ShowHotelSummary => IsPaid && !ShowHotelFields;
+    public bool CanAddHotel => IsFree && !ShowHotelFields;
     public bool CanChangeCity => IsFree && !ShowSegmentDates && !string.IsNullOrWhiteSpace(City);
+    public bool CanFinishCity => IsPaid && !string.IsNullOrWhiteSpace(City);
+    public string HotelSummary => !string.IsNullOrWhiteSpace(HotelName) ? HotelName.Trim()
+        : !string.IsNullOrWhiteSpace(HotelAddress) ? HotelAddress.Trim()
+        : LocalizationResourceManager.Instance["KyotoSetupHotel"];
+    public string DateSummary
+    {
+        get
+        {
+            var culture = CultureInfo.CurrentCulture;
+            var english = culture.TwoLetterISOLanguageName == "en";
+            var format = english ? "MMM d" : "d MMM";
+            if (StartsOn.Year != EndsOn.Year) format = english ? "MMM d, yyyy" : "d MMM yyyy";
+            if (StartsOn == EndsOn) return StartsOn.ToString(format, culture);
+            var sameMonth = StartsOn.Year == EndsOn.Year && StartsOn.Month == EndsOn.Month;
+            var start = StartsOn.ToString(sameMonth && !english ? "%d" : format, culture);
+            var end = EndsOn.ToString(sameMonth && english ? "%d" : format, culture);
+            return $"{start}–{end}";
+        }
+    }
+
+    public string EditCityLabel => string.Format(LocalizationResourceManager.Instance["KyotoSetupEditCity"], City, DateSummary);
+    public string EditHotelLabel => string.IsNullOrWhiteSpace(City)
+        ? HotelSummary : string.Format(LocalizationResourceManager.Instance["KyotoSetupEditHotel"], City, HotelSummary);
 
     internal void ConfigureLayout(bool free, bool multiple, bool first)
     {
         IsFree = free;
         ShowFirstCity = free && first;
-        ShowSegmentDates = !free || multiple;
-        if (!free || !string.IsNullOrWhiteSpace(HotelName) || !string.IsNullOrWhiteSpace(HotelAddress)
-            || !string.IsNullOrWhiteSpace(HotelPlaceId) || HotelLatitude.HasValue || HotelLongitude.HasValue)
+        ShowSegmentDates = multiple;
+        if (free || string.IsNullOrWhiteSpace(City)) ExpandCity();
+        if (free && (!string.IsNullOrWhiteSpace(HotelName) || !string.IsNullOrWhiteSpace(HotelAddress)
+            || !string.IsNullOrWhiteSpace(HotelPlaceId) || HotelLatitude.HasValue || HotelLongitude.HasValue))
             ExpandHotel();
+        OnPropertyChanged(nameof(IsPaid));
+        OnPropertyChanged(nameof(ShowHotelSummary));
+        OnPropertyChanged(nameof(CanAddHotel));
+        OnPropertyChanged(nameof(CanFinishCity));
         OnPropertyChanged(nameof(CanChangeCity));
     }
 
     [RelayCommand]
-    internal void ExpandHotel()
+    internal void ExpandCity() => ShowCityFields = true;
+
+    [RelayCommand]
+    private void FinishCity()
     {
-        if (ShowHotelFields) return;
-        ShowHotelFields = true;
+        if (!CanFinishCity) return;
+        CitySuggestions.Clear();
+        ShowCityFields = false;
+    }
+
+    partial void OnShowCityFieldsChanged(bool value) => OnPropertyChanged(nameof(ShowCitySummary));
+
+    [RelayCommand]
+    internal void ExpandHotel() => ShowHotelFields = true;
+
+    [RelayCommand]
+    private void FinishHotel()
+    {
+        if (IsFree) return;
+        CancelHotelSearch();
+        HotelSuggestions.Clear();
+        ShowHotelFields = false;
+    }
+
+    partial void OnShowHotelFieldsChanged(bool value)
+    {
         OnPropertyChanged(nameof(CanAddHotel));
+        OnPropertyChanged(nameof(ShowHotelSummary));
     }
 
     public ObservableCollection<string> CitySuggestions { get; } = [];
@@ -756,17 +815,32 @@ public sealed partial class BuilderSegmentViewModel : ObservableObject
     public void CancelHotelSearch() { HotelSearch?.Cancel(); HotelSearch = null; }
     partial void OnHotelNameChanged(string value)
     {
-        if (!string.IsNullOrWhiteSpace(value)) ExpandHotel();
+        if (IsFree && !string.IsNullOrWhiteSpace(value)) ExpandHotel();
         InvalidateHotel(cityChanged: false);
+        OnPropertyChanged(nameof(HotelSummary));
+        OnPropertyChanged(nameof(EditHotelLabel));
     }
     partial void OnHotelAddressChanged(string value)
     {
-        if (!string.IsNullOrWhiteSpace(value)) ExpandHotel();
+        if (IsFree && !string.IsNullOrWhiteSpace(value)) ExpandHotel();
+        OnPropertyChanged(nameof(HotelSummary));
+        OnPropertyChanged(nameof(EditHotelLabel));
     }
     partial void OnCityChanged(string value)
     {
         OnPropertyChanged(nameof(CanChangeCity));
+        OnPropertyChanged(nameof(CanFinishCity));
+        OnPropertyChanged(nameof(EditCityLabel));
+        OnPropertyChanged(nameof(EditHotelLabel));
         InvalidateHotel(cityChanged: true);
+    }
+
+    partial void OnStartsOnChanged(DateTime value) => RefreshDates();
+    partial void OnEndsOnChanged(DateTime value) => RefreshDates();
+    private void RefreshDates()
+    {
+        OnPropertyChanged(nameof(DateSummary));
+        OnPropertyChanged(nameof(EditCityLabel));
     }
     private void InvalidateHotel(bool cityChanged)
     {

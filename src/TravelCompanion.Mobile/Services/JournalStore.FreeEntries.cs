@@ -42,7 +42,7 @@ public sealed partial class JournalStore
         await gate.WaitAsync(ct);
         try
         {
-            Check(scope);
+            CheckEntry(scope, memory);
             var drafts = await ReadDraftsAsync(scope, ct);
             var removed = drafts.Where(x => x.Memory.Key == memory.Key).SelectMany(x => x.Memory.Images).ToArray();
             drafts.RemoveAll(x => x.Memory.Key == memory.Key);
@@ -63,7 +63,7 @@ public sealed partial class JournalStore
 
     private static void ValidateContent(JournalMemory memory, string text)
     {
-        if (text.Length > 2000 || memory.Title.Length > 120 || memory.City.Length > 200 || memory.Date == default)
+        if (text.Length > 2000 || memory.Title.Length > 120 || memory.City.Length > 200 || memory.Date == default || memory.Images.Length > 10)
             throw new ArgumentException("Invalid journal draft.");
     }
 

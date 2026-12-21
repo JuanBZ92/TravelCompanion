@@ -140,20 +140,16 @@ public sealed partial class TravelChatViewModel
 
     public async Task UpdateCityForDateAsync(DateTime selectedDate)
     {
+        if (!sessionService.CanUseAssistant) return;
         PlanningDate = selectedDate;
         _assistantDateSelectedByTraveler = true;
         var contextVersion = sessionService.ContextVersion;
         var pageVersion = _assistantPageOperationVersion;
         var date = DateOnly.FromDateTime(selectedDate);
-        var schedule = (await bootstrapStore.GetCachedAsync())?.Value.Schedule;
+        var schedule = _assistantSchedule ?? (await bootstrapStore.GetCachedAsync())?.Value.Schedule;
         if (contextVersion != sessionService.ContextVersion || pageVersion != _assistantPageOperationVersion
-            || date != DateOnly.FromDateTime(PlanningDate)
-            || schedule is null || schedule.TripId != sessionService.CurrentTripId) return;
-        City = schedule.Items.Where(item => item.Date <= date && !string.IsNullOrWhiteSpace(item.City))
-            .OrderByDescending(item => item.Date).Select(item => item.City).FirstOrDefault()
-            ?? schedule.Items.Where(item => item.Date > date && !string.IsNullOrWhiteSpace(item.City))
-                .OrderBy(item => item.Date).Select(item => item.City).FirstOrDefault()
-            ?? City;
+            || date != DateOnly.FromDateTime(PlanningDate) || !sessionService.CanUseAssistant) return;
+        City = AssistantPlanningDatePolicy.CityForDate(date, sessionService.CurrentTripId, schedule, _assistantSetup);
     }
 
     private void RefreshAssistantLabels()
@@ -207,6 +203,7 @@ public sealed partial class TravelChatViewModel
     [RelayCommand]
     private async Task OpenCompleteDayAsync()
     {
+        if (IsBusy || !CanPlanItinerary) return;
         await Shell.Current.GoToAsync(nameof(ImproveDayPage), new ShellNavigationQueryParameters
         { ["Date"] = DateOnly.FromDateTime(PlanningDate), ["City"] = City ?? "" });
     }
@@ -214,6 +211,7 @@ public sealed partial class TravelChatViewModel
     [RelayCommand]
     private void OpenQuickSearch()
     {
+        if (IsBusy || !CheckAssistantAccess()) return;
         _isFreeTimeSearch = false;
         _pendingRetryRequest = null;
         NotifyFreeTimeLabels();
@@ -222,7 +220,7 @@ public sealed partial class TravelChatViewModel
         _quickCategories.Clear();
         _quickBudgets.Clear();
         _quickWalking.Clear();
-        if (_cachedPreferenceProfile is { } profile)
+        if (CurrentPreferenceProfile is { } profile)
         {
             foreach (var interest in profile.Interests.Where(GuidedTravelCategories.IsValid).Take(3))
                 _quickCategories.Add(interest);
@@ -236,6 +234,14 @@ public sealed partial class TravelChatViewModel
     [RelayCommand]
     private void OpenAssistantConversation()
     {
+        if (IsBusy || !CheckAssistantAccess()) return;
+        // Returning from the same chat's home screen must not discard the thread,
+        // its retry identifier or a guided question. Session resets clear Messages.
+        if (ShowAssistantHome && HasMessages && !_isFreeTimeSearch && !_quickSearchSubmission)
+        {
+            SetAssistantSurface("conversation");
+            return;
+        }
         _isFreeTimeSearch = false;
         _pendingRetryRequest = null;
         _pendingGuidedAction = null;
@@ -319,7 +325,7 @@ public sealed partial class TravelChatViewModel
     [RelayCommand]
     private async Task SubmitQuickSearchAsync()
     {
-        if (IsBusy) return;
+        if (IsBusy || !CheckAssistantAccess()) return;
         if (IsFreeTimeSearch) { await SubmitFreeTimeAsync(); return; }
         var categories = _quickCategories.Count == 0
             ? new[] { GuidedTravelCategories.Food, GuidedTravelCategories.Relax, GuidedTravelCategories.Culture,

@@ -1,4 +1,5 @@
 using TravelCompanion.Mobile.Services;
+using TravelCompanion.Mobile.Pages;
 using TravelCompanion.Mobile.ViewModels;
 using TravelCompanion.Shared;
 using TravelCompanion.Shared.Dtos;
@@ -8,6 +9,202 @@ namespace TravelCompanion.Mobile.Tests;
 [Collection("Free map session")]
 public sealed class JournalViewModelTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Paid_journal_uses_only_the_current_accounts_matching_trip_name(bool matchesOwner)
+    {
+        var sessions = new AuthSessionService();
+        var api = new TravelCompanionApiClient();
+        var store = new JournalStore(new(), sessions, api);
+        var vm = new JournalViewModel(new(), sessions, store);
+        var previous = Connectivity.Current.NetworkAccess;
+        try
+        {
+            Connectivity.Current.NetworkAccess = NetworkAccess.Internet;
+            var account = Session() with { AccessMode = SessionAccessMode.Trip, ExperienceMode = ExperienceMode.CuratedPremium };
+            await sessions.SaveAsync(account);
+            var scope = store.Scope();
+            var requests = 0;
+            api.FetchAccount = _ =>
+            {
+                requests++;
+                return Task.FromResult<TravelerAccountDto?>(new(matchesOwner ? scope.UserId : Guid.NewGuid(), "", false,
+                    [new(Guid.NewGuid(), "Other trip", default, default, default, null, false),
+                     new(scope.TripId, "A week in Japan", default, default, default, null, false)]));
+            };
+            await vm.RefreshCommand.ExecuteAsync(null);
+            var fallback = JournalText.Get("JournalMyTrip");
+            Assert.Equal(matchesOwner ? "A week in Japan" : fallback, vm.TripTitle);
+            Connectivity.Current.NetworkAccess = NetworkAccess.None;
+            await vm.LoadAsync();
+            Assert.Equal(matchesOwner ? "A week in Japan" : fallback, vm.TripTitle);
+            await sessions.SaveAsync(Session());
+            Connectivity.Current.NetworkAccess = NetworkAccess.Internet;
+            await vm.RefreshCommand.ExecuteAsync(null);
+            Assert.Equal(fallback, vm.TripTitle);
+            Assert.Equal(1, requests);
+        }
+        finally { vm.CancelLoading(); sessions.Clear(); Connectivity.Current.NetworkAccess = previous; }
+    }
+
+    [Fact]
+    public async Task City_in_day_heading_replaces_each_city_label_until_the_day_becomes_mixed()
+    {
+        var sessions = new AuthSessionService();
+        var store = new JournalStore(new(), sessions, new());
+        var vm = new JournalViewModel(new(), sessions, store);
+        var network = Connectivity.Current.NetworkAccess;
+        try
+        {
+            Connectivity.Current.NetworkAccess = NetworkAccess.None;
+            await sessions.SaveAsync(Session());
+            var scope = store.Scope();
+            var date = new DateOnly(2027, 4, 9);
+            JournalMemory Linked(string name, string city) => new(new(Guid.NewGuid(), scope.TripId, name, city, date, "", 1, DateTimeOffset.UtcNow));
+            await store.SaveAsync(scope, Linked("A", "Kyoto"), "Text A");
+            await store.SaveAsync(scope, Linked("B", "Kyoto"), "Text B");
+            await store.SaveDraftAsync(scope, Linked("D", "Tokyo"), "Draft");
+            await vm.LoadAsync();
+            Assert.Contains("Kyoto", vm.Entries[0].DateHeading);
+            Assert.All(vm.Entries, row => Assert.False(row.HasPlace));
+            Assert.Single(vm.Drafts);
+            await store.SaveAsync(scope, Linked("C", "Osaka"), "Text C");
+            await vm.LoadAsync();
+            Assert.DoesNotContain("Kyoto", vm.Entries[0].DateHeading);
+            Assert.All(vm.Entries, row => Assert.True(row.HasPlace));
+            Assert.Equal(["Kyoto", "Kyoto", "Osaka"], vm.Entries.Select(row => row.Place));
+            Assert.Single(vm.Drafts);
+        }
+        finally { vm.CancelLoading(); sessions.Clear(); Connectivity.Current.NetworkAccess = network; }
+    }
+
+    [Theory]
+    [InlineData(DevicePlatform.Android)]
+    [InlineData(DevicePlatform.iOS)]
+    public async Task Journal_groups_confirmed_memories_and_keeps_drafts_out_of_search_and_album(DevicePlatform platform)
+    {
+        var sessions = new AuthSessionService();
+        var store = new JournalStore(new(), sessions, new());
+        var vm = new JournalViewModel(new(), sessions, store);
+        var oldShell = Shell.Current;
+        var oldPlatform = DeviceInfo.Platform;
+        var network = Connectivity.Current.NetworkAccess;
+        try
+        {
+            Shell.Current = new();
+            DeviceInfo.Platform = platform;
+            Connectivity.Current.NetworkAccess = NetworkAccess.None;
+            await sessions.SaveAsync(Session() with { AccessMode = SessionAccessMode.Trip, ExperienceMode = ExperienceMode.CuratedPremium });
+            var scope = store.Scope();
+            var date = new DateOnly(2027, 4, 9);
+            await vm.LoadAsync();
+            Assert.False(vm.HasEntries);
+            Assert.False(vm.HasDrafts);
+            Assert.False(vm.CanExport);
+            await vm.AddMemoryCommand.ExecuteAsync(null);
+            var empty = Assert.IsType<JournalMemoryPage>(Assert.Single(Shell.Current.Navigation.Modals));
+            Assert.True(empty.memory.IsFree);
+            Assert.Equal(scope.TripId, empty.memory.FreeEntry!.TripId);
+            await Shell.Current.Navigation.PopModalAsync();
+
+            var draft = JournalMemory.NewFree(scope.TripId, date);
+            draft = draft with { FreeEntry = draft.FreeEntry! with { Title = "Borrador aparte" } };
+            await store.SaveDraftAsync(scope, draft, "Sin publicar");
+            await vm.LoadAsync();
+            Assert.Equal(draft.Title, vm.DraftTitle);
+            Assert.True(vm.HasDrafts);
+            Assert.False(vm.HasEntries);
+            Assert.False(vm.CanExport);
+            await vm.ContinueDraftCommand.ExecuteAsync(null);
+            Assert.Equal("Sin publicar", Assert.IsType<JournalMemoryPage>(Assert.Single(Shell.Current.Navigation.Modals)).draft!.Text);
+            await Shell.Current.Navigation.PopModalAsync();
+
+            // Both linked activities have disappeared from the current itinerary.
+            JournalMemory Linked(string name) => new(new(Guid.NewGuid(), scope.TripId, name, "Kioto", date, "", 1, DateTimeOffset.UtcNow));
+            var first = await store.SaveConfirmedAsync(scope, Linked("A"), "Solo texto");
+            await store.SaveAsync(scope, Linked("B"), "Otra nota");
+            await store.SaveDraftAsync(scope, first, "Edición sin confirmar");
+            var photos = await store.AddDraftPhotosAsync(scope, JournalMemory.NewFree(scope.TripId, date.AddDays(1)), "", [new FileResult()]);
+            await store.SaveAsync(scope, photos, "");
+            await store.DiscardDraftAsync(scope, photos);
+            await vm.LoadAsync();
+            Assert.Equal(3, vm.Entries.Count);
+            Assert.Equal(2, vm.Drafts.Count);
+            Assert.Equal(new[] { true, false, true }, vm.Entries.Select(row => row.StartsDay));
+            Assert.Contains("Kioto", vm.Entries[0].DateHeading);
+            Assert.DoesNotContain("Kioto", vm.Entries[2].DateHeading);
+            Assert.False(vm.Entries[0].HasActivity);
+            Assert.False(vm.Entries[0].HasPhotos);
+            Assert.Equal("Solo texto", vm.Entries[0].Notes);
+            Assert.True(vm.Entries[2].HasPhotos);
+            Assert.False(vm.Entries[2].HasNotes);
+            await vm.OpenEntryCommand.ExecuteAsync(vm.Entries[0]);
+            Assert.Null(Assert.IsType<JournalReadingPage>(Assert.Single(Shell.Current.Navigation.Modals)).item);
+            await Shell.Current.Navigation.PopModalAsync();
+            await vm.OpenPhotoCommand.ExecuteAsync(vm.Entries[2].Cover);
+            Assert.Equal(photos.Id, Assert.IsType<JournalPhotoPage>(Assert.Single(Shell.Current.Navigation.Modals)).memory.Id);
+            await Shell.Current.Navigation.PopModalAsync();
+
+            var search = await store.ReadConfirmedLocalAsync(scope);
+            Assert.Equal(new[] { "Solo texto", "Otra nota", "" }, search.Select(x => x.Text));
+            Assert.Equal(platform == DevicePlatform.Android, vm.CanExport);
+            await vm.ExportCommand.ExecuteAsync(null);
+            if (platform == DevicePlatform.Android)
+            {
+                var album = Assert.IsType<JournalExportPage>(Assert.Single(Shell.Current.Navigation.Modals));
+                Assert.Equal(search.Select(x => x.Key), album.memories.Select(x => x.Key));
+                Assert.Equal(search.Select(x => x.Text), album.memories.Select(x => x.Text));
+            }
+            else Assert.Empty(Shell.Current.Navigation.Modals);
+        }
+        finally
+        {
+            vm.CancelLoading(); sessions.Clear(); Shell.Current = oldShell;
+            DeviceInfo.Platform = oldPlatform; Connectivity.Current.NetworkAccess = network;
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Switching_context_blocks_stale_draft_and_export_commands(bool anotherUser)
+    {
+        var sessions = new AuthSessionService();
+        var store = new JournalStore(new(), sessions, new());
+        var vm = new JournalViewModel(new(), sessions, store);
+        var oldShell = Shell.Current;
+        var network = Connectivity.Current.NetworkAccess;
+        try
+        {
+            Shell.Current = new();
+            Connectivity.Current.NetworkAccess = NetworkAccess.None;
+            var session = Session();
+            await sessions.SaveAsync(session);
+            var scope = store.Scope();
+            var memory = JournalMemory.NewFree(scope.TripId, new(2027, 4, 9));
+            await store.SaveAsync(scope, memory, "Confirmado");
+            await store.SaveDraftAsync(scope, memory, "Borrador");
+            await vm.LoadAsync();
+            var oldRow = Assert.Single(vm.Entries);
+            await sessions.SaveAsync(anotherUser ? session with { UserId = Guid.NewGuid() } : session with { TripId = Guid.NewGuid() });
+            Assert.False(vm.CanExport);
+            await vm.ExportCommand.ExecuteAsync(null);
+            await vm.ContinueDraftCommand.ExecuteAsync(null);
+            await vm.OpenEntryCommand.ExecuteAsync(oldRow);
+            Assert.Empty(Shell.Current.Navigation.Modals);
+            await vm.LoadAsync();
+            Assert.Empty(vm.Entries);
+            Assert.Empty(vm.Drafts);
+            Assert.Empty(vm.DraftTitle);
+            await sessions.SaveAsync(session);
+            await vm.LoadAsync();
+            Assert.Equal("Confirmado", Assert.Single(vm.Entries).Notes);
+            Assert.Equal("Borrador", Assert.Single(vm.Drafts).Text);
+        }
+        finally { vm.CancelLoading(); sessions.Clear(); Shell.Current = oldShell; Connectivity.Current.NetworkAccess = network; }
+    }
+
     [Theory]
     [InlineData("account")]
     [InlineData("trip")]

@@ -272,6 +272,73 @@ public sealed class AuthSessionAtomicTests
         finally { session.Clear(); }
     }
 
+    [Theory]
+    [InlineData(SessionAccessMode.Trip, ExperienceMode.CuratedPremium, true, true, true, false)]
+    [InlineData(SessionAccessMode.Builder, ExperienceMode.SelfServiceBuilder, true, false, true, true)]
+    [InlineData(SessionAccessMode.FreeMapPreview, ExperienceMode.FreePreview, true, false, false, true)]
+    [InlineData(SessionAccessMode.BuilderReadOnly, ExperienceMode.SelfServiceBuilder, false, false, false, false)]
+    public async Task Effective_capabilities_follow_the_current_session_and_stop_on_expiry(
+        SessionAccessMode mode, ExperienceMode experience, bool search, bool docs, bool routes, bool edit)
+    {
+        var session = new AuthSessionService();
+        try
+        {
+            // Stale flags alone must not grant access after a downgrade.
+            await session.SaveAsync(Session("active") with
+            {
+                AccessMode = mode, ExperienceMode = experience,
+                Capabilities = new(true, true, true, mode != SessionAccessMode.Builder, false, true)
+            });
+            Assert.Equal(search, session.CanSearchGooglePlaces);
+            Assert.Equal(docs, session.HasCuratedDocs);
+            Assert.Equal(routes, session.CanCalculateRoutes);
+            Assert.Equal(edit, session.CanEditItinerary);
+            session.ExpireIfCurrent(session.ContextVersion);
+            Assert.True(session.HasSession);
+            Assert.False(session.CanSearchGooglePlaces);
+            Assert.False(session.HasCuratedDocs);
+            Assert.False(session.CanCalculateRoutes);
+            Assert.False(session.CanEditItinerary);
+            Assert.False(session.CanUseAssistant);
+        }
+        finally { session.Clear(); }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Late_sync_cannot_restore_the_previous_permissions_after_switching_user_or_trip(bool changeOwner)
+    {
+        var session = new AuthSessionService();
+        var previous = Session("previous");
+        try
+        {
+            await session.SaveAsync(previous);
+            var version = session.ContextVersion;
+            var late = new MobileSyncStateDto(new(true, true, false, true, false, true),
+                DateTimeOffset.UtcNow.AddDays(1), previous.TripId, null, null, 1, 1, 1, 1, 1,
+                AccessMode: SessionAccessMode.Trip);
+            await session.SaveAsync(previous with
+            {
+                UserId = changeOwner ? Guid.NewGuid() : previous.UserId,
+                TripId = changeOwner ? previous.TripId : Guid.NewGuid(),
+                Token = "replacement", AccessMode = SessionAccessMode.FreeMapPreview,
+                ExperienceMode = ExperienceMode.FreePreview,
+                Capabilities = new(false, false, false, false, false, false)
+            });
+            var events = 0;
+            session.StateChanged += (_, _) => events++;
+            Assert.False(session.TryApplySyncState(late, version));
+            Assert.Equal(0, events);
+            Assert.True(session.IsFreeMapPreview);
+            Assert.Null(session.KnownAccessExpiresAtUtc);
+            Assert.False(session.CanSearchGooglePlaces);
+            Assert.False(session.HasCuratedDocs);
+            Assert.False(session.CanCalculateRoutes);
+        }
+        finally { session.Clear(); }
+    }
+
     private static AuthSessionDto Session(string token) => new(Guid.NewGuid(), "synthetic@example.test", "Synthetic", false, token, Guid.NewGuid());
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

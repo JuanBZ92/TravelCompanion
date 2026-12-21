@@ -103,6 +103,7 @@
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\FreeMapStore.cs" Link="FreeMapStore.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\FavoritesService.cs" Link="FavoritesService.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\FreeMapViewModel.cs" Link="FreeMapViewModel.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\MapPlaceText.cs" Link="MapPlaceText.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\MapViewModel.cs" Link="MapViewModel.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\RecommendationDetailViewModel.cs" Link="RecommendationDetailViewModel.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\CatalogAccess.cs" Link="CatalogAccess.cs" />

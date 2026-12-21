@@ -10,6 +10,50 @@ namespace TravelCompanion.Mobile.Tests;
 [Collection("Free map session")]
 public sealed class AccountViewModelContextTests
 {
+    [Fact]
+    public async Task Current_trip_opens_without_switching_and_a_failed_second_profile_never_displays_the_first()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var screen = new Screen(fixture);
+        var account = Account(fixture.Initial, Trip(fixture.Initial.TripId!.Value));
+        fixture.Api.FetchAccount = _ => Task.FromResult<TravelerAccountDto?>(account with
+            { Trips = [Trip(Guid.NewGuid()), .. account.Trips] });
+        await screen.Model.LoadAccountCommand.ExecuteAsync(null);
+        Assert.Equal(2, screen.Model.Trips.Count);
+        Assert.Equal(fixture.Initial.TripId, screen.Model.CurrentTrip?.TripId);
+        await screen.Model.OpenCurrentTripCommand.ExecuteAsync(null);
+        Assert.Equal("//main/schedule", Assert.Single(screen.App.Navigations).Route);
+        await fixture.ChangeContextAsync(true);
+        await screen.Model.OpenCurrentTripCommand.ExecuteAsync(null);
+        Assert.Single(screen.App.Navigations);
+        fixture.Api.FetchAccount = _ => throw new InvalidOperationException("offline");
+        await screen.Model.LoadAccountCommand.ExecuteAsync(null);
+        Assert.True(screen.Model.HasError);
+        Assert.Empty(screen.Model.Email);
+        Assert.Empty(screen.Model.Trips);
+        Assert.False(screen.Model.HasCurrentTrip);
+        Assert.False(screen.Model.HasNoTrips);
+    }
+
+    [Fact]
+    public async Task Empty_account_distinguishes_no_trips_from_loading_and_rejects_late_delete_confirmation()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var screen = new Screen(fixture);
+        Assert.False(screen.Model.HasNoTrips);
+        fixture.Api.FetchAccount = _ => Task.FromResult<TravelerAccountDto?>(
+            Account(fixture.Initial, Trip(Guid.NewGuid())) with { Trips = [] });
+        await screen.Model.LoadAccountCommand.ExecuteAsync(null);
+        Assert.True(screen.Model.HasNoTrips);
+        Assert.False(screen.Model.HasCurrentTrip);
+        var gate = new Gate();
+        screen.App.Confirm = async () => { await gate.WaitAsync(); return true; };
+        await gate.RunAsync(screen.Model.DeleteAccountCommand.ExecuteAsync(null), () => fixture.ChangeContextAsync(true));
+        Assert.False(screen.Model.HasError);
+        Assert.True(fixture.Session.HasSession);
+        Assert.Empty(screen.App.Navigations);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]

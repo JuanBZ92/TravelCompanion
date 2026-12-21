@@ -27,6 +27,7 @@ public sealed partial class DayPlannerViewModelTests
 
         fixture.Revision = 8;
         await fixture.ViewModel.RefreshAsync();
+        await fixture.ViewModel.SelectDurationCommand.ExecuteAsync(fixture.ViewModel.Durations.Single(d => d.IsSelected));
         fixture.Generate = (request, _, _) => Task.FromResult(Proposal(request));
         await fixture.ViewModel.GenerateCommand.ExecuteAsync(null);
 
@@ -34,7 +35,52 @@ public sealed partial class DayPlannerViewModelTests
         Assert.Equal(original.OperationId, fixture.GenerationRequests[1].OperationId);
         Assert.Equal(original.ExpectedRevision, fixture.GenerationRequests[1].ExpectedRevision);
         Assert.True(fixture.ViewModel.HasProposal);
+        Assert.True(fixture.ViewModel.Stale);
+        Assert.False(fixture.ViewModel.CanApply);
+        await fixture.ViewModel.ApplyCommand.ExecuteAsync(null);
+        Assert.Empty(fixture.ApplicationRequests);
         Assert.Single(Shell.Current.Navigations);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(5)]
+    [InlineData(7)]
+    public async Task Paid_duration_includes_the_last_day_but_never_extends_beyond_the_trip(int count)
+    {
+        using var fixture = await Fixture.CreateAsync(paid: true);
+        var planner = fixture.ViewModel;
+        var lastDay = fixture.Options().EndsOn!.Value;
+        var firstDay = lastDay.AddDays(1 - count);
+        await planner.InitializeAsync(firstDay);
+        var choice = planner.Durations.Single(d => d.Count == count);
+        Assert.True(choice.Available);
+        Assert.All(planner.Durations.Where(d => d.Count > count), d => Assert.False(d.WithinTrip));
+        await planner.SelectDurationCommand.ExecuteAsync(choice);
+        await planner.GenerateCommand.ExecuteAsync(null);
+        var request = Assert.Single(fixture.GenerationRequests);
+        Assert.Equal(firstDay, request.StartDate);
+        Assert.Equal(count, request.DayCount);
+        Assert.Equal(lastDay, request.StartDate.AddDays(request.DayCount - 1));
+    }
+
+    [Fact]
+    public async Task Late_duration_tap_cannot_reset_a_valid_choice_for_the_last_three_days()
+    {
+        using var fixture = await Fixture.CreateAsync(paid: true);
+        var planner = fixture.ViewModel;
+        await planner.InitializeAsync(Start);
+        var week = planner.Durations.Single(d => d.Count == 7);
+        await planner.SelectDurationCommand.ExecuteAsync(week);
+        planner.SelectedDate = planner.MaximumDate.AddDays(-2);
+        Assert.Equal(1, planner.Durations.Single(d => d.IsSelected).Count);
+        await planner.SelectDurationCommand.ExecuteAsync(planner.Durations.Single(d => d.Count == 3));
+        await planner.SelectDurationCommand.ExecuteAsync(week);
+        await planner.GenerateCommand.ExecuteAsync(null);
+        var request = Assert.Single(fixture.GenerationRequests);
+        Assert.Equal(fixture.Options().EndsOn!.Value.AddDays(-2), request.StartDate);
+        Assert.Equal(3, request.DayCount);
     }
 
     [Fact]
@@ -538,6 +584,97 @@ public sealed partial class DayPlannerViewModelTests
     }
 
     [Fact]
+    public async Task Paid_proposal_updates_the_action_for_zero_one_and_multiple_selected_ideas()
+    {
+        using var fixture = await Fixture.CreateAsync(paid: true);
+        var planner = fixture.ViewModel;
+        await planner.InitializeAsync(Start);
+        await planner.GenerateCommand.ExecuteAsync(null);
+        var day = Assert.Single(planner.Days);
+        Assert.Equal(2, planner.SelectedCount);
+        Assert.Equal(string.Format(DayPlannerViewModel.Text("PlannerAddIdeas"), 2), planner.ApplyLabel);
+        var changed = new List<string?>();
+        planner.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        planner.SelectDayCommand.Execute(day);
+        Assert.Contains(nameof(planner.SelectedCount), changed);
+        Assert.Contains(nameof(planner.ApplyLabel), changed);
+        Assert.Equal(0, planner.SelectedCount);
+        Assert.False(planner.CanApply);
+        await planner.ApplyCommand.ExecuteAsync(null);
+        Assert.Empty(fixture.ApplicationRequests);
+
+        day[1].IsSelected = true;
+        Assert.Equal(1, planner.SelectedCount);
+        Assert.Equal(DayPlannerViewModel.Text("PlannerAddOneIdea"), planner.ApplyLabel);
+        Assert.True(planner.CanApply);
+        await planner.ApplyCommand.ExecuteAsync(null);
+        Assert.Equal(day[1].Value.Id, Assert.Single(Assert.Single(fixture.ApplicationRequests).SelectedStopIds));
+        Assert.False(day[0].IsSaved);
+        Assert.True(day[1].IsSaved);
+    }
+
+    [Fact]
+    public async Task Lost_paid_receipt_after_commit_reconciles_the_same_idea_without_duplicating_plans()
+    {
+        using var fixture = await Fixture.CreateAsync(paid: true);
+        var booking = Item(Start, "Kyoto") with
+        {
+            Title = "Lunch", StartsAt = new(12, 30), PlanningKind = ScheduleItemKind.ConfirmedReservation
+        };
+        var transfer = Item(Start, "Kyoto") with
+        {
+            Title = "Train", StartsAt = new(17, 0), TransferDestinationCity = "Osaka"
+        };
+        fixture.SetSchedule([transfer, booking, booking]);
+        var planner = fixture.ViewModel;
+        await planner.InitializeAsync(Start);
+        await planner.GenerateCommand.ExecuteAsync(null);
+        var day = Assert.Single(planner.Days);
+        Assert.Collection(day.ExistingPlans.Split('\n'),
+            line => { Assert.Contains("12:30", line); Assert.Contains(booking.Title, line); },
+            line => Assert.Contains(transfer.Title, line));
+        day[1].IsSelected = false;
+        var saved = Item(Start, "Kyoto") with
+        {
+            RecommendationId = day[0].Value.RecommendationId, Title = day[0].Title,
+            PlanningKind = ScheduleItemKind.Recommendation, TimePrecision = ItineraryTimePrecision.PeriodOnly
+        };
+        fixture.Apply = (_, _, _) =>
+        {
+            // The refreshed schedule already includes the committed mutation.
+            fixture.Revision++;
+            fixture.SetSchedule([booking, transfer, saved]);
+            throw new HttpRequestException("Acknowledgement lost");
+        };
+        await planner.ApplyCommand.ExecuteAsync(null);
+        var first = Assert.Single(fixture.ApplicationRequests);
+        Assert.Equal(day[0].Value.Id, Assert.Single(first.SelectedStopIds));
+        Assert.Empty(fixture.Bootstrap.Confirmations);
+        await planner.RefreshAsync();
+        Assert.False(planner.CanSelect);
+        Assert.True(planner.CanApply);
+        fixture.Apply = (request, _, _) => Task.FromResult(
+            new DayPlanApplyResponse(true, "Saved", request.TripId, fixture.Revision, [saved]));
+        await planner.ApplyCommand.ExecuteAsync(null);
+        await planner.RefreshAsync();
+
+        Assert.Equal(2, fixture.ApplicationRequests.Count);
+        var retry = fixture.ApplicationRequests[1];
+        Assert.Equal(first.MutationId, retry.MutationId);
+        Assert.Equal(first.ExpectedRevision, retry.ExpectedRevision);
+        Assert.Equal(first.SelectedStopIds, retry.SelectedStopIds);
+        Assert.Equal(saved.Id, Assert.Single(Assert.Single(fixture.Bootstrap.Updates).Items).Id);
+        Assert.Equal(fixture.Revision, Assert.Single(fixture.Bootstrap.Confirmations).Revision);
+        Assert.True(day[0].IsSaved);
+        Assert.False(day[1].IsSaved);
+        Assert.Equal(string.Format(DayPlannerViewModel.Text("PlannerExistingPlans"), 3), planner.ExistingPlansSummary);
+        Assert.Collection(day.ExistingPlans.Split('\n'),
+            line => Assert.Contains(saved.Title, line),
+            line => Assert.Contains(booking.Title, line),
+            line => Assert.Contains(transfer.Title, line));
+    }
+
+    [Fact]
     public async Task Partial_application_advances_revision_for_remaining_selection_and_next_generation()
     {
         using var fixture = await Fixture.CreateAsync();
@@ -614,6 +751,55 @@ public sealed partial class DayPlannerViewModelTests
         Assert.Equal(6, draft.AppliedRevision);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Proposal_heading_uses_the_actual_day_and_city_only_when_unambiguous(bool singleCity)
+    {
+        using var fixture = await Fixture.CreateAsync();
+        fixture.Generate = (request, _, _) =>
+        {
+            var proposal = Proposal(request);
+            if (!singleCity) proposal = proposal with { Days = [proposal.Days[0] with { Cities = ["Tokyo", "Osaka"] }] };
+            return Task.FromResult(proposal);
+        };
+        await fixture.ViewModel.InitializeAsync(Start);
+        await fixture.ViewModel.GenerateCommand.ExecuteAsync(null);
+        var expected = singleCity
+            ? string.Format(DayPlannerViewModel.Text("KyotoProposalDay"), Start.ToString("dddd"), "Tokyo")
+            : DayPlannerViewModel.Text("PlannerResult");
+        Assert.Equal(expected, fixture.ViewModel.ResultTitle);
+        Assert.Equal(!singleCity, Assert.Single(fixture.ViewModel.Days).ShowDate);
+        Assert.False(fixture.ViewModel.ShowEmptyProposal);
+        Assert.False(fixture.ViewModel.ShowSelectionNotice);
+        Assert.Equal(string.Format(DayPlannerViewModel.Text("KyotoProposalMany"),
+            Start.ToString(DayPlannerViewModel.Text("KyotoProposalDate")), 2), fixture.ViewModel.ResultSummary);
+    }
+
+    [Fact]
+    public async Task Cancelled_generation_cannot_navigate_when_the_server_ignores_cancellation()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var generate = fixture.Generate;
+        fixture.Generate = async (request, index, _) =>
+        {
+            started.SetResult();
+            await resume.Task;
+            return await generate(request, index, CancellationToken.None);
+        };
+        await fixture.ViewModel.InitializeAsync(Start);
+        var pending = fixture.ViewModel.GenerateCommand.ExecuteAsync(null);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        fixture.ViewModel.CancelCommand.Execute(null);
+        resume.SetResult();
+        await pending;
+        Assert.False(fixture.ViewModel.CanCancelOperation);
+        Assert.False(fixture.ViewModel.HasProposal);
+        Assert.Empty(Shell.Current.Navigations);
+    }
+
     [Fact]
     public async Task Explicit_cancellation_preserves_request_and_reports_cancelled_instead_of_connection_failure()
     {
@@ -629,6 +815,8 @@ public sealed partial class DayPlannerViewModelTests
         var pending = fixture.ViewModel.GenerateCommand.ExecuteAsync(null);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(fixture.ViewModel.IsBusy);
+        Assert.True(fixture.ViewModel.CanCancelOperation);
+        Assert.NotEmpty(fixture.ViewModel.BusyHeading);
         fixture.ViewModel.CancelCommand.Execute(null);
         await pending;
 
@@ -676,26 +864,65 @@ public sealed partial class DayPlannerViewModelTests
     }
 
     [Fact]
-    public async Task Empty_and_partial_days_remain_in_the_proposal_and_review_uses_selected_date_range()
+    public async Task Partial_proposal_shows_only_dates_with_ideas_or_commitments_and_keeps_the_review_range()
     {
         using var fixture = await Fixture.CreateAsync();
+        fixture.SetSchedule([Item(Start.AddDays(3), "Tokyo")]);
         fixture.Generate = (request, _, _) => Task.FromResult(Proposal(request) with
         {
             Days = [new(request.StartDate, ["Tokyo"], [], ["morning"]),
-                new(request.StartDate.AddDays(1), ["Tokyo"], Proposal(request).Days[0].Stops, ["night"])]
+                new(request.StartDate.AddDays(1), ["Tokyo"], Proposal(request).Days[0].Stops, ["night"]),
+                new(request.StartDate.AddDays(2), ["Tokyo"], [], ["morning"])]
         });
         await fixture.ViewModel.InitializeAsync(Start.AddDays(1));
         await fixture.ViewModel.SelectDurationCommand.ExecuteAsync(fixture.ViewModel.Durations.Single(item => item.Count == 3));
         await fixture.ViewModel.GenerateCommand.ExecuteAsync(null);
-        Assert.Equal(2, fixture.ViewModel.Days.Count);
-        Assert.True(fixture.ViewModel.Days[0].IsEmpty);
-        Assert.Equal(DayPlannerViewModel.Text("PlannerEmptyDay"), fixture.ViewModel.Days[0].EmptyMessage);
-        Assert.Contains(DayPlannerViewModel.Text("UXAuditPeriodNight"), fixture.ViewModel.Days[1].EmptyMessage);
-        Assert.DoesNotContain(DayPlannerViewModel.Text("UXAuditPeriodMorning"), fixture.ViewModel.Days[1].EmptyMessage);
+        Assert.Collection(fixture.ViewModel.Days,
+            day => Assert.False(day.HasContent),
+            day => { Assert.True(day.HasContent); Assert.Equal(2, day.Count); },
+            day => { Assert.True(day.HasContent); Assert.True(day.IsEmpty); Assert.True(day.HasExistingPlans); });
+        Assert.Empty(fixture.ViewModel.EmptyProposalMessage);
+        Assert.False(fixture.ViewModel.ShowNewProposal);
+        Assert.Equal(2, fixture.ViewModel.SelectedCount);
+        Assert.True(fixture.ViewModel.CanApply);
         await fixture.ViewModel.ReviewCommand.ExecuteAsync(null);
         var query = Shell.Current.Navigations.Last().Parameters;
         Assert.Equal(Start.AddDays(1), query["ReviewStartDate"]);
         Assert.Equal(Start.AddDays(3), query["ReviewEndDate"]);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task No_ideas_shows_one_empty_state_and_no_zero_count_action(int count)
+    {
+        using var fixture = await Fixture.CreateAsync();
+        const string message = "Try different interests or dates.";
+        fixture.Generate = (request, _, _) => Task.FromResult(Proposal(request) with
+        {
+            Message = message,
+            Days = Enumerable.Range(0, count)
+                .Select(index => new DayPlanDayDto(request.StartDate.AddDays(index), ["Tokyo"], [], ["morning"])).ToArray()
+        });
+        var planner = fixture.ViewModel;
+        await planner.InitializeAsync(Start);
+        await planner.SelectDurationCommand.ExecuteAsync(planner.Durations.Single(item => item.Count == count));
+        await planner.GenerateCommand.ExecuteAsync(null);
+
+        Assert.True(planner.ShowEmptyProposal);
+        Assert.Equal(message, planner.EmptyProposalMessage);
+        Assert.All(planner.Days, day => Assert.False(day.HasContent));
+        Assert.True(planner.ShowNewProposal);
+        Assert.False(planner.HasApplyBlockedReason);
+        Assert.False(planner.ShowApply);
+        Assert.False(planner.CanApply);
+        await planner.ApplyCommand.ExecuteAsync(null);
+        Assert.Empty(fixture.ApplicationRequests);
+
+        Connectivity.Current.NetworkAccess = NetworkAccess.None;
+        planner.NotifyNetworkState();
+        Assert.False(planner.ShowNewProposal);
+        Assert.Equal(DayPlannerViewModel.Text("PlannerOffline"), planner.ApplyBlockedReason);
     }
 
     [Fact]
@@ -795,6 +1022,8 @@ public sealed partial class DayPlannerViewModelTests
             3, 10, "USD", null) { DayImprovementsRemaining = 3 };
         await fixture.ViewModel.InitializeAsync(Start);
         Assert.Equal(Start.AddDays(2), DateOnly.FromDateTime(fixture.ViewModel.MaximumDate));
+        Assert.True(fixture.ViewModel.HasQuota);
+        Assert.Equal(string.Format(DayPlannerViewModel.Text("PlannerFreeUses"), 3), fixture.ViewModel.Quota);
         Assert.True(fixture.ViewModel.Durations.Single(item => item.Count == 3).Available);
         Assert.False(fixture.ViewModel.Durations.Single(item => item.Count == 5).Available);
         await fixture.ViewModel.SelectDurationCommand.ExecuteAsync(fixture.ViewModel.Durations.Single(item => item.Count == 5));
@@ -926,6 +1155,7 @@ public sealed partial class DayPlannerViewModelTests
         };
         var pending = fixture.ViewModel.ApplyCommand.ExecuteAsync(null);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(fixture.ViewModel.CanCancelOperation);
         fixture.ViewModel.CancelCommand.Execute(null);
         await pending;
 
@@ -952,7 +1182,8 @@ public sealed partial class DayPlannerViewModelTests
 
         Assert.Equal("Tokyo · Kyoto", fixture.ViewModel.RangeCities);
         Assert.True(fixture.ViewModel.HasRangeCities);
-        Assert.Equal(DayPlannerViewModel.Text("PlannerNoExistingPlans"), fixture.ViewModel.ExistingPlansSummary);
+        Assert.False(fixture.ViewModel.HasExistingPlansSummary);
+        Assert.Empty(fixture.ViewModel.ExistingPlansSummary);
         fixture.ViewModel.SelectedDate = Start.AddDays(3).ToDateTime(TimeOnly.MinValue);
         Assert.Equal("Osaka", fixture.ViewModel.RangeCities);
     }
@@ -977,7 +1208,10 @@ public sealed partial class DayPlannerViewModelTests
         await fixture.ViewModel.GenerateCommand.ExecuteAsync(null);
         fixture.ViewModel.SelectedDate = Start.AddDays(3).ToDateTime(TimeOnly.MinValue);
         Assert.Equal(DayPlannerViewModel.Text("PlannerExistingPlan"), fixture.ViewModel.ExistingPlansSummary);
-        Assert.Equal(string.Format(DayPlannerViewModel.Text("PlannerExistingPlans"), 2), fixture.ViewModel.ResultExistingPlansSummary);
+        Assert.Collection(fixture.ViewModel.Days,
+            day => Assert.Contains(lodging.Title, day.ExistingPlans),
+            day => Assert.Contains(lodging.Title, day.ExistingPlans),
+            day => Assert.Single(day.ExistingPlans.Split('\n')));
     }
 
     [Fact]

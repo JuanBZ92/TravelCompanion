@@ -11,11 +11,16 @@
     <Grid>
         <ScrollView x:Name="Welcome" VerticalScrollBarVisibility="Never">
             <VerticalStackLayout MaximumWidthRequest="480" Padding="0,28,0,20">
-                <Grid Margin="28,0,28,30" ColumnDefinitions="*,Auto" ColumnSpacing="16">
-                    <Label Text="YUKU" CharacterSpacing="4" FontFamily="OpenSansSemibold" FontSize="17"
-                           TextColor="{StaticResource KyotoInk}" VerticalOptions="Center" />
+                <Grid Margin="26,0,26,26" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <pages:KyotoMasthead />
                     <Label Grid.Column="1" Text="日本" FontFamily="serif" FontSize="19" CharacterSpacing="2"
-                           TextColor="{StaticResource KyotoBronze}" AutomationProperties.IsInAccessibleTree="False" />
+                           TextColor="{StaticResource KyotoBronze}" AutomationProperties.IsInAccessibleTree="False">
+                        <Label.Triggers>
+                            <DataTrigger TargetType="Label" Binding="{Binding IsVisible, Source={x:Reference PinSheet}}" Value="True">
+                                <Setter Property="IsVisible" Value="False" />
+                            </DataTrigger>
+                        </Label.Triggers>
+                    </Label>
                 </Grid>
                 <Image Source="kyoto_fuji.png" Aspect="AspectFit" HeightRequest="264" SizeChanged="OnLandscapeSizeChanged"
                        AutomationProperties.IsInAccessibleTree="False" InputTransparent="True" />

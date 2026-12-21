@@ -7,6 +7,184 @@ namespace TravelCompanion.Mobile.Tests;
 [Collection("Free map session")]
 public sealed class ExpenseStoreTests
 {
+    [Fact]
+    public async Task Empty_trip_refresh_does_not_queue_settings_and_first_expense_uses_explicit_currency()
+    {
+        var sessions = new AuthSessionService();
+        var api = new TravelCompanionApiClient();
+        var store = new ExpenseStore(new(), sessions, api);
+        try
+        {
+            await sessions.SaveAsync(SyncSession());
+            var scope = store.Scope();
+            var writes = 0;
+            var settings = new ExpenseSettingsDto("EUR", null, 0, Guid.Empty);
+            api.FetchExpenses = () => Task.FromResult(new ExpensesDto(settings, [], true, "Asia/Tokyo", []));
+            api.SaveExpenseSettings = request =>
+            {
+                writes++;
+                settings = new(request.Currency, request.Budget, 1, request.MutationId);
+                return Task.FromResult<ExpenseSettingsDto?>(settings);
+            };
+            await store.SyncAsync(scope);
+            await store.SyncAsync(scope);
+            var empty = await store.ReadAsync(scope);
+            Assert.Empty(empty.Items);
+            Assert.Null(empty.PendingSettings);
+            Assert.Equal(0, writes);
+            Assert.Equal("EUR", empty.Settings.Currency);
+
+            await store.SaveBudgetAsync(scope, empty.Settings, "JPY", 50000);
+            await store.SyncAsync(scope);
+            var configured = await store.ReadAsync(scope);
+            Assert.Equal(1, writes);
+            Assert.Null(configured.PendingSettings);
+            Assert.Equal("JPY", configured.Settings.Currency);
+            var first = Item(scope.TripId) with { BaseCurrency = configured.Settings.Currency, Rate = 1, RateSource = "identity" };
+            await store.SaveAsync(scope, first, null, configured.Settings.Revision);
+            var local = await store.ReadAsync(scope);
+            Assert.Equal(1000, Assert.Single(store.Breakdown(scope, local)!.Categories).Total);
+            Assert.Equal(1, Assert.Single(local.Items).Pending!.SettingsRevision);
+            Assert.Null(local.PendingSettings);
+        }
+        finally { sessions.Clear(); }
+    }
+
+    [Fact]
+    public async Task Paid_breakdown_accounts_for_the_same_55400_yen_by_day_and_category()
+    {
+        var sessions = new AuthSessionService();
+        try
+        {
+            await sessions.SaveAsync(SyncSession());
+            var store = new ExpenseStore(new(), sessions, new());
+            var scope = store.Scope();
+            var date = new DateOnly(2026, 4, 7);
+            LocalExpense Yen(ExpenseCategory category, decimal amount, int offset) =>
+                new(Item(scope.TripId) with { Category = category, Amount = amount, Date = date.AddDays(offset),
+                    BaseCurrency = "JPY", Rate = 1, RateDate = date.AddDays(offset) });
+            var book = new ExpenseBook(new("JPY", null, 1, Guid.NewGuid()),
+                [Yen(ExpenseCategory.Accommodation, 36000, 0), Yen(ExpenseCategory.Food, 12600, 0),
+                    Yen(ExpenseCategory.Transport, 4300, 1), Yen(ExpenseCategory.Activities, 2500, 2)], true);
+            var data = Assert.IsType<ExpenseBreakdownDto>(store.Breakdown(scope, book));
+            Assert.Equal("JPY", data.Currency);
+            Assert.Equal(55400m, data.Categories.Sum(x => x.Total));
+            Assert.Equal(55400m, data.Days.Sum(x => x.Total));
+            Assert.Equal(new decimal[] { 36000, 12600, 4300, 2500 }, data.Categories.Select(x => x.Total));
+            Assert.Equal(new decimal[] { 48600, 4300, 2500 }, data.Days.Select(x => x.Total));
+            Assert.All(data.Days, x => Assert.Equal(0, x.Pending));
+            Assert.True(store.CanExport(scope, book));
+            store.DenyPremium(scope);
+            Assert.Null(store.Breakdown(scope, book));
+            Assert.False(store.CanExport(scope, book));
+        }
+        finally { sessions.Clear(); }
+    }
+
+    [Fact]
+    public async Task Breakdown_counts_missing_or_obsolete_rates_without_fabricating_totals()
+    {
+        var sessions = new AuthSessionService();
+        try
+        {
+            await sessions.SaveAsync(SyncSession());
+            var store = new ExpenseStore(new(), sessions, new());
+            var scope = store.Scope();
+            var book = new ExpenseBook(new("EUR", null, 1, Guid.NewGuid()), [], true);
+            Assert.Empty(store.Breakdown(scope, book)!.Categories);
+            book.Items.Add(new(Item(scope.TripId) with { Rate = null, RateDate = null, RateSource = null }));
+            book.Items.Add(new(Item(scope.TripId) with { Deleted = true }));
+            book.Items.Add(new(Item(scope.TripId) with { BaseCurrency = "USD" }));
+            var data = store.Breakdown(scope, book)!;
+            Assert.Equal(0m, Assert.Single(data.Days).Total);
+            Assert.Equal(2, Assert.Single(data.Categories).Pending);
+            book.Items.Add(new(Item(scope.TripId)));
+            data = store.Breakdown(scope, book)!;
+            Assert.Equal(6m, Assert.Single(data.Categories).Total);
+            Assert.Equal(2, Assert.Single(data.Days).Pending);
+            var pending = book with { PendingSettings = new("USD", null, 1, Guid.NewGuid()) };
+            Assert.Equal("USD", store.Breakdown(scope, pending)!.Currency);
+            Assert.False(store.CanExport(scope, pending));
+            Assert.False(store.CanExport(scope, book with { SettingsConflict = true }));
+            book.Items.Add(new(Item(scope.TripId), Conflict: true));
+            Assert.False(store.CanExport(scope, book));
+        }
+        finally { sessions.Clear(); }
+    }
+
+    [Fact]
+    public async Task Foreign_acknowledgement_cannot_replace_the_pending_activity()
+    {
+        var sessions = new AuthSessionService();
+        try
+        {
+            await sessions.SaveAsync(SyncSession());
+            var api = new TravelCompanionApiClient();
+            var store = new ExpenseStore(new(), sessions, api);
+            var scope = store.Scope();
+            var item = Item(scope.TripId) with { ActivityId = Guid.NewGuid() };
+            await store.SaveAsync(scope, item, null, 0);
+            api.SaveExpense = (_, _) => Task.FromResult(new SaveExpenseResult(true, item with { TripId = Guid.NewGuid() }));
+            api.FetchExpenses = () => Task.FromResult(new ExpensesDto(new("EUR", null, 1, Guid.Empty), [], true, "UTC", []));
+            await store.SyncAsync(scope);
+            var pending = Assert.Single((await store.ReadAsync(scope)).Items);
+            Assert.Equal(item, pending.Value);
+            Assert.Equal(item.ActivityId, pending.Pending!.ActivityId);
+        }
+        finally { sessions.Clear(); }
+    }
+
+    [Fact]
+    public async Task Lost_response_reuses_mutation_activity_and_trip_and_never_resumes_in_a_different_scope()
+    {
+        var sessions = new AuthSessionService();
+        try
+        {
+            var account = SyncSession();
+            await sessions.SaveAsync(account);
+            var api = new TravelCompanionApiClient();
+            var disk = new OfflineCacheService();
+            var store = new ExpenseStore(disk, sessions, api);
+            var scope = store.Scope();
+            var item = Item(scope.TripId) with { ActivityId = Guid.NewGuid(), ActivityTitle = "Museo" };
+            await store.SaveAsync(scope, item, null, 0);
+            var initial = await store.ReadAsync(scope);
+            var request = Assert.Single(initial.Items).Pending!;
+            Assert.False(store.CanExport(scope, initial with { HasPremium = true }));
+            var acknowledged = item with { MutationId = request.MutationId, Revision = 1 };
+            var attempts = 0;
+            api.SaveExpense = (id, retry) =>
+            {
+                Assert.Equal(item.Id, id);
+                Assert.Equal(item.ActivityId, retry.ActivityId);
+                Assert.Equal(request.MutationId, retry.MutationId);
+                if (++attempts == 1) throw new HttpRequestException("Acknowledgement lost");
+                return Task.FromResult(new SaveExpenseResult(true, acknowledged));
+            };
+            api.FetchExpenses = () => Task.FromResult(new ExpensesDto(initial.Settings,
+                [acknowledged, Item(Guid.NewGuid())], true, "Asia/Tokyo", []));
+            await store.SyncAsync(scope);
+            await sessions.SaveAsync(account with { TripId = Guid.NewGuid() });
+            await Assert.ThrowsAsync<OperationCanceledException>(() => store.SaveAsync(scope, item, null, 0));
+            await store.ReplayPendingAsync(default);
+            Assert.Empty((await store.ReadAsync(store.Scope())).Items);
+            await sessions.SaveAsync(SyncSession() with { TripId = account.TripId });
+            await store.ReplayPendingAsync(default);
+            Assert.Empty((await store.ReadAsync(store.Scope())).Items);
+            Assert.Equal(1, attempts);
+            await sessions.SaveAsync(account);
+            store = new ExpenseStore(disk, sessions, api);
+            await store.ReplayPendingAsync(default);
+            await store.ReplayPendingAsync(default);
+            var saved = await store.ReadAsync(store.Scope());
+            Assert.Equal(2, attempts);
+            Assert.Equal(acknowledged, Assert.Single(saved.Items).Value);
+            Assert.Null(Assert.Single(saved.Items).Pending);
+            Assert.True(store.CanExport(store.Scope(), saved));
+        }
+        finally { sessions.Clear(); }
+    }
+
     [Theory]
     [InlineData(System.Net.HttpStatusCode.Forbidden)]
     [InlineData(System.Net.HttpStatusCode.Unauthorized)]
@@ -308,11 +486,15 @@ public sealed class ExpenseStoreTests
         {
             var account = Session(); await sessions.SaveAsync(account); var book = new ExpenseBook(new("EUR", null, 0, Guid.Empty), [], true);
             Assert.False(store.CanUsePremiumOffline(store.Scope(), book));
+            Assert.Null(store.Breakdown(store.Scope(), book));
+            Assert.False(store.CanExport(store.Scope(), book));
             await sessions.SaveAsync(account with { AccessMode = SessionAccessMode.Trip, Capabilities = null });
             Assert.True(store.CanUsePremiumOffline(store.Scope(), book));
             sessions.ApplySyncState(new(new(true, true, true, true, false), DateTimeOffset.UtcNow.AddMinutes(-1), account.TripId,
                 null, null, 0, 0, 0, 0, 0));
             Assert.False(store.CanUsePremiumOffline(store.Scope(), book));
+            Assert.Null(store.Breakdown(store.Scope(), book));
+            Assert.False(store.CanExport(store.Scope(), book));
         }
         finally { sessions.Clear(); }
     }
@@ -334,6 +516,8 @@ public sealed class ExpenseStoreTests
             Assert.True(sessions.HasKnownValidAccess);
             Assert.True(sessions.HasSession);
             Assert.False(store.CanUsePremiumOffline(store.Scope(), book));
+            Assert.Null(store.Breakdown(store.Scope(), book));
+            Assert.False(store.CanExport(store.Scope(), book));
         }
         finally { sessions.Clear(); }
     }

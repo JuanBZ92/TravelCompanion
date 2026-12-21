@@ -5,10 +5,10 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:pages="clr-namespace:TravelCompanion.Mobile.Pages"
     Title="Travel Companion"
-    Shell.TabBarBackgroundColor="{AppThemeBinding Light={StaticResource AccentSoft}, Dark={StaticResource NightSurface}}"
-    Shell.TabBarForegroundColor="{AppThemeBinding Light={StaticResource Accent}, Dark={StaticResource PrimaryDark}}"
-    Shell.TabBarTitleColor="{AppThemeBinding Light={StaticResource Accent}, Dark={StaticResource Paper}}"
-    Shell.TabBarUnselectedColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource NightMuted}}">
+    Shell.TabBarBackgroundColor="{StaticResource KyotoLeaf}"
+    Shell.TabBarForegroundColor="{StaticResource KyotoTabActive}"
+    Shell.TabBarTitleColor="{StaticResource KyotoTabActive}"
+    Shell.TabBarUnselectedColor="{StaticResource KyotoTabInactive}">
 
     <ShellContent
         x:Name="LoginTab"
@@ -32,11 +32,11 @@
         <ShellContent
             x:Name="ScheduleTab"
             Title="Itinerario"
-            Icon="tab_trip.svg"
+            Icon="kyoto_trip.png"
             ContentTemplate="{DataTemplate pages:SchedulePage}"
             Route="schedule" />
 
-        <Tab x:Name="MapTab" Title="Map" Icon="tab_map.svg" Route="map">
+        <Tab x:Name="MapTab" Title="Map" Icon="kyoto_map.png" Route="map">
             <ShellContent x:Name="PaidMapContent" ContentTemplate="{DataTemplate pages:MapPage}" />
             <ShellContent x:Name="PreviewMapContent" IsVisible="False" ContentTemplate="{DataTemplate pages:FreeMapPage}" />
         </Tab>
@@ -44,14 +44,14 @@
         <ShellContent
             x:Name="AssistantTab"
             Title="Assistant"
-            Icon="tab_ideas.svg"
+            Icon="kyoto_assistant.png"
             ContentTemplate="{DataTemplate pages:TravelChatPage}"
             Route="assistant" />
 
-        <ShellContent x:Name="JournalTab" Title="Journal" Icon="tab_journal.svg"
+        <ShellContent x:Name="JournalTab" Title="Diario" Icon="kyoto_diary.png"
                       ContentTemplate="{DataTemplate pages:JournalPage}" Route="journal" />
 
-        <Tab x:Name="AccessTab" Route="access" Title="Cuenta" Icon="tab_account.svg">
+        <Tab x:Name="AccessTab" Route="access" Title="Cuenta" Icon="kyoto_account.png">
             <ShellContent x:Name="AccountTab" ContentTemplate="{DataTemplate pages:AccountPage}" Route="account"/>
             <ShellContent x:Name="PassTab" IsVisible="False" ContentTemplate="{DataTemplate pages:PaywallPage}" Route="pass"/>
         </Tab>

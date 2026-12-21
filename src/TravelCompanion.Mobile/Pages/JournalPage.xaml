@@ -1,83 +1,118 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
- xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:vm="clr-namespace:TravelCompanion.Mobile.ViewModels" xmlns:services="clr-namespace:TravelCompanion.Mobile.Services"
- x:Class="TravelCompanion.Mobile.Pages.JournalPage" x:DataType="vm:JournalViewModel" x:Name="JournalRoot"
- Title="{Binding Heading}" Shell.NavBarIsVisible="False" SafeAreaEdges="All" BackgroundColor="#F8F3ED">
- <Grid Padding="20,8,20,0" RowDefinitions="Auto,Auto,*" RowSpacing="8">
-  <VerticalStackLayout Spacing="4">
-   <Grid ColumnDefinitions="*,48,48" ColumnSpacing="4">
-    <Label Text="{Binding Heading}" FontFamily="serif" FontSize="31" TextColor="#302920" SemanticProperties.HeadingLevel="Level1" VerticalOptions="Center"/>
-    <ImageButton Grid.Column="1" Source="journal_search.svg" Clicked="OnSearchClicked" IsVisible="{Binding HasTrip}" WidthRequest="48" HeightRequest="48" Padding="12" BackgroundColor="Transparent" SemanticProperties.Description="{Binding [TripSearchTitle], Source={x:Static services:LocalizationResourceManager.Instance}}"/>
-    <Button Grid.Column="2" Text="···" Command="{Binding MenuCommand}" SemanticProperties.Description="{Binding MenuAction}" MinimumHeightRequest="48" MinimumWidthRequest="48" BackgroundColor="Transparent" TextColor="#765831" FontSize="24"/>
-   </Grid>
-   <VerticalStackLayout Spacing="2">
-    <Label Text="{Binding TripTitle}" FontSize="15" TextColor="#765831" FontAttributes="Bold"/>
-    <Label Text="{Binding Summary}" FontSize="14" TextColor="#71675D" LineBreakMode="WordWrap"/>
-   </VerticalStackLayout>
-   <Grid IsVisible="{Binding HasTrip}" Margin="0,12,0,4" ColumnDefinitions="52,*" ColumnSpacing="12">
-    <ImageButton Source="journal_add.svg" Command="{Binding AddMemoryCommand}" SemanticProperties.Description="{Binding WriteAction}" WidthRequest="52" HeightRequest="52" Padding="14" BackgroundColor="#F0E8DE" CornerRadius="14"/>
-    <Label Grid.Column="1" Text="{Binding WriteAction}" FontFamily="serif" FontSize="20" TextColor="#302920" VerticalOptions="Center">
-     <Label.GestureRecognizers><TapGestureRecognizer Command="{Binding AddMemoryCommand}"/></Label.GestureRecognizers>
-    </Label>
-   </Grid>
-   <Grid IsVisible="{Binding HasDrafts}" ColumnDefinitions="48,*" ColumnSpacing="12">
-    <ImageButton Source="action_edit.svg" Command="{Binding ContinueDraftCommand}" SemanticProperties.Description="{Binding DraftAction}" WidthRequest="48" HeightRequest="48" Padding="12" BackgroundColor="Transparent"/>
-    <Label Grid.Column="1" Text="{Binding DraftAction}" FontSize="14" TextColor="#765831" VerticalOptions="Center">
-     <Label.GestureRecognizers><TapGestureRecognizer Command="{Binding ContinueDraftCommand}"/></Label.GestureRecognizers>
-    </Label>
-   </Grid>
-  </VerticalStackLayout>
-  <Label Grid.Row="1" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" TextColor="#765831"/>
-  <RefreshView Grid.Row="2" Command="{Binding RefreshCommand}" IsRefreshing="{Binding IsRefreshing}">
-   <CollectionView x:Name="JournalList" ItemsSource="{Binding Entries}" SelectionMode="None"
-                   ItemsUpdatingScrollMode="KeepScrollOffset" Scrolled="OnJournalScrolled">
-    <CollectionView.EmptyView>
-     <Border Margin="0,24" Padding="26,32" BackgroundColor="#FFFCF8" Stroke="#E5DDD3" StrokeShape="RoundRectangle 14">
-      <VerticalStackLayout Spacing="20">
-       <Image Source="tab_journal.svg" WidthRequest="40" HeightRequest="40" HorizontalOptions="Start" AutomationProperties.IsInAccessibleTree="False"/>
-       <Label Text="{Binding EmptyTitle}" FontFamily="serif" FontSize="28" TextColor="#302920" SemanticProperties.HeadingLevel="Level2"/>
-       <BoxView HeightRequest="1" Color="#D6C5AE" HorizontalOptions="Start" WidthRequest="44"/>
-       <Label Text="{Binding EmptyMessage}" FontSize="17" LineHeight="1.3" TextColor="#71675D"/>
-       <Button Text="{Binding ChooseTripAction}" Command="{Binding OpenAccountCommand}" IsVisible="{Binding NeedsTrip}" MinimumHeightRequest="48" BackgroundColor="#302920" TextColor="White"/>
-      </VerticalStackLayout>
-     </Border>
-    </CollectionView.EmptyView>
-    <CollectionView.ItemTemplate>
-     <DataTemplate x:DataType="vm:JournalRow">
-      <Border Margin="0,0,0,10" Padding="14" BackgroundColor="#FFFCF8" Stroke="#E5DDD3" StrokeShape="RoundRectangle 12">
-       <Grid ColumnDefinitions="48,*,Auto" ColumnSpacing="12" MinimumHeightRequest="92">
-        <VerticalStackLayout Spacing="0" VerticalOptions="Start">
-         <Label Text="{Binding Day}" FontFamily="serif" FontSize="27" TextColor="#765831" HorizontalTextAlignment="Center"/>
-         <Label Text="{Binding Month}" FontSize="11" TextColor="#71675D" HorizontalTextAlignment="Center"/>
-         <Label Text="{Binding Year}" FontSize="10" TextColor="#978A79" HorizontalTextAlignment="Center"/>
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:TravelCompanion.Mobile.ViewModels"
+             xmlns:pages="clr-namespace:TravelCompanion.Mobile.Pages"
+             xmlns:services="clr-namespace:TravelCompanion.Mobile.Services"
+             x:Class="TravelCompanion.Mobile.Pages.JournalPage"
+             x:DataType="vm:JournalViewModel" x:Name="JournalRoot"
+             Title="{Binding Heading}" Shell.NavBarIsVisible="False"
+             SafeAreaEdges="All" BackgroundColor="{StaticResource KyotoLeaf}">
+    <Grid Padding="26,14,26,18" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+        <VerticalStackLayout Spacing="8">
+            <pages:KyotoMasthead />
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <Label Text="{Binding Heading}" Style="{StaticResource KyotoTitle}" FontSize="32" VerticalOptions="Center" />
+                <ImageButton Grid.Column="1" Style="{StaticResource KyotoIcon}" Padding="21,13,5,13" Source="kyoto_search.png"
+                             Clicked="OnSearchClicked" IsVisible="{Binding HasTrip}"
+                             SemanticProperties.Description="{Binding [TripSearchTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                <ImageButton Grid.Column="2" Style="{StaticResource KyotoIcon}" Padding="21,13,5,13" Source="kyoto_journal_export.png"
+                             IsVisible="{Binding CanExport}" Command="{Binding ExportCommand}"
+                             SemanticProperties.Description="{Binding [JournalExport], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+            </Grid>
+            <Label Text="{Binding TripTitle}" IsVisible="{Binding HasTrip}" Style="{StaticResource KyotoBody}"
+                   TextColor="{StaticResource KyotoSepia}" MaxLines="2" LineBreakMode="TailTruncation" />
+            <Border IsVisible="{Binding HasDrafts}" Margin="0,14,0,4" StrokeThickness="0" StrokeShape="RoundRectangle 13"
+                    BackgroundColor="{StaticResource KyotoPaper}" Padding="0">
+                <Grid>
+                    <Grid Padding="16,14" ColumnDefinitions="*,15" ColumnSpacing="12" InputTransparent="True">
+                        <VerticalStackLayout Spacing="6">
+                            <Label Text="{Binding DraftLabel}" Style="{StaticResource KyotoCaption}"
+                                   FontFamily="OpenSansSemibold" TextColor="{StaticResource KyotoSepia}" />
+                            <Label Text="{Binding DraftTitle}" Style="{StaticResource KyotoTitle}" FontSize="19"
+                                   MaxLines="2" LineBreakMode="TailTruncation" SemanticProperties.HeadingLevel="Level2" />
+                        </VerticalStackLayout>
+                        <Image Grid.Column="1" Source="kyoto_more.png" WidthRequest="15" HeightRequest="15"
+                               AutomationProperties.IsInAccessibleTree="False" />
+                    </Grid>
+                    <Button Command="{Binding ContinueDraftCommand}" Style="{StaticResource KyotoLink}" Padding="0"
+                            SemanticProperties.Description="{Binding DraftAction}" />
+                </Grid>
+            </Border>
         </VerticalStackLayout>
-        <BoxView Grid.Column="0" WidthRequest="1" HorizontalOptions="End" Color="#E5DDD3"/>
-        <VerticalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
-         <Label Text="{Binding Title}" FontFamily="serif" FontSize="20" TextColor="#302920" MaxLines="2" LineBreakMode="TailTruncation" SemanticProperties.HeadingLevel="Level2"/>
-         <Label Text="{Binding Place}" IsVisible="{Binding HasPlace}" FontSize="12" TextColor="#765831" MaxLines="1" LineBreakMode="TailTruncation"/>
-         <Label Text="{Binding Notes}" IsVisible="{Binding HasNotes}" FontSize="13" TextColor="#71675D" MaxLines="2" LineBreakMode="TailTruncation"/>
-         <Label Text="{Binding PhotoCount}" IsVisible="{Binding HasPhotos}" FontSize="11" TextColor="#765831"/>
-         <Label Text="{Binding Status}" IsVisible="{Binding HasStatus}" FontSize="11" TextColor="#9A693F"/>
-        </VerticalStackLayout>
-        <Button Grid.ColumnSpan="2" SemanticProperties.Description="{Binding OpenDescription}" Command="{Binding BindingContext.OpenEntryCommand, Source={x:Reference JournalRoot}}" CommandParameter="{Binding .}" Padding="0" MinimumHeightRequest="92" BackgroundColor="Transparent"/>
-        <Grid Grid.Column="2" IsVisible="{Binding HasPhotos}" WidthRequest="96" HeightRequest="96" VerticalOptions="Center">
-         <Border IsVisible="{Binding HasSecondPhoto}" WidthRequest="58" HeightRequest="72" Margin="8,0,0,0" Padding="3" Stroke="#D6C5AE" StrokeShape="RoundRectangle 5" BackgroundColor="#FFFCF8" HorizontalOptions="Start" VerticalOptions="Center" TranslationY="6" Rotation="-12" InputTransparent="True">
-          <Image Source="{Binding SecondPhoto.Source}" Aspect="AspectFill" AutomationProperties.IsInAccessibleTree="False"/>
-         </Border>
-         <Border IsVisible="{Binding HasThirdPhoto}" WidthRequest="58" HeightRequest="72" Margin="0,0,8,0" Padding="3" Stroke="#D6C5AE" StrokeShape="RoundRectangle 5" BackgroundColor="#FFFCF8" HorizontalOptions="End" VerticalOptions="Center" TranslationY="6" Rotation="12" InputTransparent="True">
-          <Image Source="{Binding ThirdPhoto.Source}" Aspect="AspectFill" AutomationProperties.IsInAccessibleTree="False"/>
-         </Border>
-         <Border ZIndex="1" WidthRequest="68" HeightRequest="78" Padding="3" Stroke="#E5DDD3" StrokeShape="RoundRectangle 5" BackgroundColor="#FFFCF8" HorizontalOptions="Center" VerticalOptions="Center" TranslationY="-5" InputTransparent="True">
-          <Image Source="{Binding Cover.Source}" Aspect="AspectFill" AutomationProperties.IsInAccessibleTree="False"/>
-         </Border>
-         <Button ZIndex="2" SemanticProperties.Description="{Binding OpenPhotosDescription}" Command="{Binding BindingContext.OpenPhotoCommand, Source={x:Reference JournalRoot}}" CommandParameter="{Binding Cover}" Padding="0" MinimumHeightRequest="48" MinimumWidthRequest="48" BorderWidth="0" BackgroundColor="Transparent"/>
-        </Grid>
-        <Button Grid.Column="2" Text="›" IsVisible="{Binding HasNoPhotos}" SemanticProperties.Description="{Binding OpenDescription}" Command="{Binding BindingContext.OpenEntryCommand, Source={x:Reference JournalRoot}}" CommandParameter="{Binding .}" MinimumWidthRequest="48" MinimumHeightRequest="48" Padding="0" BackgroundColor="Transparent" TextColor="#765831" FontSize="30"/>
-       </Grid>
-      </Border>
-     </DataTemplate>
-    </CollectionView.ItemTemplate>
-   </CollectionView>
-  </RefreshView>
- </Grid>
+        <Label Grid.Row="1" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" Style="{StaticResource KyotoCaption}" />
+        <RefreshView Grid.Row="2" Command="{Binding RefreshCommand}" IsRefreshing="{Binding IsRefreshing}">
+            <CollectionView x:Name="JournalList" ItemsSource="{Binding Entries}" SelectionMode="None"
+                            ItemsUpdatingScrollMode="KeepScrollOffset" Scrolled="OnJournalScrolled">
+                <CollectionView.EmptyView>
+                    <VerticalStackLayout Padding="0,20" Spacing="18">
+                        <Label Text="{Binding EmptyTitle}" Style="{StaticResource KyotoTitle}" FontSize="26"
+                               SemanticProperties.HeadingLevel="Level2" />
+                        <Label Text="{Binding EmptyMessage}" Style="{StaticResource KyotoBody}" />
+                        <Button Text="{Binding ChooseTripAction}" Command="{Binding OpenAccountCommand}"
+                                IsVisible="{Binding NeedsTrip}" Style="{StaticResource KyotoPrimary}" />
+                        <Button Text="{Binding [JournalChooseActivity], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                Command="{Binding ChooseActivityCommand}" IsVisible="{Binding HasActivities}" Style="{StaticResource KyotoSecondary}" />
+                    </VerticalStackLayout>
+                </CollectionView.EmptyView>
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="vm:JournalRow">
+                        <VerticalStackLayout Spacing="0">
+                            <Label Text="{Binding DateHeading}" IsVisible="{Binding StartsDay}" Margin="0,18,0,16"
+                                   Style="{StaticResource KyotoCaption}" FontFamily="OpenSansSemibold"
+                                   TextColor="{StaticResource KyotoTabActive}" SemanticProperties.HeadingLevel="Level2" />
+                            <BoxView HeightRequest="1" Color="{StaticResource KyotoLine}" />
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" MinimumHeightRequest="72">
+                                <VerticalStackLayout Padding="0,22,0,16" Spacing="14" InputTransparent="True">
+                                    <Label Text="{Binding Title}" Style="{StaticResource KyotoTitle}" FontSize="23"
+                                           LineBreakMode="TailTruncation" MaxLines="2" SemanticProperties.HeadingLevel="Level3" />
+                                    <Label Text="{Binding Notes}" IsVisible="{Binding HasNotes}" Style="{StaticResource KyotoBody}"
+                                           MaxLines="2" LineBreakMode="TailTruncation" LineHeight="1.3" />
+                                    <Label Text="{Binding Place}" IsVisible="{Binding HasPlace}" Style="{StaticResource KyotoCaption}"
+                                           TextColor="{StaticResource KyotoSepia}" MaxLines="2" LineBreakMode="TailTruncation" />
+                                    <Label Text="{Binding PhotoCount}" IsVisible="{Binding HasPhotos}" Style="{StaticResource KyotoCaption}" />
+                                    <Label Text="{Binding Status}" IsVisible="{Binding HasStatus}" Style="{StaticResource KyotoCaption}"
+                                           TextColor="{StaticResource KyotoCedar}" />
+                                </VerticalStackLayout>
+                                <Image Grid.Column="1" Source="kyoto_more.png" IsVisible="{Binding HasNoPhotos}" WidthRequest="15"
+                                       HeightRequest="15" VerticalOptions="End" Margin="0,0,8,19" AutomationProperties.IsInAccessibleTree="False" />
+                                <Button Grid.ColumnSpan="2" SemanticProperties.Description="{Binding OpenDescription}"
+                                        Command="{Binding BindingContext.OpenEntryCommand, Source={x:Reference JournalRoot}}"
+                                        CommandParameter="{Binding .}" Style="{StaticResource KyotoLink}" Padding="0" />
+                                <Grid Grid.Column="1" IsVisible="{Binding HasPhotos}" WidthRequest="94" HeightRequest="96" VerticalOptions="Center">
+                                    <Border IsVisible="{Binding HasSecondPhoto}" WidthRequest="58" HeightRequest="72" Padding="3"
+                                            Stroke="{StaticResource KyotoLine}" StrokeShape="RoundRectangle 5" BackgroundColor="{StaticResource KyotoLeaf}"
+                                            HorizontalOptions="Start" VerticalOptions="Center" TranslationY="6" Rotation="-9" InputTransparent="True">
+                                        <Image Source="{Binding SecondPhoto.Source}" Aspect="AspectFill" AutomationProperties.IsInAccessibleTree="False" />
+                                    </Border>
+                                    <Border IsVisible="{Binding HasThirdPhoto}" WidthRequest="58" HeightRequest="72" Padding="3"
+                                            Stroke="{StaticResource KyotoLine}" StrokeShape="RoundRectangle 5" BackgroundColor="{StaticResource KyotoLeaf}"
+                                            HorizontalOptions="End" VerticalOptions="Center" TranslationY="6" Rotation="9" InputTransparent="True">
+                                        <Image Source="{Binding ThirdPhoto.Source}" Aspect="AspectFill" AutomationProperties.IsInAccessibleTree="False" />
+                                    </Border>
+                                    <Border ZIndex="1" WidthRequest="68" HeightRequest="78" Padding="3" Stroke="{StaticResource KyotoLine}"
+                                            StrokeShape="RoundRectangle 5" BackgroundColor="{StaticResource KyotoLeaf}"
+                                            HorizontalOptions="Center" VerticalOptions="Center" TranslationY="-5" InputTransparent="True">
+                                        <Image Source="{Binding Cover.Source}" Aspect="AspectFill" AutomationProperties.IsInAccessibleTree="False" />
+                                    </Border>
+                                    <Button ZIndex="2" SemanticProperties.Description="{Binding OpenPhotosDescription}"
+                                            Command="{Binding BindingContext.OpenPhotoCommand, Source={x:Reference JournalRoot}}"
+                                            CommandParameter="{Binding Cover}" Padding="0" Style="{StaticResource KyotoLink}" />
+                                </Grid>
+                            </Grid>
+                        </VerticalStackLayout>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+                <CollectionView.Footer>
+                    <VerticalStackLayout IsVisible="{Binding HasEntries}" Padding="0,16" Spacing="8">
+                        <Label Text="{Binding Summary}" Style="{StaticResource KyotoCaption}" />
+                        <Button Text="{Binding [JournalChooseActivity], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                Command="{Binding ChooseActivityCommand}" IsVisible="{Binding HasActivities}" Style="{StaticResource KyotoSecondary}" />
+                    </VerticalStackLayout>
+                </CollectionView.Footer>
+            </CollectionView>
+        </RefreshView>
+        <Button Grid.Row="3" Text="{Binding WriteAction}" Command="{Binding AddMemoryCommand}" IsVisible="{Binding HasTrip}"
+                Style="{StaticResource KyotoPrimary}" />
+    </Grid>
 </ContentPage>

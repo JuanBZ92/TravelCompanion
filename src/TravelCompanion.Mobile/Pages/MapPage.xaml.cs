@@ -22,14 +22,10 @@ namespace TravelCompanion.Mobile.Pages;
 
 public partial class MapPage : ContentPage
 {
-    private const double CollapsedSearchPanelHeight = 300;
-    private const double MinimumExpandedSearchPanelHeight = 340;
-    private const double MaximumExpandedSearchPanelHeight = 520;
     private readonly MapViewModel _viewModel;
     private CatalogAccessWatch? _accessWatch;
     private readonly ILogger<MapPage> _logger;
     private CancellationTokenSource? _searchDebounce;
-    private bool _isSearchPanelExpanded;
     private string? _previewSelectionKey;
 
 #if !WINDOWS
@@ -39,7 +35,6 @@ public partial class MapPage : ContentPage
     private readonly Dictionary<string, RecommendationMapPin> _pinsBySelectionKey = new(StringComparer.Ordinal);
     private bool _isSubscribedToRecommendations;
     private bool _hasRenderedPins;
-    private bool _mapPinsRefreshPending;
     private string? _focusedSelectionKey;
     private MapSpan? _retainedRegion;
 #endif
@@ -73,10 +68,7 @@ public partial class MapPage : ContentPage
         };
 
         MapContainer.Children.Clear();
-        MapContainer.Children.Add(_map);
-#if ANDROID
-        MapContainer.Children.Add(new Platforms.Android.MapZoomControls(_map));
-#endif
+        _map.AttachTo(MapContainer, PlaceSheet, MapHost);
         _map.MapClicked += (_, _) => DismissSearchKeyboard();
         _map.HandlerChanging += (_, _) => _retainedRegion = _map.VisibleRegion ?? _retainedRegion;
         _map.HandlerChanged += (_, _) =>
@@ -114,6 +106,7 @@ public partial class MapPage : ContentPage
         SubscribeToRecommendations();
 #endif
 
+        QueryRow.IsVisible = !string.IsNullOrWhiteSpace(_viewModel.SearchText);
         var wasLoaded = _viewModel.HasLoaded;
         if (!wasLoaded)
         {
@@ -160,13 +153,17 @@ public partial class MapPage : ContentPage
         _viewModel.CancelSearch();
         _viewModel.CancelDetails();
         _viewModel.CancelLoading();
-        DismissSearchKeyboard();
+        CloseSearch();
         base.OnDisappearing();
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MapViewModel.VisibleNearbyRecommendations))
+        if (e.PropertyName == nameof(MapViewModel.SearchText))
+        {
+            QueryRow.IsVisible = !RecommendationBrowser.IsVisible && !string.IsNullOrWhiteSpace(_viewModel.SearchText);
+        }
+        else if (e.PropertyName == nameof(MapViewModel.VisibleNearbyRecommendations))
         {
             void ApplyRecommendations()
             {
@@ -183,17 +180,13 @@ public partial class MapPage : ContentPage
             }
         }
 #if !WINDOWS
+        else if (e.PropertyName == nameof(MapViewModel.CityFilters))
+        {
+            _hasRenderedPins = false;
+            _retainedRegion = null;
+        }
         else if (e.PropertyName == nameof(MapViewModel.MapRecommendations))
         {
-            if (PlaceSearch.IsFocused)
-            {
-                // Updating hundreds of native map annotations while the user types blocks
-                // the UI thread. The result list is already visible above the keyboard, so
-                // keep the current pins stable and synchronize them once search ends.
-                _mapPinsRefreshPending = true;
-                return;
-            }
-
             if (Dispatcher.IsDispatchRequired)
             {
                 Dispatcher.Dispatch(() => TryRefreshMapPins());
@@ -208,8 +201,8 @@ public partial class MapPage : ContentPage
             void ApplySelection()
             {
                 if (!_isSubscribedToRecommendations) return;
-                DismissSearchKeyboard();
                 var key = _viewModel.SelectedRecommendation?.SelectionKey;
+                if (key is not null) CloseSearch();
                 if (_previewSelectionKey != key)
                 {
                     _previewSelectionKey = key;
@@ -425,14 +418,20 @@ public partial class MapPage : ContentPage
     {
         if (_map.Handler?.PlatformView is not MKMapView nativeMap
             || pin.MarkerId is not IMKAnnotation annotation
-            || nativeMap.ViewForAnnotation(annotation) is not MKMarkerAnnotationView annotationView)
+            || nativeMap.ViewForAnnotation(annotation) is not MKAnnotationView annotationView)
         {
             return;
         }
 
-        annotationView.MarkerTintColor = pin.IsSelected
-            ? UIColor.FromRGB(197, 157, 62)
-            : UIColor.SystemRed;
+        ApplyPinImage(annotationView, pin.IsSelected);
+    }
+
+    private static void ApplyPinImage(MKAnnotationView annotation, bool selected)
+    {
+        var style = FreeMapPinStyle.ForCatalog(selected);
+        annotation.Image = UIImage.FromBundle(style.ImageName + ".png");
+        annotation.CenterOffset = new CoreGraphics.CGPoint(0, -(annotation.Image?.Size.Height ?? 48) / 2);
+        annotation.ZPriority = annotation.SelectedZPriority = 100 + style.Priority;
     }
 
     private void OnMapHandlerChanged(object? sender, EventArgs e)
@@ -458,8 +457,8 @@ public partial class MapPage : ContentPage
         var reuseIdentifier = pin?.IsSelected == true
             ? "selectedRecommendationPin"
             : "recommendationPin";
-        var annotationView = mapView.DequeueReusableAnnotation(reuseIdentifier) as MKMarkerAnnotationView
-            ?? new MKMarkerAnnotationView(annotation, reuseIdentifier);
+        var annotationView = mapView.DequeueReusableAnnotation(reuseIdentifier)
+            ?? new MKAnnotationView(annotation, reuseIdentifier);
 
         annotationView.Annotation = annotation;
         annotationView.CanShowCallout = false;
@@ -468,9 +467,7 @@ public partial class MapPage : ContentPage
         // prevent MapKit from grouping them under a clustering identifier.
         annotationView.DisplayPriority = MKFeatureDisplayPriority.Required;
         annotationView.ClusteringIdentifier = null;
-        annotationView.MarkerTintColor = pin?.IsSelected == true
-            ? UIColor.FromRGB(197, 157, 62)
-            : UIColor.SystemRed;
+        ApplyPinImage(annotationView, pin?.IsSelected == true);
 
         return annotationView;
     }
@@ -486,7 +483,9 @@ public partial class MapPage : ContentPage
         }
     }
 
-    private async void OnSearchSubmitted(object? sender, EventArgs e)
+    private async void OnSearchSubmitted(object? sender, EventArgs e) => await SubmitSearchAsync();
+
+    private async Task SubmitSearchAsync()
     {
         try
         {
@@ -497,7 +496,7 @@ public partial class MapPage : ContentPage
         catch (Exception exception)
         {
             _logger.LogError(exception, "Map search submission failed.");
-            _viewModel.StatusMessage = "No pudimos completar la búsqueda. Inténtalo nuevamente.";
+            _viewModel.StatusMessage = LocalizationResourceManager.Instance["MapSearchFailed"];
         }
     }
 
@@ -529,7 +528,7 @@ public partial class MapPage : ContentPage
         catch (Exception exception)
         {
             _logger.LogError(exception, "Map search failed while typing.");
-            _viewModel.StatusMessage = "No pudimos completar la búsqueda. Inténtalo nuevamente.";
+            _viewModel.StatusMessage = LocalizationResourceManager.Instance["MapSearchFailed"];
         }
         finally
         {
@@ -541,69 +540,59 @@ public partial class MapPage : ContentPage
         }
     }
 
-    private void OnSearchFocused(object? sender, FocusEventArgs e)
+    private void OnOpenSearchClicked(object? sender, EventArgs e)
     {
-        _isSearchPanelExpanded = true;
-        UpdateSearchPanelLayout();
+        if (RecommendationBrowser.IsVisible) { OnCloseSearchClicked(sender, e); return; }
+        _viewModel.ResetSelection();
+        QueryRow.IsVisible = false;
+        RecommendationBrowser.IsVisible = true;
+        Dispatcher.Dispatch(() =>
+        {
+            if (RecommendationBrowser.IsVisible) PlaceSearch.Focus();
+        });
     }
 
-    private void OnSearchUnfocused(object? sender, FocusEventArgs e)
+    private async void OnCloseSearchClicked(object? sender, EventArgs e)
     {
-        _isSearchPanelExpanded = false;
-        UpdateSearchPanelLayout();
-#if !WINDOWS
-        if (_mapPinsRefreshPending)
-        {
-            _mapPinsRefreshPending = false;
-            TryRefreshMapPins();
-        }
-#endif
+        var pending = _searchDebounce is not null;
+        CloseSearch();
+        if (pending) await SubmitSearchAsync();
+    }
+
+    private void CloseSearch()
+    {
+        if (!RecommendationBrowser.IsVisible) return;
+        CancelSearchDebounce();
+        DismissSearchKeyboard();
+        RecommendationBrowser.IsVisible = false;
+        QueryRow.IsVisible = !string.IsNullOrWhiteSpace(_viewModel.SearchText);
+    }
+
+    private async void OnClearSearchClicked(object? sender, EventArgs e)
+    {
+        _viewModel.SearchText = string.Empty;
+        await SubmitSearchAsync();
+    }
+
+    private void OnCityTabLoaded(object? sender, EventArgs e)
+    {
+        if (sender is Button button) SizeCityTab(button);
+    }
+
+    private void SizeCityTab(Button button)
+    {
+        var count = _viewModel?.CityFilters.Count ?? 0;
+        if (RootLayout.Width > 0 && count > 0)
+            button.MinimumWidthRequest = Math.Max(86, Math.Floor((RootLayout.Width - 48) / count));
     }
 
     private void OnPageLayoutSizeChanged(object? sender, EventArgs e)
     {
-        RecommendationPreviewScroll.MaximumHeightRequest = Math.Clamp(RootLayout.Height * 0.36, 100, 280);
-        if (_isSearchPanelExpanded)
-        {
-            UpdateSearchPanelLayout();
-        }
-    }
-
-    private void UpdateSearchPanelLayout()
-    {
-        if (_isSearchPanelExpanded)
-        {
-            if (Grid.GetRow(RecommendationBrowser) != 0)
-            {
-                Grid.SetRow(RecommendationBrowser, 0);
-                Grid.SetRowSpan(RecommendationBrowser, 2);
-                RecommendationBrowser.VerticalOptions = LayoutOptions.Start;
-            }
-            var availableHeight = RootLayout.Height > 0 ? RootLayout.Height : Height;
-            var desiredHeight = Math.Clamp(
-                availableHeight * 0.68,
-                MinimumExpandedSearchPanelHeight,
-                MaximumExpandedSearchPanelHeight);
-            var expandedHeight = Math.Min(
-                desiredHeight,
-                Math.Max(260, availableHeight - 8));
-            if (Math.Abs(RecommendationBrowser.HeightRequest - expandedHeight) > 1)
-            {
-                RecommendationBrowser.HeightRequest = expandedHeight;
-            }
-            return;
-        }
-
-        if (Grid.GetRow(RecommendationBrowser) != 1)
-        {
-            Grid.SetRow(RecommendationBrowser, 1);
-            Grid.SetRowSpan(RecommendationBrowser, 1);
-            RecommendationBrowser.VerticalOptions = LayoutOptions.Fill;
-        }
-        if (Math.Abs(RecommendationBrowser.HeightRequest - CollapsedSearchPanelHeight) > 1)
-        {
-            RecommendationBrowser.HeightRequest = CollapsedSearchPanelHeight;
-        }
+        foreach (var button in CityTabs.Children.OfType<Grid>().SelectMany(row => row.Children).OfType<Button>())
+            SizeCityTab(button);
+        if (RootLayout.Height > 0)
+            RecommendationPreviewScroll.MaximumHeightRequest = EditorialUi.MapSheetBodyHeight(
+                RootLayout.Height - Math.Max(0, MapHeader.Height));
     }
 
     private void CancelSearchDebounce()
@@ -629,6 +618,11 @@ public partial class MapPage : ContentPage
         if (PlaceSearch.IsFocused)
         {
             DismissSearchKeyboard();
+            return true;
+        }
+        if (RecommendationBrowser.IsVisible)
+        {
+            CloseSearch();
             return true;
         }
         if (_viewModel.HasSelectedRecommendation)

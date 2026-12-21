@@ -15,6 +15,13 @@ public partial class PinAccessSheet : ContentView
     public PinAccessSheet()
     {
         InitializeComponent();
+#if ANDROID
+        PinEntry.HandlerChanged += (_, _) =>
+        {
+            if (PinEntry.Handler?.PlatformView is Android.Widget.EditText native)
+                native.BackgroundTintList = Android.Content.Res.ColorStateList.ValueOf(Android.Graphics.Color.Transparent);
+        };
+#endif
         BindingContext = _viewModel = MauiProgram.Services.GetRequiredService<LoginViewModel>();
         SizeChanged += FitPanel;
         SheetBody.SizeChanged += FitPanel;

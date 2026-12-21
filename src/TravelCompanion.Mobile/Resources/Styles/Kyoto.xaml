@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
-    <!-- Explicit keys only. Paid pages retain the editorial application theme. -->
+    <!-- Temporarily hide the same shortcut in the itinerary and the assistant. -->
+    <x:Boolean x:Key="ShowQuickPlanShortcut">False</x:Boolean>
+
+    <!-- Explicit keys shared by Free and Pase Japón. -->
     <Color x:Key="KyotoLeaf">#FFFAF2</Color>
     <Color x:Key="KyotoPaper">#F8F1E5</Color>
     <Color x:Key="KyotoInk">#412E24</Color>
@@ -17,6 +20,12 @@
     <Color x:Key="KyotoTabActive">#84472F</Color>
     <Color x:Key="KyotoTabInactive">#695649</Color>
 
+    <Style x:Key="KyotoMapSheet" TargetType="Border">
+        <Setter Property="BackgroundColor" Value="{StaticResource KyotoLeaf}"/>
+        <Setter Property="StrokeThickness" Value="0"/>
+        <Setter Property="StrokeShape" Value="RoundRectangle 30,30,0,0"/>
+        <Setter Property="Padding" Value="0"/>
+    </Style>
     <Style x:Key="KyotoBody" TargetType="Label">
         <Setter Property="FontFamily" Value="OpenSansRegular"/>
         <Setter Property="FontSize" Value="16"/>
@@ -105,5 +114,10 @@
                 <Setter Property="BackgroundColor" Value="{StaticResource KyotoLinen}"/>
             </Trigger>
         </Style.Triggers>
+    </Style>
+    <!-- Keep the whole 48 dp target inside the 26 dp content inset. Align the glyph to x=372 on a 412 dp page. -->
+    <Style x:Key="KyotoHeadingIcon" TargetType="ImageButton" BasedOn="{StaticResource KyotoIcon}">
+        <Setter Property="Padding" Value="22,12,2,12"/>
+        <Setter Property="VerticalOptions" Value="Center"/>
     </Style>
 </ResourceDictionary>

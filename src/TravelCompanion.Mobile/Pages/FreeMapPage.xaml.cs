@@ -18,13 +18,9 @@ public partial class FreeMapPage : ContentPage
     private bool _isActive;
     private long _appearance;
     private string? _previewSelectionKey;
-    private bool _stacked;
 
 #if !WINDOWS
     private readonly MauiMap _map;
-#if ANDROID
-    private readonly Platforms.Android.MapZoomControls _zoomControls;
-#endif
     private string? _renderedCity;
     private long _renderedEpoch;
     private string? _focusedMarkerKey;
@@ -54,11 +50,9 @@ public partial class FreeMapPage : ContentPage
 #if IOS || MACCATALYST
         Platforms.Apple.FreeMapPinIcons.Configure(_map);
 #endif
-        MapContainer.Children.Insert(0, _map);
+        _map.AttachTo(MapContainer, CardActions);
 #if ANDROID
-        _zoomControls = new Platforms.Android.MapZoomControls(_map);
-        _zoomControls.CameraReady += OnInitialMapLayout;
-        MapContainer.Children.Add(_zoomControls);
+        _map.ZoomControls.CameraReady += OnInitialMapLayout;
 #endif
         MapFallback.IsVisible = false;
         _map.SizeChanged += OnInitialMapLayout;
@@ -81,6 +75,7 @@ public partial class FreeMapPage : ContentPage
         try
         {
             UpdateOverlay();
+            UpdatePanelHeight();
             var load = _viewModel.LoadCommand.ExecuteAsync(null);
             ScheduleRender();
             await load;
@@ -169,11 +164,7 @@ public partial class FreeMapPage : ContentPage
                 ScheduleRender();
                 break;
             case nameof(FreeMapViewModel.Preview):
-            case nameof(FreeMapViewModel.VisibleMarkers):
                 ScheduleRender();
-                break;
-            case nameof(FreeMapViewModel.PassCountText):
-                Dispatcher.Dispatch(ArrangeFilters);
                 break;
         }
     }
@@ -181,7 +172,8 @@ public partial class FreeMapPage : ContentPage
     private void RestoreFocus() => Dispatcher.Dispatch(() =>
     {
         if (!_isActive || _viewModel.IsCityPickerOpen || PinSheet.IsVisible) return;
-        var target = _viewModel.ShowCityPickerAction ? ChangeCity : _viewModel.IsFreeFilter ? FreeFilter : PassFilter;
+        var target = _viewModel.ShowCityPickerAction ? ChangeCity : CityButtons()
+            .FirstOrDefault(button => button.BindingContext is FreeMapCityOption { IsCurrent: true }) ?? OpenPin;
         if (!target.IsVisible || target.Handler is null) return;
         target.Focus();
         target.SetSemanticFocus();
@@ -202,36 +194,16 @@ public partial class FreeMapPage : ContentPage
     private void SizeCityTab(Button button)
     {
         if (RootLayout.Width > 0)
-            button.MinimumWidthRequest = Math.Max(86, Math.Floor((RootLayout.Width - 32) / 3));
+            button.MinimumWidthRequest = Math.Max(86, Math.Floor((RootLayout.Width - 40) / 3));
     }
 
-    private void OnFilterSizeChanged(object? sender, EventArgs e) => ArrangeFilters();
-
-    private void ArrangeFilters()
-    {
-        if (Filters.Width <= 0 || !Filters.IsVisible || PassFilter.Handler is null || FreeFilter.Handler is null) return;
-        static Size Natural(Button button) => ((IView)button).Measure(double.PositiveInfinity, double.PositiveInfinity);
-        var free = Natural(FreeFilter);
-        var pass = Natural(PassFilter);
-        var stack = ExploreTitle.Height > 46
-            || Math.Max(free.Width, pass.Width) * 2 + Filters.ColumnSpacing > Filters.Width
-            || Math.Max(free.Height, pass.Height) > 54;
-#if ANDROID
-        stack |= HasLargeText();
-#endif
-        if (stack == _stacked) return;
-        _stacked = stack;
-        Grid.SetRow(PassSlot, stack ? 1 : 0);
-        Grid.SetColumn(PassSlot, stack ? 0 : 1);
-        Grid.SetColumnSpan(FreeSlot, stack ? 2 : 1);
-        Grid.SetColumnSpan(PassSlot, stack ? 2 : 1);
-        Filters.RowSpacing = stack ? 6 : 0;
-    }
+    private IEnumerable<Button> CityButtons() =>
+        CityTabs.Children.OfType<Grid>().SelectMany(row => row.Children).OfType<Button>();
 
     private void OnPageLayoutSizeChanged(object? sender, EventArgs e)
     {
-        if (RootLayout.Width > 0) OpenPin.MaximumWidthRequest = Math.Max(96, (RootLayout.Width - 48) / 2);
-        foreach (var button in CityTabs.Children.OfType<Grid>().SelectMany(row => row.Children).OfType<Button>())
+        if (RootLayout.Width > 0) OpenPin.MaximumWidthRequest = Math.Max(48, RootLayout.Width - 26 - 146 - 8 - 16);
+        foreach (var button in CityButtons())
             SizeCityTab(button);
         UpdatePanelHeight();
         ScheduleRender();
@@ -240,17 +212,16 @@ public partial class FreeMapPage : ContentPage
     private void OnHeaderSizeChanged(object? sender, EventArgs e)
     {
         UpdatePanelHeight();
-        ArrangeFilters();
         ScheduleRender();
     }
 
     private void UpdatePanelHeight()
     {
         if (RootLayout.Height <= 0) return;
-        // Keep the action strip fixed and reserve room for native zoom controls and credits.
         var available = RootLayout.Height - Math.Max(0, MapHeader.Height);
-        var actions = _viewModel?.HasSelection == true ? 105 : 0;
-        RecommendationPreviewScroll.MaximumHeightRequest = Math.Max(68, Math.Min(available * .57, available - 148 - actions));
+        RecommendationPreviewScroll.MaximumHeightRequest = _viewModel?.HasSelection == true
+            ? EditorialUi.MapSheetBodyHeight(available, _viewModel.IsLockedSelection)
+            : Math.Max(68, available - 148);
     }
 
     private void OnPreviewSizeChanged(object? sender, EventArgs e) => ScheduleRender();
@@ -304,7 +275,7 @@ public partial class FreeMapPage : ContentPage
         // Wait for the map itself, not just its parent, before consuming a pending camera move.
         if (_viewModel.IsCityPickerOpen || _map.Handler is null || _map.Width <= 0 || _map.Height <= 0 || MapHeader.Height <= 0) return;
 #if ANDROID
-        if (!Platforms.Android.FreeMapViewport.CanRender(_zoomControls.IsCameraReady,
+        if (!Platforms.Android.FreeMapViewport.CanRender(_map.ZoomControls.IsCameraReady,
                 _map.Width, _map.Height, MapHeader.Height, _viewModel.HasSelection)) return;
 #endif
         var cityChanged = _renderedCity != preview.City.Slug;

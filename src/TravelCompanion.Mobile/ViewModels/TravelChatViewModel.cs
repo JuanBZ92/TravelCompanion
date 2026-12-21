@@ -15,6 +15,7 @@ public sealed partial class TravelChatViewModel(
     AuthSessionService sessionService,
     ILocationService locationService,
     MobileBootstrapStore bootstrapStore,
+    BuilderTripStore builderTripStore,
     OfflineSyncCoordinator syncCoordinator,
     PendingItineraryActionStore pendingItineraryActionStore,
     ProductAnalyticsTracker analytics) : ViewModelBase, ISessionStateResettable
@@ -29,6 +30,7 @@ public sealed partial class TravelChatViewModel(
     private string _messageText = string.Empty;
     private DateTime _planningDate = DateTime.Today;
     private string? _city;
+    private BuilderTripSetupDto? _assistantSetup;
     private bool _hasLoadedContext;
     private string? _missingContextMessage;
     private string? _missingContextField;
@@ -76,7 +78,8 @@ public sealed partial class TravelChatViewModel(
     public ObservableCollection<TravelChatGuidedOptionViewModel> SecondaryMenuOptions { get; } =
         new(CreateSecondaryMenuOptions());
     public bool CanEditItinerary => sessionService.CanEditItinerary;
-    public bool CanPlanItinerary => sessionService.IsBuilder;
+    public bool CanPlanItinerary => sessionService.IsBuilder && sessionService.CanEditItinerary
+        && sessionService.CurrentTripId.HasValue && !sessionService.RequiresTripSetup;
     public string AssistantEyebrow => Resource("AssistantEyebrow");
     public string AssistantTitle => Resource("AssistantTitle");
     public string EmptyStateTitle => Resource("AssistantEmptyTitle");
@@ -176,23 +179,50 @@ public sealed partial class TravelChatViewModel(
     public bool ShowEmptyState => !HasMessages && !HasGuidedQuestion && !IsBusy;
     public bool ShowGlobalLoading => IsBusy && !_isFullDayProgressActive;
 
+    internal void RefreshAssistantAccess()
+    {
+        if (!sessionService.CanUseAssistant
+            || (_loadedPreferenceUserId.HasValue && _loadedPreferenceUserId != sessionService.CurrentUserId)
+            || (_assistantSchedule is { } schedule && schedule.TripId != sessionService.CurrentTripId))
+            ResetForNewSession();
+        OnPropertyChanged(nameof(CanPlanItinerary));
+        OnPropertyChanged(nameof(CanEditItinerary));
+        OnPropertyChanged(nameof(CanSubmitQuickSearch));
+        OnPropertyChanged(nameof(FreeTimeSurpriseHelp));
+        SendMessageCommand.NotifyCanExecuteChanged();
+        RefreshAssistantContext();
+        CheckAssistantAccess();
+    }
+
     public async Task LoadContextAsync()
     {
+        RefreshAssistantAccess();
+        if (!sessionService.CanUseAssistant) return;
         var contextVersion = sessionService.ContextVersion;
         var pageVersion = _assistantPageOperationVersion;
-        bool IsCurrent() => contextVersion == sessionService.ContextVersion && pageVersion == _assistantPageOperationVersion;
-        OnPropertyChanged(nameof(CanPlanItinerary));
+        bool IsCurrent() => contextVersion == sessionService.ContextVersion && pageVersion == _assistantPageOperationVersion
+            && sessionService.CanUseAssistant;
+        async Task ReadSetupAsync(string token, CancellationToken ct)
+        {
+            if (!CanPlanItinerary) { _assistantSetup = null; return; }
+            var setup = await builderTripStore.GetAsync(token, cancellationToken: ct);
+            if (IsCurrent() && !ct.IsCancellationRequested)
+                _assistantSetup = setup?.TripId == sessionService.CurrentTripId ? setup : null;
+        }
         EnsureLocalizationSubscription();
         ApplyCachedPreferencesForCurrentUser();
         if (_hasLoadedContext)
         {
-            if (_cachedPreferenceProfile is null)
+            if (CurrentPreferenceProfile is null || CanPlanItinerary)
             {
                 var token = await sessionService.GetTokenAsync();
                 if (!IsCurrent()) return;
                 if (!string.IsNullOrWhiteSpace(token))
                 {
-                    await RefreshPreferenceProfileAsync(token, CancellationToken.None);
+                    await ReadSetupAsync(token, CancellationToken.None);
+                    if (!IsCurrent()) return;
+                    if (CurrentPreferenceProfile is null)
+                        await RefreshPreferenceProfileAsync(token, CancellationToken.None);
                 }
             }
             var cached = await bootstrapStore.GetCachedAsync();
@@ -233,6 +263,11 @@ public sealed partial class TravelChatViewModel(
                 if (!IsCurrent()) return;
             }
 
+            await ReadSetupAsync(token, ct);
+            ct.ThrowIfCancellationRequested();
+            if (!IsCurrent()) return;
+            if (_assistantSetup is not null && !_isFullDayFlow && !_isFreeTimeSearch)
+                City = PlanningCity(DateOnly.FromDateTime(PlanningDate));
             await RefreshPreferenceProfileAsync(token, ct);
             ct.ThrowIfCancellationRequested();
             if (!IsCurrent()) return;
@@ -418,7 +453,9 @@ public sealed partial class TravelChatViewModel(
         ResetLoadState();
         _pendingRetryRequest = null;
         _pendingRetryMessage = null;
+        _pendingRetryInput = null;
         _assistantSchedule = null;
+        _assistantSetup = null;
         _isFreeTimeSearch = false;
         ResetFreeTimeState();
         _conversationId = null;
@@ -629,7 +666,7 @@ public sealed partial class TravelChatViewModel(
     [RelayCommand(CanExecute = nameof(CanSendMessage))]
     private async Task SendMessageAsync()
     {
-        if (IsBusy)
+        if (IsBusy || !CheckAssistantAccess())
         {
             return;
         }
@@ -652,6 +689,7 @@ public sealed partial class TravelChatViewModel(
         try
         {
             var token = await activeRequest.AwaitAsync(_ => sessionService.GetTokenAsync());
+            if (!CheckAssistantAccess()) return;
             if (string.IsNullOrWhiteSpace(token))
             {
                 sessionService.Clear();
@@ -698,6 +736,7 @@ public sealed partial class TravelChatViewModel(
             var currentLocation = retry ? _pendingRetryRequest!.CurrentLocation
                 : ((guidedAction is not null && guidedCriteria?.MaxWalkingMinutes is not null) || ShouldAttachLocation(message))
                     ? await activeRequest.AwaitAsync(ct => locationService.GetCurrentLocationIfGrantedAsync(ct)) : null;
+            if (!CheckAssistantAccess()) return;
             if (guidedCriteria?.WindowStartsAtLocal is not null && currentLocation is null)
                 guidedCriteria = guidedCriteria with { MaxWalkingMinutes = null, WalkingMinuteOptions = [] };
             var outbound = retry ? _pendingRetryRequest! : new TravelChatRequest(
@@ -708,6 +747,7 @@ public sealed partial class TravelChatViewModel(
             _pendingRetryInput = retryInput;
             activeRequest.SetNetworkTimeout(TravelChatNetworkTimeout);
             var response = await activeRequest.AwaitAsync(ct => apiClient.SendTravelChatAsync(token, outbound, ct));
+            if (!CheckAssistantAccess()) return;
 
             if (response is null)
             {
@@ -1151,7 +1191,7 @@ public sealed partial class TravelChatViewModel(
         bool alternative,
         TravelChatCardViewModel? replacementCard = null)
     {
-        if (IsBusy) return;
+        if (IsBusy || !CheckAssistantAccess()) return;
         var criteria = _guidedCriteria;
         if (!AssistantGuidedCriteriaPolicy.HasValidCategory(criteria))
         {
@@ -1201,7 +1241,7 @@ public sealed partial class TravelChatViewModel(
     private async Task PersistGuidedPreferencesAsync(AssistantRequestScope operation, GuidedPlanCriteriaDto criteria, int walkingMinutes)
     {
         var token = await operation.AwaitAsync(_ => sessionService.GetTokenAsync());
-        if (string.IsNullOrWhiteSpace(token)) return;
+        if (string.IsNullOrWhiteSpace(token) || !CheckAssistantAccess()) return;
         operation.SetNetworkTimeout(TravelChatNetworkTimeout);
         var categories = criteria.Categories.Append(criteria.Category).Where(GuidedTravelCategories.IsValid)
             .Select(value => value!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -1213,7 +1253,7 @@ public sealed partial class TravelChatViewModel(
             var savedProfile = await operation.AwaitAsync(ct => apiClient.PatchTravelPreferenceProfileAsync(token,
                 new TravelPreferenceProfilePatchDto(null, null, budgets.FirstOrDefault() ?? "medium", "balanced",
                     categories, null, null, walkingMinutes), ct));
-            if (savedProfile is not null && savedProfile.UserId == sessionService.CurrentUserId)
+            if (savedProfile is not null && savedProfile.UserId == sessionService.CurrentUserId && sessionService.CanUseAssistant)
             {
                 CachePreferenceProfile(savedProfile);
                 _guidedPreferencesDirty = false;
@@ -1564,9 +1604,16 @@ public sealed partial class TravelChatViewModel(
 
     private Task RedeemPassAsync() => PaywallNavigation.OpenAsync(TravelCompanion.Shared.Dtos.PaywallEntryPoint.Assistant);
 
+    private bool CheckAssistantAccess()
+    {
+        if (sessionService.CanUseAssistant) return true;
+        ErrorMessage = Resource("ExpressAccessUnavailable");
+        return false;
+    }
+
     private bool CanSendMessage()
     {
-        return !IsBusy && !string.IsNullOrWhiteSpace(MessageText);
+        return !IsBusy && sessionService.CanUseAssistant && !string.IsNullOrWhiteSpace(MessageText);
     }
 
     protected override void OnLoadStateChanged()
@@ -1650,9 +1697,12 @@ public sealed partial class TravelChatViewModel(
         OnPropertyChanged(nameof(CanRestartGuided));
     }
 
+    private string? PlanningCity(DateOnly date) =>
+        AssistantPlanningDatePolicy.CityForDate(date, sessionService.CurrentTripId, _assistantSchedule, _assistantSetup);
+
     private void ApplyPlanningContext(TripScheduleDto? schedule)
     {
-        if (schedule is null) return;
+        if (schedule is null || schedule.TripId != sessionService.CurrentTripId) return;
         _assistantSchedule = schedule;
         RefreshFreeTimeWindow();
         SetAssistantDateRange(schedule);
@@ -1660,15 +1710,19 @@ public sealed partial class TravelChatViewModel(
         var selectedDate = DateOnly.FromDateTime(PlanningDate);
         if (AssistantPlanningDatePolicy.ShouldPreserveSelection(selectedDate, schedule.StartsOn,
                 DateOnly.FromDateTime(AssistantMaximumDate), _assistantDateSelectedByTraveler,
-                _isFullDayFlow)) return;
+                _isFullDayFlow))
+        {
+            if (!_isFullDayFlow && !_isFreeTimeSearch)
+                City = PlanningCity(selectedDate);
+            return;
+        }
         var tripToday = DateOnly.FromDateTime(UpcomingActivitySelector.GetTripNow(
             schedule.TimeZoneId, DateTimeOffset.UtcNow));
         if (tripToday >= schedule.StartsOn && tripToday <= schedule.EndsOn
             && (!sessionService.IsTrial || FreePlanningPolicy.CanPlanDate(schedule.StartsOn, tripToday)))
         {
             PlanningDate = tripToday.ToDateTime(TimeOnly.MinValue);
-            City = schedule.Items.Where(item => item.Date == tripToday)
-                .Select(item => item.City).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+            City = PlanningCity(tripToday);
             return;
         }
         var firstUsefulDay = schedule.Items
@@ -1678,16 +1732,9 @@ public sealed partial class TravelChatViewModel(
             .ThenBy(group => group.Key)
             .FirstOrDefault();
 
-        if (firstUsefulDay is null)
-        {
-            PlanningDate = schedule.StartsOn.ToDateTime(TimeOnly.MinValue);
-            return;
-        }
-
-        PlanningDate = firstUsefulDay.Key.ToDateTime(TimeOnly.MinValue);
-        City = firstUsefulDay
-            .Select(item => item.City)
-            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+        var date = firstUsefulDay?.Key ?? schedule.StartsOn;
+        PlanningDate = date.ToDateTime(TimeOnly.MinValue);
+        City = PlanningCity(date);
     }
 
     public void CancelActiveOperations()
@@ -1889,9 +1936,8 @@ public sealed partial class TravelChatViewModel(
             _cachedPreferenceProfile = ReadCachedPreferenceProfile(userId.Value);
         }
 
-        if (TryUseSavedPreferences(_cachedPreferenceProfile)
-            && !_isFullDayFlow
-            && !HasMessages)
+        if (!_isFullDayFlow && !HasMessages && !_guidedPreferencesDirty
+            && TryUseSavedPreferences(CurrentPreferenceProfile))
         {
             HasGuidedQuestion = false;
             IsFreeTextVisible = true;
@@ -1904,7 +1950,7 @@ public sealed partial class TravelChatViewModel(
         try
         {
             var profile = await apiClient.GetTravelPreferenceProfileAsync(token, cancellationToken);
-            if (contextVersion != sessionService.ContextVersion || cancellationToken.IsCancellationRequested
+            if (contextVersion != sessionService.ContextVersion || cancellationToken.IsCancellationRequested || !sessionService.CanUseAssistant
                 || profile?.UserId != sessionService.CurrentUserId) return;
             if (profile is null)
             {
@@ -1912,7 +1958,7 @@ public sealed partial class TravelChatViewModel(
             }
 
             CachePreferenceProfile(profile);
-            if (TryUseSavedPreferences(profile) && !_isFullDayFlow && !HasMessages)
+            if (!_isFullDayFlow && !HasMessages && !_guidedPreferencesDirty && TryUseSavedPreferences(profile))
             {
                 HasGuidedQuestion = false;
                 IsFreeTextVisible = true;
@@ -1922,18 +1968,6 @@ public sealed partial class TravelChatViewModel(
         {
             // Keep using the last user-scoped local profile while offline.
         }
-    }
-
-    private async Task<TravelPreferenceProfileDto?> GetSavedPreferencesAsync(string token)
-    {
-        ApplyCachedPreferencesForCurrentUser();
-        if (_cachedPreferenceProfile is not null)
-        {
-            return _cachedPreferenceProfile;
-        }
-
-        await RefreshPreferenceProfileAsync(token, CancellationToken.None);
-        return _cachedPreferenceProfile;
     }
 
     private void CachePreferenceProfile(TravelPreferenceProfileDto profile)

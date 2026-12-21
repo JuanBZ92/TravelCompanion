@@ -12,192 +12,175 @@
     Title="{Binding [TabToday], Source={x:Static services:LocalizationResourceManager.Instance}}"
     Shell.NavBarIsVisible="False"
     SafeAreaEdges="All"
-    BackgroundColor="{StaticResource Mist}">
+    BackgroundColor="{StaticResource KyotoLeaf}">
     <ContentPage.Resources>
-        <Style x:Key="TripSectionButton" TargetType="Button">
-            <Setter Property="BackgroundColor" Value="Transparent" />
-            <Setter Property="TextColor" Value="{StaticResource EditorialMuted}" />
-            <Setter Property="BorderWidth" Value="0" />
-            <Setter Property="CornerRadius" Value="10" />
-            <Setter Property="MinimumHeightRequest" Value="48" />
-            <Setter Property="MinimumWidthRequest" Value="88" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="LineBreakMode" Value="NoWrap" />
-            <Setter Property="Padding" Value="10,8" />
+        <Style x:Key="TripSectionButton" TargetType="Button" BasedOn="{StaticResource KyotoLink}">
+            <Setter Property="MinimumWidthRequest" Value="80" />
+            <Setter Property="Padding" Value="12,8" />
         </Style>
         <DataTemplate x:Key="TodayLocationTemplate" x:DataType="viewModels:TodayLocationViewModel">
-            <Grid ColumnDefinitions="26,*" Margin="0,0,0,9">
-                <BoxView WidthRequest="1" HorizontalOptions="Center" VerticalOptions="Fill" BackgroundColor="#1A171426" />
-                <Grid ColumnDefinitions="*,48" ColumnSpacing="12" Padding="0,2" Grid.Column="1" Margin="12,0,0,0">
-                    <VerticalStackLayout Spacing="3">
-                        <Label
-                            Text="{Binding AssignmentLabel}"
-                            FontSize="10"
-                            FontAttributes="Bold"
-                            CharacterSpacing="2"
-                            TextColor="#8A6F43"
-                            IsVisible="{Binding HasAssignmentLabel}" />
-                        <Label Text="{Binding Title}" FontFamily="serif" FontSize="21" TextColor="#1A1714" LineBreakMode="WordWrap" MaxLines="2" />
-                        <Label Text="{Binding Notes}" IsVisible="{Binding HasNotes}" FontSize="13" TextColor="#6E675F" LineBreakMode="WordWrap" />
-                        <Label
-                            Text="{Binding VisitStatusLabel}"
-                            FontSize="11"
-                            FontAttributes="Bold"
-                            CharacterSpacing="2"
-                            TextColor="#8A6F43"
-                            IsVisible="{Binding HasVisitStatus}" />
-                        <FlexLayout Direction="Row" Wrap="Wrap" AlignItems="Start" Margin="0,4,0,0">
-                            <Button
-                                Text="{Binding [UXAuditVisited], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                Clicked="OnTodayLocationVisitedClicked"
-                                Style="{StaticResource GhostButton}"
-                                FontSize="11"
-                                Padding="10,6"
-                                Margin="0,0,8,0"
-                                MinimumHeightRequest="48"
-                                IsVisible="{Binding CanMarkVisited}" />
-                            <Button
-                                Text="{Binding [UXAuditDismissToday], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                Clicked="OnTodayLocationDismissClicked"
-                                Style="{StaticResource GhostButton}"
-                                FontSize="11"
-                                Padding="10,6"
-                                MinimumHeightRequest="48"
-                                IsVisible="{Binding CanDismiss}" />
-                        </FlexLayout>
-                    </VerticalStackLayout>
-                    <VerticalStackLayout Grid.Column="1" Spacing="0" VerticalOptions="Start" HorizontalOptions="Center">
-                        <ImageButton
-                            Source="tab_map.svg"
-                            Clicked="OnTodayLocationOpenClicked"
-                            WidthRequest="48"
-                            HeightRequest="48"
-                            Padding="12"
-                            BackgroundColor="Transparent"
-                            Opacity="0.78"
-                            SemanticProperties.Description="{Binding Title}" />
-                        <ImageButton
-                            Source="action_edit.svg"
-                            Clicked="OnEditPersonalItemClicked"
-                            BackgroundColor="Transparent"
-                            WidthRequest="48"
-                            HeightRequest="48"
-                            Padding="10"
-                            IsVisible="{Binding CanEdit}"
-                            SemanticProperties.Description="{Binding [UXAuditEditEvent], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                        <ImageButton
-                            Source="action_delete.svg"
-                            Clicked="OnRemovePersonalRecommendationClicked"
-                            BackgroundColor="Transparent"
-                            WidthRequest="48"
-                            HeightRequest="48"
-                            Padding="10"
-                            IsVisible="{Binding CanRemove}"
-                            SemanticProperties.Description="{Binding [UXAuditRemovePlan], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                            ToolTipProperties.Text="{Binding [UXAuditRemovePlan], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                    </VerticalStackLayout>
-                    <Grid.GestureRecognizers>
-                        <TapGestureRecognizer Tapped="OnTodayLocationTapped" />
-                    </Grid.GestureRecognizers>
-                </Grid>
+            <Grid ColumnDefinitions="*,48" ColumnSpacing="12" Padding="0,2" Margin="0,0,0,9">
+                <VerticalStackLayout Spacing="3">
+                    <Label
+                        Text="{Binding AssignmentLabel}"
+                        FontSize="14"
+                        FontAttributes="Bold"
+                        CharacterSpacing="2"
+                        TextColor="{StaticResource KyotoBronze}"
+                        IsVisible="{Binding HasAssignmentLabel}" />
+                    <Label Text="{Binding Title}" FontFamily="serif" FontSize="21" TextColor="{StaticResource KyotoInk}" LineBreakMode="WordWrap" MaxLines="2" />
+                    <Label Text="{Binding Notes}" IsVisible="{Binding HasNotes}" FontSize="14" TextColor="{StaticResource KyotoSepia}" LineBreakMode="WordWrap" />
+                    <Label
+                        Text="{Binding VisitStatusLabel}"
+                        FontSize="14"
+                        FontAttributes="Bold"
+                        CharacterSpacing="2"
+                        TextColor="{StaticResource KyotoBronze}"
+                        IsVisible="{Binding HasVisitStatus}" />
+                    <FlexLayout Direction="Row" Wrap="Wrap" AlignItems="Start" Margin="0,4,0,0">
+                        <Button
+                            Text="{Binding [UXAuditVisited], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                            Clicked="OnTodayLocationVisitedClicked"
+                            Style="{StaticResource GhostButton}"
+                            FontSize="14"
+                            Padding="10,6"
+                            Margin="0,0,8,0"
+                            MinimumHeightRequest="48"
+                            IsVisible="{Binding CanMarkVisited}" />
+                        <Button
+                            Text="{Binding [UXAuditDismissToday], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                            Clicked="OnTodayLocationDismissClicked"
+                            Style="{StaticResource GhostButton}"
+                            FontSize="14"
+                            Padding="10,6"
+                            MinimumHeightRequest="48"
+                            IsVisible="{Binding CanDismiss}" />
+                    </FlexLayout>
+                </VerticalStackLayout>
+                <VerticalStackLayout Grid.Column="1" Spacing="0" VerticalOptions="Start" HorizontalOptions="Center">
+                    <ImageButton
+                        Source="tab_map.svg"
+                        Clicked="OnTodayLocationOpenClicked"
+                        WidthRequest="48"
+                        HeightRequest="48"
+                        Padding="12"
+                        BackgroundColor="Transparent"
+                        Opacity="0.78"
+                        SemanticProperties.Description="{Binding Title}" />
+                    <ImageButton
+                        Source="action_edit.svg"
+                        Clicked="OnEditPersonalItemClicked"
+                        BackgroundColor="Transparent"
+                        WidthRequest="48"
+                        HeightRequest="48"
+                        Padding="10"
+                        IsVisible="{Binding CanEdit}"
+                        SemanticProperties.Description="{Binding [UXAuditEditEvent], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                    <ImageButton
+                        Source="action_delete.svg"
+                        Clicked="OnRemovePersonalRecommendationClicked"
+                        BackgroundColor="Transparent"
+                        WidthRequest="48"
+                        HeightRequest="48"
+                        Padding="10"
+                        IsVisible="{Binding CanRemove}"
+                        SemanticProperties.Description="{Binding [UXAuditRemovePlan], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                        ToolTipProperties.Text="{Binding [UXAuditRemovePlan], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                </VerticalStackLayout>
+                <Grid.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnTodayLocationTapped" />
+                </Grid.GestureRecognizers>
             </Grid>
         </DataTemplate>
         <DataTemplate x:Key="TodayReservationTemplate" x:DataType="viewModels:TodayReservationViewModel">
-            <Grid ColumnDefinitions="26,*" Margin="0,0,0,9">
-                <BoxView WidthRequest="1" HorizontalOptions="Center" VerticalOptions="Fill" BackgroundColor="#1A171426" />
-                <Border Padding="12,10" BackgroundColor="{StaticResource AccentSoft}" Stroke="#D8CFC4" StrokeThickness="1" Grid.Column="1" Margin="12,0,0,0">
-                    <Border.StrokeShape>
-                        <RoundRectangle CornerRadius="0" />
-                    </Border.StrokeShape>
-                    <VerticalStackLayout Spacing="4">
-                        <Label Text="{Binding TimeLabel}" FontSize="12" TextColor="#8A8078" />
-                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
-                            <Grid>
-                                <Label
-                                    Text="{Binding DisplayTitle}"
-                                    InputTransparent="True"
-                                    AutomationProperties.IsInAccessibleTree="False"
-                                    FontFamily="serif"
-                                    FontSize="{Binding DisplayTitleFontSize}"
-                                    TextColor="#1A1714"
-                                    LineBreakMode="WordWrap"
-                                    MaxLines="3"
-                                    VerticalOptions="Center" />
-                                <Button
-                                    BackgroundColor="Transparent"
-                                    Padding="0"
-                                    MinimumHeightRequest="48"
-                                    Clicked="OnTodayReservationOpenClicked"
-                                    SemanticProperties.Description="{Binding DisplayTitle}" />
-                            </Grid>
-                            <ImageButton
-                                Grid.Column="1"
-                                Source="action_edit.svg"
-                                Clicked="OnEditPersonalItemClicked"
-                                IsVisible="{Binding CanEdit}"
-                                BackgroundColor="Transparent"
-                                WidthRequest="48"
-                                HeightRequest="48"
-                                Padding="10"
-                                VerticalOptions="Start"
-                                SemanticProperties.Description="{Binding [UXAuditEditReservation], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                ToolTipProperties.Text="{Binding [UXAuditEditReservation], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                            <ImageButton
-                                Grid.Column="2"
-                                Source="action_delete.svg"
-                                Clicked="OnDeletePersonalItemClicked"
-                                IsVisible="{Binding CanEdit}"
-                                BackgroundColor="Transparent"
-                                WidthRequest="48"
-                                HeightRequest="48"
-                                Padding="10"
-                                VerticalOptions="Start"
-                                SemanticProperties.Description="{Binding [UXAuditDeleteReservation], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                ToolTipProperties.Text="{Binding [UXAuditDeleteReservation], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                        </Grid>
-                        <VerticalStackLayout Spacing="4" IsVisible="{Binding ShowSupplementalContent}">
-                            <Label Text="{Binding Notes}" IsVisible="{Binding HasNotes}" FontSize="13" TextColor="#6E675F" LineBreakMode="WordWrap" />
+            <Border Padding="0,4" BackgroundColor="Transparent" StrokeThickness="0" Margin="0,0,0,9">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="0" />
+                </Border.StrokeShape>
+                <VerticalStackLayout Spacing="4">
+                    <Label Text="{Binding TimeLabel}" FontSize="14" TextColor="{StaticResource KyotoSepia}" />
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+                        <Grid>
                             <Label
-                                Text="{Binding Confirmation}"
-                                FontSize="12"
-                                TextColor="#8A8078"
-                                IsVisible="{Binding HasConfirmation}"
-                                LineBreakMode="TailTruncation"
-                                MaxLines="1" />
+                                Text="{Binding DisplayTitle}"
+                                InputTransparent="True"
+                                AutomationProperties.IsInAccessibleTree="False"
+                                FontFamily="serif"
+                                FontSize="{Binding DisplayTitleFontSize}"
+                                TextColor="{StaticResource KyotoInk}"
+                                LineBreakMode="WordWrap"
+                                MaxLines="3"
+                                VerticalOptions="Center" />
                             <Button
-                                IsVisible="{Binding HasRoutes}"
-                                MinimumHeightRequest="48"
-                                Padding="10,8"
-                                Margin="0,8,0,0"
-                                FontSize="11"
                                 BackgroundColor="Transparent"
-                                TextColor="#6E675F"
-                                BorderColor="#D8CFC4"
-                                BorderWidth="1"
-                                CornerRadius="10"
-                                Command="{Binding ViewModel.CalculateRouteCommand, Source={x:Reference PageRoot}, x:DataType={x:Type pages:SchedulePage}}"
-                                CommandParameter="{Binding .}"
-                                Text="{Binding [RoutePlannerTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                        </VerticalStackLayout>
+                                Padding="0"
+                                MinimumHeightRequest="48"
+                                Clicked="OnTodayReservationOpenClicked"
+                                SemanticProperties.Description="{Binding DisplayTitle}" />
+                        </Grid>
+                        <ImageButton
+                            Grid.Column="1"
+                            Source="action_edit.svg"
+                            Clicked="OnEditPersonalItemClicked"
+                            IsVisible="{Binding CanEdit}"
+                            BackgroundColor="Transparent"
+                            WidthRequest="48"
+                            HeightRequest="48"
+                            Padding="10"
+                            VerticalOptions="Start"
+                            SemanticProperties.Description="{Binding [UXAuditEditReservation], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                            ToolTipProperties.Text="{Binding [UXAuditEditReservation], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                        <ImageButton
+                            Grid.Column="2"
+                            Source="action_delete.svg"
+                            Clicked="OnDeletePersonalItemClicked"
+                            IsVisible="{Binding CanEdit}"
+                            BackgroundColor="Transparent"
+                            WidthRequest="48"
+                            HeightRequest="48"
+                            Padding="10"
+                            VerticalOptions="Start"
+                            SemanticProperties.Description="{Binding [UXAuditDeleteReservation], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                            ToolTipProperties.Text="{Binding [UXAuditDeleteReservation], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                    </Grid>
+                    <VerticalStackLayout Spacing="4" IsVisible="{Binding ShowSupplementalContent}">
+                        <Label Text="{Binding Notes}" IsVisible="{Binding HasNotes}" FontSize="14" TextColor="{StaticResource KyotoSepia}" LineBreakMode="WordWrap" />
+                        <Label
+                            Text="{Binding Confirmation}"
+                            FontSize="14"
+                            TextColor="{StaticResource KyotoSepia}"
+                            IsVisible="{Binding HasConfirmation}"
+                            LineBreakMode="TailTruncation"
+                            MaxLines="1" />
+                        <Button
+                            IsVisible="{Binding HasRoutes}"
+                            MinimumHeightRequest="48"
+                            Padding="10,8"
+                            Margin="0,8,0,0"
+                            FontSize="14"
+                            BackgroundColor="Transparent"
+                            TextColor="{StaticResource KyotoSepia}"
+                            BorderColor="{StaticResource KyotoLine}"
+                            BorderWidth="1"
+                            CornerRadius="10"
+                            Command="{Binding ViewModel.CalculateRouteCommand, Source={x:Reference PageRoot}, x:DataType={x:Type pages:SchedulePage}}"
+                            CommandParameter="{Binding .}"
+                            Text="{Binding [RoutePlannerTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                     </VerticalStackLayout>
-                    <Border.GestureRecognizers>
-                        <TapGestureRecognizer Tapped="OnTodayReservationTapped" />
-                    </Border.GestureRecognizers>
-                </Border>
-            </Grid>
+                </VerticalStackLayout>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnTodayReservationTapped" />
+                </Border.GestureRecognizers>
+            </Border>
         </DataTemplate>
         <DataTemplate x:Key="TodayReservationHeadingTemplate" x:DataType="viewModels:TodayReservationHeadingViewModel">
-            <Grid ColumnDefinitions="26,*" Margin="0,0,0,8">
-                <BoxView WidthRequest="1" HorizontalOptions="Center" VerticalOptions="Fill" BackgroundColor="#1A171426" />
-                <Label
-                    Text="{Binding [UXAuditReservationsHeading], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                    CharacterSpacing="3"
-                    FontSize="10"
-                    FontAttributes="Bold"
-                    TextColor="#9B9288"
-                    Grid.Column="1"
-                    Margin="12,0,0,0" />
-            </Grid>
+            <Label
+                Text="{Binding [UXAuditReservationsHeading], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                CharacterSpacing="3"
+                FontSize="14"
+                FontAttributes="Bold"
+                TextColor="{StaticResource KyotoSepia}"
+                Margin="0,0,0,8" />
         </DataTemplate>
         <pages:ScheduleTodayTemplateSelector
             x:Key="TodayTimelineTemplateSelector"
@@ -206,81 +189,82 @@
             ReservationHeadingTemplate="{StaticResource TodayReservationHeadingTemplate}" />
     </ContentPage.Resources>
     <Grid x:Name="ScheduleRoot" RowDefinitions="Auto,*">
-        <Grid x:Name="ScheduleHeader" Padding="24,6">
-            <Border Padding="3" BackgroundColor="{StaticResource AccentSoft}"
-                    Stroke="{StaticResource EditorialLine}" StrokeThickness="1"
-                    HorizontalOptions="Fill" VerticalOptions="Center">
-                <Border.StrokeShape><shapes:RoundRectangle CornerRadius="14" /></Border.StrokeShape>
-                <Grid ColumnDefinitions="*,48">
-                    <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
-                        <HorizontalStackLayout Spacing="0">
-                            <Button x:Name="ItinerarySectionButton"
+        <VerticalStackLayout x:Name="ScheduleHeader" Spacing="7" Padding="0,14,0,0">
+            <pages:KyotoMasthead Margin="26,0,0,0" />
+            <Grid ColumnDefinitions="*,64" Padding="0,4,0,0">
+                <BoxView Grid.ColumnSpan="2" HeightRequest="1" Color="{StaticResource KyotoLine}" VerticalOptions="End" />
+                <ScrollView Margin="24,0,0,0" Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                    <HorizontalStackLayout Spacing="0">
+                        <Grid>
+                            <Button x:Name="ItinerarySectionButton" Style="{StaticResource TripSectionButton}"
                                     Text="{Binding [TabToday], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                    Clicked="OnItinerarySectionClicked"
-                                    Style="{StaticResource TripSectionButton}" />
-                            <Button x:Name="FolderSectionButton"
+                                    Clicked="OnItinerarySectionClicked" />
+                            <BoxView x:Name="ItineraryLine" Color="{StaticResource KyotoCedar}" InputTransparent="True"
+                                     HeightRequest="3" Margin="12,0" VerticalOptions="End" />
+                        </Grid>
+                        <Grid>
+                            <Button x:Name="FolderSectionButton" Style="{StaticResource TripSectionButton}"
                                     Text="{Binding [UXAuditFolderSection], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                    Clicked="OnFolderSectionClicked"
-                                    Style="{StaticResource TripSectionButton}" />
-                            <Button x:Name="ExpensesSectionButton"
+                                    Clicked="OnFolderSectionClicked" />
+                            <BoxView x:Name="FolderLine" Color="{StaticResource KyotoCedar}" InputTransparent="True"
+                                     HeightRequest="3" Margin="12,0" VerticalOptions="End" />
+                        </Grid>
+                        <Grid>
+                            <Button x:Name="ExpensesSectionButton" Style="{StaticResource TripSectionButton}"
                                     Text="{Binding [UXAuditExpensesSection], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                    Clicked="OnExpensesSectionClicked"
-                                    Style="{StaticResource TripSectionButton}" />
-                        </HorizontalStackLayout>
-                    </ScrollView>
-                    <ImageButton
-                        Grid.Column="1"
-                        Source="itinerary_menu.svg"
-                        Clicked="OnItineraryMenuClicked"
-                        WidthRequest="48"
-                        HeightRequest="48"
-                        VerticalOptions="Center"
-                        Padding="12"
-                        BackgroundColor="Transparent"
-                        SemanticProperties.Description="{Binding [UXAuditTripOptions], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                </Grid>
-            </Border>
-        </Grid>
+                                    Clicked="OnExpensesSectionClicked" />
+                            <BoxView x:Name="ExpensesLine" Color="{StaticResource KyotoCedar}" InputTransparent="True"
+                                     HeightRequest="3" Margin="12,0" VerticalOptions="End" />
+                        </Grid>
+                    </HorizontalStackLayout>
+                </ScrollView>
+                <ImageButton Grid.Column="1" Source="kyoto_menu.png" Style="{StaticResource KyotoIcon}" Margin="0,0,16,0"
+                             Clicked="OnItineraryMenuClicked"
+                             SemanticProperties.Description="{Binding [UXAuditTripOptions], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+            </Grid>
+        </VerticalStackLayout>
         <pages:TripFolderPanel x:Name="FolderPanelView" Grid.Row="1" IsVisible="False" />
         <pages:ExpensesPanel x:Name="ExpensesPanelView" Grid.Row="1" IsVisible="False" />
         <Grid x:Name="ItineraryContent" Grid.Row="1" RowDefinitions="Auto,*">
-            <VerticalStackLayout Margin="24,8,24,0" Spacing="4" IsVisible="{Binding HasDaySelector}">
-                <CollectionView x:Name="DayStrip"
-                                ItemsSource="{Binding DayFilters}"
-                                SelectionMode="None"
-                                HeightRequest="80"
-                                ItemSizingStrategy="MeasureAllItems"
-                                HorizontalScrollBarVisibility="Default"
-                                Loaded="OnDayStripLoaded">
+            <VerticalStackLayout Margin="26,12,26,0" Spacing="6" IsVisible="{Binding HasDaySelector}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <Label Text="{Binding SelectedCity}" Style="{StaticResource KyotoTitle}" />
+                    <Label Grid.Column="1" Text="{Binding SelectedMonth}" Style="{StaticResource KyotoCaption}" VerticalOptions="Center" />
+                </Grid>
+                <CollectionView x:Name="DayStrip" ItemsSource="{Binding DayFilters}" SelectionMode="None"
+                                HeightRequest="80" ItemSizingStrategy="MeasureAllItems"
+                                HorizontalScrollBarVisibility="Never" Loaded="OnDayStripLoaded" SizeChanged="OnDayStripSizeChanged">
                     <CollectionView.ItemsLayout>
-                        <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+                        <LinearItemsLayout Orientation="Horizontal" ItemSpacing="0" />
                     </CollectionView.ItemsLayout>
                     <CollectionView.ItemTemplate>
                         <DataTemplate x:DataType="viewModels:ScheduleDayFilterViewModel">
-                            <Grid WidthRequest="{Binding ItemWidth}" VerticalOptions="Center"
+                            <Grid VerticalOptions="Center"
+                                  WidthRequest="{Binding DayTileWidth, Source={RelativeSource AncestorType={x:Type pages:SchedulePage}}, x:DataType=pages:SchedulePage}"
                                   HeightRequest="{Binding DayTileHeight, Source={RelativeSource AncestorType={x:Type pages:SchedulePage}}, x:DataType=pages:SchedulePage}">
-                                <Button Text=""
-                                        Clicked="OnDayClicked"
-                                        MinimumHeightRequest="48"
-                                        BackgroundColor="{Binding BackgroundColor}"
-                                        TextColor="{Binding PrimaryTextColor}"
-                                        BorderColor="{Binding BorderColor}"
-                                        BorderWidth="1"
-                                        CornerRadius="10"
-                                        FontSize="14"
-                                        Padding="10,8"
+                                <Button Text="" Clicked="OnDayClicked" Style="{StaticResource KyotoLink}" Padding="0"
                                         SemanticProperties.Description="{Binding DisplayDescription}"
                                         SemanticProperties.Hint="{Binding [UXAuditDaySelectorSwipeHint], Source={x:Static services:LocalizationResourceManager.Instance}}">
                                     <Button.Triggers>
-                                        <DataTrigger TargetType="Button" Binding="{Binding CanOpenMap}" Value="True">
-                                            <Setter Property="SemanticProperties.Hint" Value="{Binding [UxOpenMaps], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                        <DataTrigger TargetType="Button" Binding="{Binding IsSelected}" Value="True">
+                                            <Setter Property="BackgroundColor" Value="{StaticResource KyotoLinen}" />
+                                            <Setter Property="BorderWidth" Value="1" />
+                                            <Setter Property="BorderColor" Value="{StaticResource KyotoCedar}" />
+                                            <Setter Property="SemanticProperties.Hint" Value="{Binding [UxCurrentSection], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                                         </DataTrigger>
                                     </Button.Triggers>
                                 </Button>
-                                <Label Text="{Binding DisplayLabel}" TextColor="{Binding PrimaryTextColor}"
-                                       FontSize="14" MaxLines="2" LineBreakMode="TailTruncation"
-                                       Margin="10,4" HorizontalTextAlignment="Center" VerticalTextAlignment="Center"
-                                       InputTransparent="True" AutomationProperties.IsInAccessibleTree="False" />
+                                <VerticalStackLayout InputTransparent="True" Spacing="1" VerticalOptions="Center">
+                                    <VerticalStackLayout.Triggers>
+                                        <DataTrigger TargetType="VerticalStackLayout" Binding="{Binding IsLocked}" Value="True">
+                                            <Setter Property="Opacity" Value="0.62" />
+                                        </DataTrigger>
+                                    </VerticalStackLayout.Triggers>
+                                    <Label Text="{Binding WeekdayLabel}" Style="{StaticResource KyotoCaption}" HorizontalTextAlignment="Center"
+                                           AutomationProperties.IsInAccessibleTree="False" />
+                                    <Label Text="{Binding NumberLabel}" FontFamily="serif" FontSize="20" TextColor="{StaticResource KyotoInk}"
+                                           HorizontalTextAlignment="Center" AutomationProperties.IsInAccessibleTree="False" />
+                                </VerticalStackLayout>
                             </Grid>
                         </DataTemplate>
                     </CollectionView.ItemTemplate>
@@ -305,14 +289,23 @@
                         </DataTrigger>
                     </CollectionView.Triggers>
                     <CollectionView.Header>
-                        <VerticalStackLayout Padding="0,12,0,16" Spacing="16">
-                            <Label Text="{Binding PreviewMessage}" IsVisible="{Binding HasPreviewMessage}" FontSize="13" TextColor="#6A625B" />
+                        <VerticalStackLayout Padding="0,0,0,12" Spacing="12">
+                            <Grid MinimumHeightRequest="48" IsVisible="{Binding HasStayCard}">
+                                <Button Text="" Style="{StaticResource KyotoLink}" Command="{Binding OpenStayMapCommand}"
+                                        IsVisible="{Binding CanOpenStayMap}" SemanticProperties.Description="{Binding DaySelectorMapDescription}" />
+                                <Grid ColumnDefinitions="24,*,24" ColumnSpacing="10" VerticalOptions="Center" InputTransparent="True">
+                                    <Image Source="kyoto_hotel.png" WidthRequest="18" HeightRequest="14" />
+                                    <Label Grid.Column="1" Text="{Binding StayTitle}" Style="{StaticResource KyotoCaption}" />
+                                    <Image Grid.Column="2" IsVisible="{Binding CanOpenStayMap}" Source="kyoto_more.png" WidthRequest="15" HeightRequest="15" />
+                                </Grid>
+                            </Grid>
+                            <Label Text="{Binding PreviewMessage}" IsVisible="{Binding HasPreviewMessage}" FontSize="14" TextColor="{StaticResource KyotoSepia}" />
                             <Label Text="{Binding OfflineStatus}" IsVisible="{Binding ShowOfflineStatus}"
-                                   Style="{StaticResource EditorialCaption}" LineBreakMode="WordWrap" />
+                                   Style="{StaticResource KyotoCaption}" LineBreakMode="WordWrap" />
                             <Border Padding="14,12" Style="{StaticResource EditorialCard}" IsVisible="{Binding HasDailyOverview}">
                                 <Border.Triggers>
                                     <DataTrigger TargetType="Border" Binding="{Binding HasTomorrowOverview}" Value="True">
-                                        <Setter Property="BackgroundColor" Value="{StaticResource AccentSoft}" />
+                                        <Setter Property="BackgroundColor" Value="{StaticResource KyotoPaper}" />
                                     </DataTrigger>
                                 </Border.Triggers>
                                 <Grid>
@@ -321,16 +314,16 @@
                                             <Label
                                                 Text="{Binding [UXAuditNextUp], Source={x:Static services:LocalizationResourceManager.Instance}}"
                                                 CharacterSpacing="2"
-                                                FontSize="10"
+                                                FontSize="14"
                                                 FontAttributes="Bold"
-                                                TextColor="{StaticResource EditorialMuted}" />
-                                            <Label Text="{Binding FocusTitle}" FontFamily="serif" FontSize="21" TextColor="{StaticResource Ink}" MaxLines="2" LineBreakMode="TailTruncation" />
-                                            <Label Text="{Binding FocusMeta}" FontSize="13" TextColor="{StaticResource EditorialMuted}" />
-                                            <Label Text="{Binding FocusPlace}" FontSize="13" TextColor="{StaticResource EditorialMuted}" MaxLines="1" LineBreakMode="TailTruncation" />
+                                                TextColor="{StaticResource KyotoSepia}" />
+                                            <Label Text="{Binding FocusTitle}" FontFamily="serif" FontSize="21" TextColor="{StaticResource KyotoInk}" MaxLines="2" LineBreakMode="TailTruncation" />
+                                            <Label Text="{Binding FocusMeta}" FontSize="14" TextColor="{StaticResource KyotoSepia}" />
+                                            <Label Text="{Binding FocusPlace}" FontSize="14" TextColor="{StaticResource KyotoSepia}" MaxLines="1" LineBreakMode="TailTruncation" />
                                             <Button Text="{Binding [RoutePlannerTitle], Source={x:Static services:LocalizationResourceManager.Instance}}"
                                                     Command="{Binding OpenFocusRouteCommand}" IsVisible="{Binding CanPlanFocusRoute}"
                                                     MinimumHeightRequest="48" HorizontalOptions="Start" BackgroundColor="Transparent"
-                                                    TextColor="{StaticResource Ink}" Padding="0,8" FontSize="14" />
+                                                    TextColor="{StaticResource KyotoInk}" Padding="0,8" FontSize="14" />
                                         </VerticalStackLayout>
                                         <VerticalStackLayout Grid.Column="1" Spacing="6" VerticalOptions="Center">
                                             <ImageButton
@@ -364,11 +357,11 @@
                                             <Image Source="tab_trip.svg" HeightRequest="24" WidthRequest="24" VerticalOptions="Start" Margin="0,4,0,0" />
                                             <VerticalStackLayout Grid.Column="1" Spacing="6" VerticalOptions="Center">
                                                 <Label Text="{Binding [TomorrowTitle], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                                       FontSize="11" FontAttributes="Bold" CharacterSpacing="1" TextColor="{StaticResource EditorialAccentText}" />
-                                                <Label Text="{Binding TomorrowDate}" FontSize="13" TextColor="{StaticResource EditorialMuted}" />
-                                                <Label Text="{Binding TomorrowSummary}" FontFamily="serif" FontSize="21" TextColor="{StaticResource Ink}"
+                                                       FontSize="14" FontAttributes="Bold" CharacterSpacing="1" TextColor="{StaticResource EditorialAccentText}" />
+                                                <Label Text="{Binding TomorrowDate}" FontSize="14" TextColor="{StaticResource KyotoSepia}" />
+                                                <Label Text="{Binding TomorrowSummary}" FontFamily="serif" FontSize="21" TextColor="{StaticResource KyotoInk}"
                                                        MaxLines="2" LineBreakMode="TailTruncation" />
-                                                <Label Text="{Binding TomorrowPlanCount}" FontSize="13" TextColor="{StaticResource EditorialMuted}" />
+                                                <Label Text="{Binding TomorrowPlanCount}" FontSize="14" TextColor="{StaticResource KyotoSepia}" />
                                             </VerticalStackLayout>
                                             <Image Grid.Column="2" Source="today_arrow_dark.svg" HeightRequest="20" WidthRequest="20" VerticalOptions="Center" />
                                         </Grid>
@@ -378,62 +371,40 @@
                             <Label
                                 Text="{Binding TodayStatus}"
                                 IsVisible="{Binding ShowFinishedToday}"
-                                FontSize="13"
-                                TextColor="{StaticResource EditorialMuted}" />
+                                FontSize="14"
+                                TextColor="{StaticResource KyotoSepia}" />
 
-                            <Grid IsVisible="{Binding HasFreeTimeShortcut}" MinimumHeightRequest="68">
-                                <Button Text="" Command="{Binding FreeTimeCommand}"
-                                        BackgroundColor="{StaticResource EditorialSurface}" BorderColor="{StaticResource EditorialLine}"
-                                        BorderWidth="1" CornerRadius="14" MinimumHeightRequest="68" MinimumWidthRequest="48"
-                                        SemanticProperties.Description="{Binding [ExpressShortcutTitle], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                        SemanticProperties.Hint="{Binding [ExpressShortcutSubtitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                                <Grid ColumnDefinitions="28,*,20" ColumnSpacing="12" Padding="16,12" InputTransparent="True">
-                                    <Image Source="express_time.svg" WidthRequest="24" HeightRequest="24" VerticalOptions="Center" />
-                                    <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
-                                        <Label Text="{Binding [ExpressShortcutTitle], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                               FontSize="16" TextColor="{StaticResource Ink}" />
-                                        <Label Text="{Binding [ExpressShortcutSubtitle], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                               FontSize="13" TextColor="{StaticResource EditorialMuted}" />
-                                    </VerticalStackLayout>
-                                    <Image Grid.Column="2" Source="today_arrow_dark.svg" WidthRequest="18" HeightRequest="18" VerticalOptions="Center" />
+                            <ContentView IsVisible="{StaticResource ShowQuickPlanShortcut}">
+                                <Grid IsVisible="{Binding HasFreeTimeShortcut}" MinimumHeightRequest="68">
+                                    <Button Text="" Command="{Binding FreeTimeCommand}"
+                                            BackgroundColor="{StaticResource EditorialSurface}" BorderColor="{StaticResource EditorialLine}"
+                                            BorderWidth="1" CornerRadius="14" MinimumHeightRequest="68" MinimumWidthRequest="48"
+                                            SemanticProperties.Description="{Binding [ExpressShortcutTitle], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                            SemanticProperties.Hint="{Binding [ExpressShortcutSubtitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                    <Grid ColumnDefinitions="28,*,20" ColumnSpacing="12" Padding="16,12" InputTransparent="True">
+                                        <Image Source="express_time.svg" WidthRequest="24" HeightRequest="24" VerticalOptions="Center" />
+                                        <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
+                                            <Label Text="{Binding [ExpressShortcutTitle], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                                   FontSize="16" TextColor="{StaticResource KyotoInk}" />
+                                            <Label Text="{Binding [ExpressShortcutSubtitle], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                                   FontSize="14" TextColor="{StaticResource KyotoSepia}" />
+                                        </VerticalStackLayout>
+                                        <Image Grid.Column="2" Source="today_arrow_dark.svg" WidthRequest="18" HeightRequest="18" VerticalOptions="Center" />
+                                    </Grid>
                                 </Grid>
-                            </Grid>
+                            </ContentView>
                             <Border IsVisible="{Binding IsSelectedDayLocked}" Style="{StaticResource NoticePanel}">
                                 <Label Text="{Binding LockedDayMessage}" TextColor="#5F4B25" />
                             </Border>
                             <Grid IsVisible="{Binding ShowImproveDay}" MinimumHeightRequest="60">
-                                <Button
-                                    Text=""
-                                    Command="{Binding ImproveDayCommand}"
-                                    IsVisible="{Binding ShowImproveDay}"
-                                    SemanticProperties.Description="{Binding ImproveDayLabel}"
-                                    HorizontalOptions="Fill"
-                                    BackgroundColor="{StaticResource Gold}"
-                                    TextColor="White"
-                                    CornerRadius="20"
-                                    FontSize="14"
-                                    Padding="16,12"
-                                    MinimumHeightRequest="68">
-                                    <Button.Shadow>
-                                        <Shadow Brush="#BD9568" Offset="0,3" Radius="8" Opacity="0.18" />
-                                    </Button.Shadow>
-                                </Button>
-                                <Grid ColumnDefinitions="28,*,32" ColumnSpacing="10" Padding="16,10" InputTransparent="True">
-                                    <Image Source="today_sparkles.svg" HeightRequest="26" WidthRequest="26" />
-                                    <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
-                                        <Label Text="{Binding ImproveDayLabel}" TextColor="{StaticResource Ink}" FontSize="16" />
-                                        <Label Text="{Binding ImproveDaySubtitle}" TextColor="{StaticResource Ink}" FontSize="13" />
-                                    </VerticalStackLayout>
-                                    <Border
-                                        Grid.Column="2"
-                                        BackgroundColor="#30FFFFFF"
-                                        StrokeThickness="0"
-                                        StrokeShape="RoundRectangle 16"
-                                        WidthRequest="32"
-                                        HeightRequest="32"
-                                        VerticalOptions="Center">
-                                        <Image Source="today_arrow_dark.svg" WidthRequest="20" HeightRequest="20" HorizontalOptions="Center" VerticalOptions="Center" />
-                                    </Border>
+                                <Button Text="" Command="{Binding ImproveDayCommand}" Style="{StaticResource KyotoLink}"
+                                        SemanticProperties.Description="{Binding ImproveDayLabel}" SemanticProperties.Hint="{Binding ImproveDaySubtitle}"
+                                        BackgroundColor="{StaticResource KyotoPaper}" />
+                                <Grid ColumnDefinitions="24,*,24" ColumnSpacing="12" Padding="16,12" InputTransparent="True" VerticalOptions="Center">
+                                    <Image Source="kyoto_plan.png" HeightRequest="17" WidthRequest="17" />
+                                    <Label Grid.Column="1" Text="{Binding ImproveDayLabel}" Style="{StaticResource KyotoBody}"
+                                           FontFamily="OpenSansSemibold" TextColor="{StaticResource KyotoInk}" />
+                                    <Image Grid.Column="2" Source="kyoto_plan_next.png" WidthRequest="17" HeightRequest="17" />
                                 </Grid>
                             </Grid>
                             <Grid IsVisible="{Binding ShowAdaptDay}" MinimumHeightRequest="60">
@@ -460,7 +431,7 @@
                                         <Label
                                             Text="{Binding [UXAuditAdaptDaySubtitle], Source={x:Static services:LocalizationResourceManager.Instance}}"
                                             TextColor="#786C5E"
-                                            FontSize="10" />
+                                            FontSize="14" />
                                     </VerticalStackLayout>
                                     <Image Grid.Column="2" Source="today_arrow_dark.svg" HeightRequest="20" WidthRequest="20" VerticalOptions="Center" />
                                 </Grid>
@@ -477,8 +448,8 @@
                                 <Grid ColumnDefinitions="28,*,48" ColumnSpacing="10">
                                     <Label Text="!" FontSize="24" TextColor="{Binding SelectedDayReview.AccentColor}" VerticalOptions="Center" />
                                     <VerticalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
-                                        <Label Text="{Binding SelectedDayReview.Title}" FontFamily="serif" FontSize="20" TextColor="#1A1714" />
-                                        <Label Text="{Binding SelectedDayReview.Summary}" FontSize="12" TextColor="#6A625B" />
+                                        <Label Text="{Binding SelectedDayReview.Title}" FontFamily="serif" FontSize="20" TextColor="{StaticResource KyotoInk}" />
+                                        <Label Text="{Binding SelectedDayReview.Summary}" FontSize="14" TextColor="{StaticResource KyotoSepia}" />
                                     </VerticalStackLayout>
                                     <ImageButton
                                         Grid.Column="2"
@@ -494,14 +465,14 @@
                             <Border Style="{StaticResource NoticePanel}" IsVisible="{Binding HasStatus}">
                                 <Label
                                     Text="{Binding StatusMessage}"
-                                    FontSize="13"
+                                    FontSize="14"
                                     TextColor="{AppThemeBinding Light={StaticResource Accent}, Dark={StaticResource PrimaryDark}}" />
                             </Border>
                             <Border Style="{StaticResource ErrorPanel}" IsVisible="{Binding HasError}">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                                     <Label
                                         Text="{Binding ErrorMessage}"
-                                        FontSize="13"
+                                        FontSize="14"
                                         TextColor="{AppThemeBinding Light={StaticResource Rose}, Dark={StaticResource Paper}}"
                                         VerticalOptions="Center" />
                                     <Button
@@ -509,7 +480,7 @@
                                         Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}"
                                         Command="{Binding LoadScheduleCommand}"
                                         Style="{StaticResource GhostButton}"
-                                        FontSize="12"
+                                        FontSize="14"
                                         Padding="12,8"
                                         MinimumHeightRequest="48" />
                                 </Grid>
@@ -552,69 +523,36 @@
                     </CollectionView.Header>
                     <CollectionView.GroupHeaderTemplate>
                         <DataTemplate x:DataType="viewModels:ScheduleTodaySectionViewModel">
-                            <Grid ColumnDefinitions="26,*" Margin="0,0,0,13">
-                                <Grid>
-                                    <BoxView WidthRequest="1" HorizontalOptions="Center" VerticalOptions="Fill" BackgroundColor="#1A171426" />
-                                    <shapes:Ellipse
-                                        WidthRequest="10"
-                                        HeightRequest="10"
-                                        Stroke="#B9B1A8"
-                                        StrokeThickness="2"
-                                        Fill="#F8F3ED"
-                                        HorizontalOptions="Center"
-                                        VerticalOptions="Start"
-                                        Margin="0,6,0,0" />
-                                </Grid>
-                                <VerticalStackLayout Grid.Column="1" Spacing="13" Padding="12,0,0,8">
-                                    <Grid ColumnDefinitions="*,48" ColumnSpacing="8" MinimumHeightRequest="48">
-                                        <Label
-                                            Grid.Column="0"
-                                            Text="{Binding PeriodLabel}"
-                                            CharacterSpacing="1"
-                                            FontSize="16"
-                                            FontAttributes="Bold"
-                                            TextColor="#9B9288"
-                                            VerticalOptions="Center"
-                                            VerticalTextAlignment="Center"
-                                            LineBreakMode="WordWrap" />
-                                        <Button
-                                            Grid.Column="1"
-                                            Text="+"
+                            <VerticalStackLayout Spacing="2">
+                                <BoxView HeightRequest="1" Color="{StaticResource KyotoLine}" />
+                                <Grid ColumnDefinitions="*,48" RowDefinitions="Auto,Auto" MinimumHeightRequest="48" RowSpacing="4">
+                                    <Button Grid.Column="1" Grid.RowSpan="2" Style="{StaticResource KyotoLink}" IsVisible="{Binding CanAddItem}"
                                             SemanticProperties.Description="{Binding [UXAuditAddPersonalPlan], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                            ToolTipProperties.Text="{Binding [UXAuditAddPersonalPlan], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                            SemanticProperties.Hint="{Binding PeriodLabel}"
                                             Command="{Binding AddPersonalItemCommand, Source={RelativeSource AncestorType={x:Type viewModels:ScheduleViewModel}}, x:DataType=viewModels:ScheduleViewModel}"
-                                            CommandParameter="{Binding .}"
-                                            IsVisible="{Binding CanAddItem}"
-                                            Style="{StaticResource GhostButton}"
-                                            BorderWidth="0"
-                                            BackgroundColor="Transparent"
-                                            WidthRequest="48"
-                                            HeightRequest="48"
-                                            Padding="0" />
-                                    </Grid>
-                                    <Label Text="{Binding Description}" FontSize="16" LineHeight="1.35" TextColor="#4D4741" IsVisible="{Binding ShowDescription}" />
-                                    <VerticalStackLayout IsVisible="{Binding IsEmpty}" Spacing="14">
-                                        <Border Padding="16,18" Stroke="#E4DCD1" StrokeDashArray="4,3" StrokeShape="RoundRectangle 8" BackgroundColor="#FAF6F0">
-                                            <Grid ColumnDefinitions="34,*" ColumnSpacing="14">
-                                                <Image Source="today_folded_map.svg" WidthRequest="26" HeightRequest="26" />
-                                                <VerticalStackLayout Grid.Column="1" Spacing="4">
-                                                    <Label Text="{Binding EmptyTitle}" FontFamily="serif" FontSize="20" TextColor="#1A1714" />
-                                                    <Label Text="{Binding EmptySubtitle}" FontSize="12" TextColor="#8E867D" />
-                                                </VerticalStackLayout>
-                                            </Grid>
-                                        </Border>
-                                        <Grid ColumnDefinitions="24,*" ColumnSpacing="10" IsVisible="{Binding CanAddItem}">
-                                            <Image Source="today_bulb.svg" HeightRequest="24" WidthRequest="24" VerticalOptions="Start" />
-                                            <Label Grid.Column="1" Text="{Binding EmptyHint}" FontSize="12" TextColor="#8E867D" />
-                                        </Grid>
-                                    </VerticalStackLayout>
-                                </VerticalStackLayout>
-                            </Grid>
+                                            CommandParameter="{Binding .}">
+                                        <Button.Triggers>
+                                            <DataTrigger TargetType="Button" Binding="{Binding IsEmpty}" Value="True">
+                                                <Setter Property="Grid.Column" Value="0" />
+                                                <Setter Property="Grid.ColumnSpan" Value="2" />
+                                            </DataTrigger>
+                                        </Button.Triggers>
+                                    </Button>
+                                    <Label Text="{Binding PeriodLabel}" Style="{StaticResource KyotoCaption}" FontFamily="OpenSansSemibold"
+                                           Margin="0,10,0,0" InputTransparent="True" VerticalOptions="Center" />
+                                    <Label Grid.Row="1" IsVisible="{Binding IsEmpty}" Text="{Binding EmptyTitle}" Style="{StaticResource KyotoBody}"
+                                           InputTransparent="True" AutomationProperties.IsInAccessibleTree="{Binding IsReadOnlyEmpty}" />
+                                    <Image Grid.Column="1" Grid.RowSpan="2" Source="kyoto_schedule_add.png" IsVisible="{Binding CanAddItem}"
+                                           WidthRequest="20" HeightRequest="20" HorizontalOptions="Center" VerticalOptions="Center"
+                                           InputTransparent="True" AutomationProperties.IsInAccessibleTree="False" />
+                                </Grid>
+                                <Label Text="{Binding Description}" Style="{StaticResource KyotoBody}" IsVisible="{Binding ShowDescription}" />
+                            </VerticalStackLayout>
                         </DataTemplate>
                     </CollectionView.GroupHeaderTemplate>
                     <CollectionView.GroupFooterTemplate>
                         <DataTemplate x:DataType="viewModels:ScheduleTodaySectionViewModel">
-                            <Grid HeightRequest="26" InputTransparent="True" />
+                            <Grid HeightRequest="12" InputTransparent="True" />
                         </DataTemplate>
                     </CollectionView.GroupFooterTemplate>
                     <CollectionView.Footer>
@@ -624,12 +562,12 @@
                                     Text="{Binding [UXAuditNoPlans], Source={x:Static services:LocalizationResourceManager.Instance}}"
                                     FontFamily="serif"
                                     FontSize="22"
-                                    TextColor="#1A1714"
+                                    TextColor="{StaticResource KyotoInk}"
                                     HorizontalOptions="Center" />
                                 <Label
                                     Text="{Binding [UXAuditNoPlansHelp], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                    FontSize="13"
-                                    TextColor="#8A8078"
+                                    FontSize="14"
+                                    TextColor="{StaticResource KyotoSepia}"
                                     HorizontalTextAlignment="Center"
                                     HorizontalOptions="Center" />
                             </VerticalStackLayout>
@@ -639,7 +577,7 @@
             </RefreshView>
             <VerticalStackLayout Grid.Row="1" Spacing="12" HorizontalOptions="Center" VerticalOptions="Center" IsVisible="{Binding ShowInitialLoading}">
                 <ActivityIndicator IsRunning="{Binding ShowInitialLoading}" WidthRequest="28" HeightRequest="28" />
-                <Label Text="{Binding [UXAuditLoadingReservations], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="13" TextColor="#8A8078" />
+                <Label Text="{Binding [UXAuditLoadingReservations], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="14" TextColor="{StaticResource KyotoSepia}" />
             </VerticalStackLayout>
         </Grid>
     </Grid>

@@ -131,7 +131,7 @@ public sealed class BuilderSetupViewModelTests
         {
             IsConfigured = true, TripId = Guid.NewGuid(), Revision = 1,
             ArrivalDate = request.ArrivalDate, DepartureDate = request.DepartureDate, Segments = request.Segments,
-            TrialAccess = setup.TrialAccess! with { State = TrialAccessState.Editing }
+            TrialAccess = setup.TrialAccess is { } trial ? trial with { State = TrialAccessState.Editing } : null
         };
 
     [Theory]
@@ -179,12 +179,15 @@ public sealed class BuilderSetupViewModelTests
     }
 
     [Theory]
-    [InlineData(1, true)]
-    [InlineData(91, true)]
-    [InlineData(92, false)]
-    public async Task Free_trip_respects_inclusive_builder_day_limits(int days, bool allowed)
+    [InlineData(true, 1, true)]
+    [InlineData(true, 91, true)]
+    [InlineData(true, 92, false)]
+    [InlineData(false, 1, true)]
+    [InlineData(false, 91, true)]
+    [InlineData(false, 92, false)]
+    public async Task Trip_respects_inclusive_builder_day_limits(bool free, int days, bool allowed)
     {
-        var setup = FreeSetup();
+        var setup = free ? FreeSetup() : EmptySetup();
         using var f = await Fixture.CreateAsync(setup);
         await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
         f.ViewModel.DepartureDate = f.ViewModel.ArrivalDate.AddDays(days - 1);
@@ -202,13 +205,17 @@ public sealed class BuilderSetupViewModelTests
     }
 
     [Theory]
-    [InlineData(-2, false)]
-    [InlineData(-1, true)]
-    [InlineData(0, true)]
-    [InlineData(1, false)]
-    public async Task Free_segments_allow_only_contiguous_days_or_a_shared_transfer_day(int offset, bool allowed)
+    [InlineData(true, -2, false)]
+    [InlineData(true, -1, true)]
+    [InlineData(true, 0, true)]
+    [InlineData(true, 1, false)]
+    [InlineData(false, -2, false)]
+    [InlineData(false, -1, true)]
+    [InlineData(false, 0, true)]
+    [InlineData(false, 1, false)]
+    public async Task Segments_allow_only_contiguous_days_or_a_shared_transfer_day(bool free, int offset, bool allowed)
     {
-        var setup = FreeSetup();
+        var setup = free ? FreeSetup() : EmptySetup();
         using var f = await Fixture.CreateAsync(setup);
         var vm = f.ViewModel;
         await vm.LoadSetupCommand.ExecuteAsync(null);
@@ -216,16 +223,18 @@ public sealed class BuilderSetupViewModelTests
         vm.Segments[0].City = "Kyoto";
         vm.Segments[1].City = "Osaka";
         vm.Segments[1].StartsOn = vm.Segments[1].StartsOn.AddDays(offset);
+        vm.Segments[1].FinishCityCommand.Execute(null);
         f.Api.SaveBuilderSetup = request => Task.FromResult<BuilderTripSetupDto?>(Created(setup, request));
         await vm.SaveSetupCommand.ExecuteAsync(null);
         Assert.Equal(allowed ? 1 : 0, f.Api.BuilderSaveRequests.Count);
         Assert.Equal(!allowed, vm.HasError);
+        if (!allowed) Assert.True(vm.Segments[1].ShowCityFields);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Existing_accommodation_remains_visible_and_paid_keeps_all_fields(bool free)
+    public async Task Existing_accommodation_remains_visible_and_editable_in_both_modes(bool free)
     {
         var setup = (free ? FreeSetup() : EmptySetup()) with
         {
@@ -235,18 +244,88 @@ public sealed class BuilderSetupViewModelTests
         using var f = await Fixture.CreateAsync(setup);
         await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
         var segment = Assert.Single(f.ViewModel.Segments);
-        Assert.True(segment.ShowHotelFields);
+        Assert.Equal(free, segment.ShowHotelFields);
+        Assert.Equal(!free, segment.ShowHotelSummary);
+        Assert.Equal("Manual address", segment.HotelSummary);
         Assert.False(segment.CanAddHotel);
-        Assert.Equal(!free, segment.ShowSegmentDates);
+        Assert.False(segment.ShowSegmentDates);
+        Assert.Equal(!free, segment.ShowCitySummary);
         Assert.Equal(!free, f.ViewModel.IsPaid);
+        segment.ExpandHotelCommand.Execute(null);
+        Assert.True(segment.ShowHotelFields);
         Assert.Equal("Manual address", segment.HotelAddress);
+        segment.HotelName = "Hotel Kamo";
+        segment.FinishHotelCommand.Execute(null);
+        Assert.Equal("Hotel Kamo", segment.HotelSummary);
+        Assert.Equal(free, segment.ShowHotelFields);
+        Assert.Equal("Manual address", segment.ToDto().HotelAddress);
         Assert.Equal(LocalizationResourceManager.Instance["SetupSave"], f.ViewModel.PrimaryButtonText);
     }
 
-    [Fact]
-    public async Task Free_offline_entry_keeps_the_address_without_external_search_permission()
+    [Theory]
+    [InlineData(7, 0)]
+    [InlineData(14, 1)]
+    [InlineData(21, 0)]
+    public async Task Pass_city_and_hotel_rows_survive_edit_add_remove_save_and_reopen(int days, int remove)
     {
-        using var f = await Fixture.CreateAsync(FreeSetup());
+        var start = new DateOnly(2027, 4, 7);
+        var setup = EmptySetup() with { ArrivalDate = start, DepartureDate = start.AddDays(days - 1) };
+        using var f = await Fixture.CreateAsync(setup);
+        var vm = f.ViewModel;
+        await vm.LoadSetupCommand.ExecuteAsync(null);
+        Assert.False(vm.IsFree);
+        var first = Assert.Single(vm.Segments);
+        Assert.True(first.ShowCityFields);
+        Assert.True(first.ShowHotelSummary);
+        Assert.Equal(LocalizationResourceManager.Instance["KyotoSetupHotel"], first.HotelSummary);
+        first.City = "Kyoto";
+        first.FinishCityCommand.Execute(null);
+        var initialDates = first.DateSummary;
+        vm.AddSegmentCommand.Execute(null);
+        Assert.NotEqual(initialDates, first.DateSummary);
+        Assert.True(first.ShowCitySummary);
+        var second = vm.Segments[1];
+        Assert.Equal(first.EndsOn.AddDays(1), second.StartsOn);
+        second.City = "Osaka";
+        foreach (var segment in vm.Segments)
+        {
+            segment.FinishCityCommand.Execute(null);
+            Assert.True(segment.ShowCitySummary);
+            segment.ExpandCityCommand.Execute(null);
+            Assert.True(segment.ShowCityFields && segment.ShowSegmentDates);
+            segment.FinishCityCommand.Execute(null);
+            segment.ExpandHotelCommand.Execute(null);
+            segment.HotelName = segment.City + " Hotel";
+            segment.HotelAddress = segment.City + " Address";
+            segment.FinishHotelCommand.Execute(null);
+            Assert.True(segment.ShowHotelSummary);
+            Assert.Equal(segment.HotelName, segment.HotelSummary);
+        }
+        vm.RemoveSegmentCommand.Execute(vm.Segments[remove]);
+        var kept = Assert.Single(vm.Segments);
+        Assert.False(kept.ShowSegmentDates);
+        Assert.Equal(initialDates, kept.DateSummary);
+        Assert.Equal(remove == 0 ? "Osaka Hotel" : "Kyoto Hotel", kept.HotelSummary);
+        var expected = kept.ToDto();
+        f.Api.SaveBuilderSetup = request => Task.FromResult<BuilderTripSetupDto?>(Created(setup, request));
+        await vm.SaveSetupCommand.ExecuteAsync(null);
+        var sent = Assert.Single(f.Api.BuilderSaveRequests);
+        Assert.Equal(expected, Assert.Single(sent.Segments));
+        var saved = Created(setup, sent) with { TripId = f.Session.CurrentTripId };
+        f.Api.FetchBuilderSetup = () => Task.FromResult<BuilderTripSetupDto?>(saved);
+        await vm.LoadSetupCommand.ExecuteAsync(null);
+        var reopened = Assert.Single(vm.Segments);
+        Assert.NotSame(kept, reopened);
+        Assert.Equal(expected, reopened.ToDto());
+        Assert.True(reopened.ShowCitySummary && reopened.ShowHotelSummary);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Offline_entry_keeps_the_address_without_external_search_permission(bool free)
+    {
+        using var f = await Fixture.CreateAsync(free ? FreeSetup() : EmptySetup());
         f.Session.ApplyCapabilities(new(false, false, true, false, true));
         f.Bootstrap.Refresh = (_, _) => throw new HttpRequestException("offline");
         await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
@@ -358,12 +437,16 @@ public sealed class BuilderSetupViewModelTests
     }
 
     [Theory]
-    [InlineData("city")]
-    [InlineData("capability")]
-    [InlineData("session")]
-    public async Task Free_hotel_search_rejects_late_answers_after_a_context_change(string change)
+    [InlineData(true, "city")]
+    [InlineData(true, "capability")]
+    [InlineData(true, "session")]
+    [InlineData(false, "city")]
+    [InlineData(false, "capability")]
+    [InlineData(false, "session")]
+    [InlineData(false, "close")]
+    public async Task Hotel_search_rejects_late_answers_after_a_context_change(bool free, string change)
     {
-        using var f = await Fixture.CreateAsync(FreeSetup());
+        using var f = await Fixture.CreateAsync(free ? FreeSetup() : EmptySetup());
         await f.ViewModel.LoadSetupCommand.ExecuteAsync(null);
         var city = Assert.Single(f.ViewModel.Segments);
         city.City = "Kyoto";
@@ -374,6 +457,7 @@ public sealed class BuilderSetupViewModelTests
         var searching = f.ViewModel.SearchHotelSuggestionsAsync(city);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         if (change == "city") city.City = "Osaka";
+        else if (change == "close") city.FinishHotelCommand.Execute(null);
         else if (change == "capability") f.Session.ApplyCapabilities(new(false, false, true, false, true));
         else await f.Session.SaveAsync(new(Guid.NewGuid(), "other@example.test", "Other", false, "other-token"));
         response.SetResult([new("old", "Old hotel", "Old address")]);
@@ -383,10 +467,12 @@ public sealed class BuilderSetupViewModelTests
         Assert.Single(f.Api.HotelSearches);
     }
 
-    [Fact]
-    public async Task Lost_creation_response_double_tap_and_offline_retry_confirm_once_without_replay()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Lost_creation_response_double_tap_and_offline_retry_confirm_once_without_replay(bool free)
     {
-        var setup = FreeSetup();
+        var setup = free ? FreeSetup() : EmptySetup();
         using var f = await Fixture.CreateAsync(setup);
         var vm = f.ViewModel;
         await vm.LoadSetupCommand.ExecuteAsync(null);

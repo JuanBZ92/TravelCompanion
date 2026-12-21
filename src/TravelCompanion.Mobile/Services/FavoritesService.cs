@@ -27,15 +27,27 @@ public sealed class FavoritesService(AuthSessionService session, TravelCompanion
     private static void Save(Guid userId, State state) =>
         Preferences.Default.Set(Key(userId), JsonSerializer.Serialize(state));
 
-    public bool IsFavorite(Guid id) =>
-        session.HasSession && session.HasKnownValidAccess && session.CurrentUserId is Guid userId && Read(userId).Ids.Contains(id);
-
-    public async Task ObserveAsync(Guid userId, Guid id, bool saved, long context)
+    // The catalog has no aggregate favorite flag. Read one local snapshot for the
+    // whole view, including unconfirmed toggles, without loading every place.
+    public IReadOnlySet<Guid> KnownIds()
     {
-        await gate.WaitAsync();
+        var context = session.ContextVersion;
+        if (!session.HasSession || !session.HasKnownValidAccess || session.CurrentUserId is not Guid userId)
+            return new HashSet<Guid>();
+        var ids = Read(userId).Ids;
+        return context == session.ContextVersion && session.CurrentUserId == userId && session.HasKnownValidAccess
+            ? ids : new HashSet<Guid>();
+    }
+
+    public bool IsFavorite(Guid id) => KnownIds().Contains(id);
+
+    public async Task ObserveAsync(Guid userId, Guid id, bool saved, long context, CancellationToken ct = default)
+    {
+        await gate.WaitAsync(ct);
         try
         {
-            if (context != session.ContextVersion || session.CurrentUserId != userId) return;
+            if (ct.IsCancellationRequested || context != session.ContextVersion || session.CurrentUserId != userId
+                || !session.HasSession || !session.HasKnownValidAccess || id == Guid.Empty) return;
             var state = Read(userId);
             if (state.Pending.ContainsKey(id)) return;
             if (saved) state.Ids.Add(id); else state.Ids.Remove(id);
@@ -51,7 +63,8 @@ public sealed class FavoritesService(AuthSessionService session, TravelCompanion
         await gate.WaitAsync();
         try
         {
-            if (context != session.ContextVersion || session.CurrentUserId != userId) return;
+            if (context != session.ContextVersion || session.CurrentUserId != userId
+                || !session.HasSession || !session.HasKnownValidAccess) return;
             var state = Read(userId);
             var adding = !state.Ids.Remove(id);
             if (adding) state.Ids.Add(id);
@@ -79,6 +92,11 @@ public sealed class FavoritesService(AuthSessionService session, TravelCompanion
                 if (!Current()) return;
                 var result = await api.SetFavoriteAsync(token, id, adding, ct);
                 if (!Current()) return;
+                if (result == ApiCallStatus.Unauthorized)
+                {
+                    session.ExpireIfCurrent(context);
+                    return;
+                }
                 if (result is ApiCallStatus.NotFound or ApiCallStatus.Forbidden)
                     state.Ids.Remove(id);
                 else if (result != ApiCallStatus.Success) return;

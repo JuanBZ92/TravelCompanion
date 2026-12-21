@@ -30,6 +30,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     public string ReviewTripText => LocalizationResourceManager.Instance["ReviewTrip"];
     [RelayCommand] private Task ReviewTripAsync() => Shell.Current.GoToAsync(nameof(TripReviewPage));
     [RelayCommand] private Task PrepareTripAsync() => Shell.Current.GoToAsync(nameof(TripPreparationPage));
+    internal long SessionContext => _sessionService.ContextVersion;
     public Task SelectInitialDateAsync(DateOnly date) => SelectDayAsync(DayFilters.FirstOrDefault(item => item.Date == date));
 
     private readonly ILogger<ScheduleViewModel> _logger;
@@ -183,7 +184,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     public bool CanEditSelectedDay => _sessionService.CanEditItinerary && !IsSelectedDayLocked;
     public string LockedDayMessage => LocalizationResourceManager.Instance["FreePlanningLockedDay"];
     public string UnlockTripLabel => LocalizationResourceManager.Instance["FreePlanningUnlockTrip"];
-    public string ImproveDayLabel => IsSelectedDayLocked ? UnlockTripLabel : LocalizationResourceManager.Instance["TodayImproveDay"];
+    public string ImproveDayLabel => IsSelectedDayLocked ? UnlockTripLabel : LocalizationResourceManager.Instance["KyotoPlanDays"];
     public string ImproveDaySubtitle => LocalizationResourceManager.Instance["TodayImproveSubtitle"];
     public bool HasFreshVisibleData => _bootstrapStore.HasFreshSnapshot()
         && (!_selectedDate.HasValue || _todayStore.HasFreshSnapshot(_selectedDate.Value));
@@ -227,7 +228,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         && _overviewSchedule is { } schedule && schedule.TripId == _sessionService.CurrentTripId;
     public bool HasDailyOverview => IsOverviewCurrent && _selectedDate == TripToday && _dayContext.HasContent;
     public bool HasFocusItem => HasDailyOverview && _dayContext.Activity is not null;
-    public bool ShowFinishedToday => IsOverviewCurrent && _selectedDate == TripToday && !HasFocusItem && !ShowTodayLoading;
+    public bool ShowFinishedToday => IsOverviewCurrent && _selectedDate == TripToday && !HasFocusItem && !ShowTodayLoading && HasSelectedDayItems;
     public string TodayStatus => LocalizationResourceManager.Instance[TripDayOverview.TodayMessage(_allItems, TripToday,
         _today?.Sections.Any(x => x.Recommendations.Count > 0) == true)];
     public bool HasTomorrowOverview => HasDailyOverview && _dayContext.Tomorrow.HasValue;
@@ -271,7 +272,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     public bool ShowTodayLoading => _isTodayLoading && _selectedDate.HasValue;
     public bool ShowTodayContent => !ShowTodayLoading;
     public bool ShowEmptyState => HasLoaded
-        && !IsBusy
+        && !IsBusy && !HasError
         && !HasSelectedDayItems
         && !HasStayCard
         && !_tripStartsOn.HasValue;
@@ -286,6 +287,17 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         await GoogleMapsLauncher.OpenAsync($"{hotel.Name}, {hotel.Address}", hotel.ProviderPlaceId);
     }
     public string SelectedCity => _selectedCity;
+    public string SelectedMonth
+    {
+        get
+        {
+            var culture = LocalizationResourceManager.Instance.CurrentCulture;
+            return _selectedDate is { } date
+                ? culture.TextInfo.ToTitleCase(date.ToString("MMMM", culture))
+                    + date.ToString(culture.TwoLetterISOLanguageName == "es" ? " 'de' yyyy" : " yyyy", culture)
+                : string.Empty;
+        }
+    }
     public string SelectedDateLabel => _selectedDate.HasValue
         ? FormatLongDate(_selectedDate.Value)
         : TripDates ?? string.Empty;
@@ -1393,50 +1405,35 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     }
 
     [RelayCommand]
-    private async Task MarkLocationVisitedAsync(TodayLocationViewModel? location)
-    {
-        if (location is null || !CatalogAccess.Allows(ActiveCatalogGrants(), location.Recommendation))
-        {
-            return;
-        }
-
-        var confirmed = await Shell.Current.DisplayAlertAsync(
-            "Marcar visitado",
-            $"Marcamos {location.Title} como visitado para bajarlo de prioridad?",
-            "Si",
-            "No");
-        if (!confirmed)
-        {
-            return;
-        }
-
-        await RecordRecommendationSignalAsync(
-            location,
-            RecommendationSignal.VisitedConfirmed,
-            "today_manual");
-    }
+    private Task MarkLocationVisitedAsync(TodayLocationViewModel? location) =>
+        RecordRecommendationSignalAsync(location, RecommendationSignal.VisitedConfirmed, "today_manual");
 
     [RelayCommand]
-    private async Task DismissLocationAsync(TodayLocationViewModel? location)
-    {
-        if (location is null)
-        {
-            return;
-        }
-
-        await RecordRecommendationSignalAsync(
-            location,
-            RecommendationSignal.Dismissed,
-            "today_dismiss");
-    }
+    private Task DismissLocationAsync(TodayLocationViewModel? location) =>
+        RecordRecommendationSignalAsync(location, RecommendationSignal.Dismissed, "today_dismiss");
 
     private async Task RecordRecommendationSignalAsync(
-        TodayLocationViewModel location,
+        TodayLocationViewModel? location,
         RecommendationSignal signal,
         string source)
     {
+        if (location is null || _selectedDate is not { } date) return;
+        var context = _sessionService.ContextVersion;
+        var trip = _tripId;
+        bool Current() => IsCurrentDayAction(context, trip, date)
+            && CatalogAccess.Allows(ActiveCatalogGrants(), location.Recommendation);
+        if (!Current()) return;
+        if (signal == RecommendationSignal.VisitedConfirmed)
+        {
+            var confirmed = await Shell.Current.DisplayAlertAsync(
+                "Marcar visitado",
+                $"Marcamos {location.Title} como visitado para bajarlo de prioridad?",
+                "Si",
+                "No");
+            if (!confirmed || !Current()) return;
+        }
         var token = await _sessionService.GetTokenAsync();
-        if (string.IsNullOrWhiteSpace(token) || !CatalogAccess.Allows(ActiveCatalogGrants(), location.Recommendation))
+        if (string.IsNullOrWhiteSpace(token) || !Current())
         {
             return;
         }
@@ -1453,6 +1450,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
                 signal == RecommendationSignal.VisitedConfirmed ? 0.85m : null,
                 DateTimeOffset.UtcNow));
 
+        if (!Current()) return;
         if (response?.Accepted == true)
         {
             StatusMessage = response.Message;
@@ -1468,11 +1466,15 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         string token,
         CancellationToken cancellationToken)
     {
-        if (_today is null || _currentLocation is null)
+        if (_today is null || _currentLocation is not { } location || _selectedDate is not { } date)
         {
             return;
         }
 
+        var context = _sessionService.ContextVersion;
+        var trip = _tripId;
+        bool Current() => IsCurrentDayAction(context, trip, date, cancellationToken);
+        if (!Current()) return;
         var active = ActiveCatalogGrants();
         var nearby = _today.Sections
             .SelectMany(section => section.Recommendations)
@@ -1491,7 +1493,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             $"Parece que estas cerca de {nearby.Recommendation.Title}. Lo marcamos como visitado?",
             "Si",
             "No");
-        if (!confirmed || !CatalogAccess.Allows(ActiveCatalogGrants(), nearby.Recommendation))
+        if (!confirmed || !Current() || !CatalogAccess.Allows(ActiveCatalogGrants(), nearby.Recommendation))
         {
             return;
         }
@@ -1502,12 +1504,13 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             new RecommendationSignalRequest(
                 RecommendationSignal.VisitedConfirmed,
                 "today_nearby_confirmation",
-                _currentLocation.Latitude,
-                _currentLocation.Longitude,
+                location.Latitude,
+                location.Longitude,
                 nearby.DistanceKm.HasValue ? nearby.DistanceKm.Value * 1000 : null,
                 0.9m,
                 DateTimeOffset.UtcNow),
             cancellationToken);
+        if (!Current() || !CatalogAccess.Allows(ActiveCatalogGrants(), nearby.Recommendation)) return;
         await LoadTodayForSelectedDateAsync(token, forceRefresh: true, cancellationToken);
     }
 
@@ -2012,7 +2015,15 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     [RelayCommand]
     private async Task AdaptDayAsync()
     {
-        if (!ShowAdaptDay || _selectedDate is null || IsBusy) return;
+        if (!ShowAdaptDay || _selectedDate is not { } date || IsBusy) return;
+        var context = _sessionService.ContextVersion;
+        var trip = _tripId;
+        var city = SelectedCity;
+        var canEdit = _sessionService.CanEditItinerary;
+        var free = _sessionService.IsFreeMapPreview;
+        bool Current() => IsCurrentDayAction(context, trip, date) && ShowAdaptDay && SelectedCity == city
+            && _sessionService.CanEditItinerary == canEdit && _sessionService.IsFreeMapPreview == free;
+        if (!Current()) return;
         var choice = await Shell.Current.DisplayActionSheetAsync("Adaptar mi día", "Cancelar", null,
             "Voy con retraso", "Quiero caminar menos", "Prefiero actividades interiores");
         var reason = choice switch
@@ -2022,25 +2033,25 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             "Prefiero actividades interiores" => "indoors",
             _ => null
         };
-        if (reason is null) return;
+        if (reason is null || !Current()) return;
         int? delay = null;
         if (reason == "late")
         {
             var answer = await Shell.Current.DisplayPromptAsync("¿Cuánto retraso llevás?",
                 "Minutos (5 a 240)", "Continuar", "Cancelar", keyboard: Keyboard.Numeric, maxLength: 3);
-            if (!int.TryParse(answer, out var minutes) || minutes is < 5 or > 240) return;
+            if (!Current() || !int.TryParse(answer, out var minutes) || minutes is < 5 or > 240) return;
             delay = minutes;
         }
-        if (_sessionService.IsFreeMapPreview || !_sessionService.CanEditItinerary)
+        if (free || !canEdit)
         {
-            _pendingActions.SetAdaptation(_selectedDate.Value, SelectedCity, reason, delay);
+            _pendingActions.SetAdaptation(date, city, reason, delay);
             await PaywallNavigation.OpenAsync(PaywallEntryPoint.Today);
             return;
         }
         await Shell.Current.GoToAsync("//main/assistant", new ShellNavigationQueryParameters
         {
-            ["ReviewDate"] = _selectedDate.Value,
-            ["ReviewCity"] = SelectedCity,
+            ["ReviewDate"] = date,
+            ["ReviewCity"] = city,
             ["AdaptationReason"] = reason,
             ["DelayMinutes"] = delay ?? 0
         });
@@ -2132,6 +2143,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
 
     private void NotifySelectedDayChanged()
     {
+        OnPropertyChanged(nameof(SelectedMonth));
         OnPropertyChanged(nameof(SelectedDayFilter));
         OnPropertyChanged(nameof(PreviousDayFilter));
         OnPropertyChanged(nameof(NextDayFilter));

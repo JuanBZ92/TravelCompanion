@@ -58,9 +58,11 @@ public sealed partial class TravelChatViewModel
         (_freeTimeSurpriseSelected ? _freeTimeSurpriseCategory is not null : !HasSavedFreeTimeInterests)
             ? "ExpressSurpriseRandomHelp" : "ExpressSurpriseHelp");
     public bool FreeTimeSurpriseSelected => IsFreeTimeSearch && _freeTimeSurpriseSelected;
-    private bool HasSavedFreeTimeInterests => _cachedPreferenceProfile is { } profile
-        && _loadedPreferenceUserId == sessionService.CurrentUserId && profile.UserId == sessionService.CurrentUserId
-        && profile.Interests is { Count: > 0 } interests && interests.Any(interest => !string.IsNullOrWhiteSpace(interest));
+    private TravelPreferenceProfileDto? CurrentPreferenceProfile => sessionService.CanUseAssistant
+        && sessionService.CurrentUserId is { } userId && _loadedPreferenceUserId == userId
+        && _cachedPreferenceProfile is { Interests: not null } profile && profile.UserId == userId ? profile : null;
+    private bool HasSavedFreeTimeInterests => CurrentPreferenceProfile?.Interests is { Count: > 0 } interests
+        && interests.Any(interest => !string.IsNullOrWhiteSpace(interest));
     public string FreeTimeAreaQuestion => Resource("ExpressAreaQuestion");
     public string FreeTimeCurrentArea => Resource("ExpressCurrentArea");
     public string FreeTimeCurrentAreaHelp => Resource("ExpressCurrentAreaHelp");
@@ -82,7 +84,7 @@ public sealed partial class TravelChatViewModel
     public string FreeTimeEstimate => Resource("AssistantFreeTimeEstimate");
     public IReadOnlyList<string> FreeTimeDurations => FreeTimeMinutes.Select(minutes =>
         string.Format(CultureInfo.CurrentCulture, Resource("AssistantFreeTimeMinutes"), minutes)).ToArray();
-    public bool CanSubmitQuickSearch => IsNotBusy && (!IsFreeTimeSearch || !_freeTimeNeedsRestart && sessionService.CanUseAssistant
+    public bool CanSubmitQuickSearch => IsNotBusy && sessionService.CanUseAssistant && (!IsFreeTimeSearch || !_freeTimeNeedsRestart
         && (!_freeTimeAreaStep ? _quickCategories.Count > 0 || _freeTimeSurpriseSelected
             : _freeTimeArea is not null && _freeTimeWindow is not null));
     public string FreeTimeWindowSummary => _freeTimeWindow is null ? Resource("AssistantFreeTimeNoWindow")

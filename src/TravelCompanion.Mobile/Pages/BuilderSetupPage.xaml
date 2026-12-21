@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:pages="clr-namespace:TravelCompanion.Mobile.Pages"
              xmlns:services="clr-namespace:TravelCompanion.Mobile.Services"
              xmlns:viewModels="clr-namespace:TravelCompanion.Mobile.ViewModels"
              xmlns:dto="clr-namespace:TravelCompanion.Shared.Dtos;assembly=TravelCompanion.Shared"
              x:Class="TravelCompanion.Mobile.Pages.BuilderSetupPage"
              x:Name="PageRoot"
              x:DataType="viewModels:BuilderSetupViewModel"
-             Title="{Binding [SetupCreateTitle], Source={x:Static services:LocalizationResourceManager.Instance}}"
+             Title="{Binding HeaderTitle}"
              SafeAreaEdges="All"
-             BackgroundColor="{StaticResource Mist}">
+             BackgroundColor="{StaticResource KyotoLeaf}">
     <ContentPage.Resources>
         <Style x:Key="KyotoTripFieldLabel" TargetType="Label" BasedOn="{StaticResource KyotoCaption}">
             <Setter Property="FontFamily" Value="OpenSansSemibold" />
@@ -23,28 +24,42 @@
             <Setter Property="Format" Value="d MMM yyyy" />
             <Setter Property="MinimumHeightRequest" Value="48" />
         </Style>
+        <Style x:Key="KyotoTripEntry" TargetType="Entry">
+            <Setter Property="MinimumHeightRequest" Value="48" />
+            <Setter Property="BackgroundColor" Value="Transparent" />
+            <Setter Property="TextColor" Value="{StaticResource KyotoInk}" />
+            <Setter Property="PlaceholderColor" Value="{StaticResource KyotoSepia}" />
+            <Setter Property="FontSize" Value="16" />
+        </Style>
     </ContentPage.Resources>
-    <ContentPage.Triggers>
-        <DataTrigger TargetType="ContentPage" Binding="{Binding IsFree}" Value="True">
-            <Setter Property="BackgroundColor" Value="{StaticResource KyotoLeaf}" />
-        </DataTrigger>
-    </ContentPage.Triggers>
     <Grid RowDefinitions="*,Auto">
         <ScrollView x:Name="FormScroll">
-            <VerticalStackLayout Padding="24,20" Spacing="22" IsEnabled="{Binding IsNotBusy}">
-                <VerticalStackLayout.Triggers>
-                    <DataTrigger TargetType="VerticalStackLayout" Binding="{Binding IsFree}" Value="True">
-                        <Setter Property="Padding" Value="28,6,28,12" />
-                    </DataTrigger>
-                </VerticalStackLayout.Triggers>
-                <ImageButton IsVisible="{Binding IsFree}" HorizontalOptions="End" Margin="0,10,-10,0" Style="{StaticResource KyotoIcon}"
-                             Source="kyoto_close.png" Command="{Binding CancelCommand}"
-                             SemanticProperties.Description="{Binding [KyotoSetupClose], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                <VerticalStackLayout IsVisible="{Binding IsFree}" Spacing="16" Margin="0,8,0,18">
-                    <Label Text="{Binding HeaderTitle}" Style="{StaticResource KyotoTitle}" FontSize="34" CharacterSpacing="-0.42" />
-                    <Label Text="{Binding HeaderDescription}" Style="{StaticResource KyotoBody}" TextColor="{StaticResource KyotoCocoa}" />
+            <VerticalStackLayout Padding="26,14,26,12" Spacing="22" IsEnabled="{Binding IsNotBusy}">
+                <VerticalStackLayout Spacing="0" Margin="0,0,0,20">
+                    <pages:KyotoMasthead HorizontalOptions="Start" />
+                    <Grid ColumnDefinitions="*,48" ColumnSpacing="8" Margin="0,20,0,0">
+                        <Label Text="{Binding HeaderTitle}" Style="{StaticResource KyotoTitle}" FontSize="31"
+                               CharacterSpacing="-0.85" VerticalOptions="Center">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding IsFree}" Value="True">
+                                    <Setter Property="FontSize" Value="34" />
+                                    <Setter Property="CharacterSpacing" Value="-0.42" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                        <ImageButton Grid.Column="1" VerticalOptions="Center" Style="{StaticResource KyotoHeadingIcon}"
+                                     Source="kyoto_close.png" Command="{Binding CancelCommand}"
+                                     SemanticProperties.Description="{Binding [KyotoSetupClose], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                    </Grid>
+                    <Label Text="{Binding HeaderDescription}" Margin="0,12,0,0" Style="{StaticResource KyotoBody}" TextColor="{StaticResource KyotoCocoa}">
+                        <Label.Triggers>
+                            <DataTrigger TargetType="Label" Binding="{Binding IsFree}" Value="True">
+                                <Setter Property="Margin" Value="2,22,8,4" />
+                            </DataTrigger>
+                        </Label.Triggers>
+                    </Label>
                 </VerticalStackLayout>
-                <Grid IsVisible="{Binding IsFree}" ColumnDefinitions="*,*" ColumnSpacing="24" RowDefinitions="Auto,Auto" SizeChanged="OnDatesSizeChanged">
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="24" RowDefinitions="Auto,Auto" SizeChanged="OnDatesSizeChanged">
                     <VerticalStackLayout Spacing="4">
                         <Label Text="{Binding [SetupArrival], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource KyotoTripFieldLabel}" />
                         <DatePicker Date="{Binding ArrivalDate}" Style="{StaticResource KyotoTripDate}" Loaded="OnTripFieldLoaded" Unloaded="OnTripFieldUnloaded"
@@ -58,47 +73,37 @@
                         <BoxView Color="{StaticResource KyotoFieldLine}" HeightRequest="1" />
                     </VerticalStackLayout>
                 </Grid>
-                <VerticalStackLayout IsVisible="{Binding IsPaid}" Spacing="6">
-                    <Label Text="{Binding HeaderEyebrow}" CharacterSpacing="3" FontSize="11" TextColor="#8E867D" />
-                    <Label Text="{Binding HeaderTitle}" Style="{StaticResource EditorialHeading}" />
-                    <Label Text="{Binding HeaderDescription}" FontSize="15" TextColor="#6E675F" />
-                </VerticalStackLayout>
-                <Grid IsVisible="{Binding IsPaid}" ColumnDefinitions="*,*" ColumnSpacing="12">
-                    <VerticalStackLayout><Label Text="{Binding [SetupArrival], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}"/><DatePicker MinimumHeightRequest="48" Date="{Binding ArrivalDate}" /></VerticalStackLayout>
-                    <VerticalStackLayout Grid.Column="1"><Label Text="{Binding [SetupDeparture], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}"/><DatePicker MinimumHeightRequest="48" Date="{Binding DepartureDate}" MinimumDate="{Binding ArrivalDate}" /></VerticalStackLayout>
-                </Grid>
-                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Segments}" Spacing="14">
+                <Label IsVisible="{Binding IsPaid}" Margin="0,14,0,0" Style="{StaticResource KyotoTripFieldLabel}"
+                       Text="{Binding [KyotoSetupStays], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Segments}" Spacing="18">
                     <BindableLayout.ItemTemplate>
                         <DataTemplate x:DataType="viewModels:BuilderSegmentViewModel">
-                            <Border Style="{StaticResource EditorialCard}">
-                                <Border.Triggers>
-                                    <DataTrigger TargetType="Border" Binding="{Binding IsFree}" Value="True">
-                                        <Setter Property="Padding" Value="0" />
-                                        <Setter Property="BackgroundColor" Value="Transparent" />
-                                        <Setter Property="StrokeThickness" Value="0" />
-                                        <Setter Property="StrokeShape" Value="RoundRectangle 0" />
-                                    </DataTrigger>
-                                </Border.Triggers>
-                                <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="*,Auto">
+                            <VerticalStackLayout>
+                                <Grid IsVisible="{Binding ShowCitySummary}">
+                                    <Button Command="{Binding ExpandCityCommand}" Style="{StaticResource KyotoLink}"
+                                            SemanticProperties.Description="{Binding EditCityLabel}" />
+                                    <Grid InputTransparent="True" ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalOptions="Center">
+                                        <Label Text="{Binding City}" Style="{StaticResource KyotoBody}" TextColor="{StaticResource KyotoInk}"
+                                               FontFamily="serif" FontSize="22" CharacterSpacing="-0.45" />
+                                        <Label Grid.Column="1" Text="{Binding DateSummary}" Style="{StaticResource KyotoTripFieldLabel}"
+                                               MaximumWidthRequest="138" HorizontalTextAlignment="End" VerticalOptions="Center" />
+                                    </Grid>
+                                </Grid>
+                                <Grid IsVisible="{Binding ShowCityFields}" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="*,Auto">
                                     <Label Grid.ColumnSpan="2" IsVisible="{Binding ShowFirstCity}" Margin="0,8,0,8" Style="{StaticResource KyotoTripFieldLabel}"
                                            Text="{Binding [KyotoSetupFirstCity], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                                    <Entry x:Name="CityEntry" Grid.Row="1" MinimumHeightRequest="48" Placeholder="{Binding [SetupCity], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                           Text="{Binding City}" FontSize="18" Focused="OnCityFocused" Unfocused="OnCityUnfocused" TextChanged="OnCityTextChanged"
-                                           Loaded="OnTripFieldLoaded" Unloaded="OnTripFieldUnloaded">
-                                        <Entry.Triggers>
-                                            <DataTrigger TargetType="Entry" Binding="{Binding IsFree}" Value="True">
-                                                <Setter Property="FontFamily" Value="serif" />
-                                                <Setter Property="FontSize" Value="21" />
-                                                <Setter Property="TextColor" Value="{StaticResource KyotoInk}" />
-                                                <Setter Property="PlaceholderColor" Value="{StaticResource KyotoSepia}" />
-                                            </DataTrigger>
-                                        </Entry.Triggers>
-                                    </Entry>
+                                    <Entry x:Name="CityEntry" Grid.Row="1" Style="{StaticResource KyotoTripEntry}" FontFamily="serif" FontSize="22"
+                                           Placeholder="{Binding [SetupCity], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                           Text="{Binding City}" Focused="OnCityFocused" Unfocused="OnCityUnfocused" TextChanged="OnCityTextChanged"
+                                           Loaded="OnTripFieldLoaded" Unloaded="OnTripFieldUnloaded" />
                                     <Button Grid.Row="1" Grid.Column="1" IsVisible="{Binding CanChangeCity}" Clicked="OnChangeCity" CommandParameter="{x:Reference CityEntry}"
                                             Style="{StaticResource KyotoLink}" TextColor="{StaticResource KyotoCedar}"
                                             Text="{Binding [KyotoSetupChange], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                                    <Button Grid.Row="1" Grid.Column="1" IsVisible="{Binding ShowSegmentDates}" Text="×" Command="{Binding RemoveSegmentCommand, Source={RelativeSource AncestorType={x:Type viewModels:BuilderSetupViewModel}}, x:DataType=viewModels:BuilderSetupViewModel}" CommandParameter="{Binding .}" Style="{StaticResource EditorialSecondaryButton}" MinimumWidthRequest="48" MinimumHeightRequest="48" SemanticProperties.Description="{Binding [UxRemoveCity], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                                    <BoxView Grid.Row="1" Grid.ColumnSpan="2" IsVisible="{Binding IsFree}" VerticalOptions="End" HeightRequest="1"
+                                    <ImageButton Grid.Row="1" Grid.Column="1" IsVisible="{Binding ShowSegmentDates}" Style="{StaticResource KyotoIcon}"
+                                                 Source="kyoto_close.png" CommandParameter="{Binding .}"
+                                                 Command="{Binding RemoveSegmentCommand, Source={RelativeSource AncestorType={x:Type viewModels:BuilderSetupViewModel}}, x:DataType=viewModels:BuilderSetupViewModel}"
+                                                 SemanticProperties.Description="{Binding [UxRemoveCity], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                    <BoxView Grid.Row="1" Grid.ColumnSpan="2" VerticalOptions="End" HeightRequest="1"
                                              InputTransparent="True" Color="{StaticResource KyotoFieldLine}">
                                         <BoxView.Triggers>
                                             <DataTrigger TargetType="BoxView" Binding="{Binding IsFocused, Source={x:Reference CityEntry}, x:DataType={x:Type Entry}}" Value="True">
@@ -110,73 +115,68 @@
                                     <VerticalStackLayout Grid.Row="2" Grid.ColumnSpan="2" BindableLayout.ItemsSource="{Binding CitySuggestions}" SizeChanged="OnSuggestionsSizeChanged">
                                         <BindableLayout.ItemTemplate>
                                             <DataTemplate x:DataType="x:String">
-                                                <Label Text="{Binding .}" Padding="4,10" TextColor="#1A1714" FontSize="15" MinimumHeightRequest="48">
+                                                <Label Text="{Binding .}" Padding="4,10" Style="{StaticResource KyotoBody}" TextColor="{StaticResource KyotoInk}" MinimumHeightRequest="48">
                                                     <Label.GestureRecognizers><TapGestureRecognizer Tapped="OnCitySuggestionTapped" /></Label.GestureRecognizers>
                                                 </Label>
                                             </DataTemplate>
                                         </BindableLayout.ItemTemplate>
                                     </VerticalStackLayout>
                                     <Grid Grid.Row="3" Grid.ColumnSpan="2" Margin="0,12,0,0" IsVisible="{Binding ShowSegmentDates}" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" SizeChanged="OnDatesSizeChanged" ColumnSpacing="10">
-                                        <DatePicker MinimumHeightRequest="48" Date="{Binding StartsOn}" SemanticProperties.Hint="{Binding [SetupArrival], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                                        <DatePicker Grid.Column="1" MinimumHeightRequest="48" Date="{Binding EndsOn}" SemanticProperties.Hint="{Binding [SetupDeparture], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                        <DatePicker Style="{StaticResource KyotoTripDate}" Date="{Binding StartsOn}" SemanticProperties.Hint="{Binding [SetupArrival], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                        <DatePicker Grid.Column="1" Style="{StaticResource KyotoTripDate}" Date="{Binding EndsOn}" SemanticProperties.Hint="{Binding [SetupDeparture], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                                     </Grid>
-                                    <Grid Grid.Row="4" Grid.ColumnSpan="2" IsVisible="{Binding CanAddHotel}" Margin="0,10,0,0" RowDefinitions="Auto,1">
-                                        <Button Command="{Binding ExpandHotelCommand}" MinimumHeightRequest="58" BackgroundColor="Transparent" BorderWidth="0"
-                                                SemanticProperties.Description="{Binding [KyotoSetupHotel], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                                        <Grid ColumnDefinitions="*,Auto,14" InputTransparent="True" ColumnSpacing="8" Padding="0,8">
-                                            <Label Text="{Binding [KyotoSetupHotel], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource KyotoBody}" FontFamily="OpenSansSemibold" VerticalOptions="Center" TextColor="{StaticResource KyotoInk}" />
-                                            <Label Grid.Column="1" Text="{Binding [KyotoSetupOptional], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource KyotoCaption}" VerticalOptions="Center" />
-                                            <Image Grid.Column="2" Source="kyoto_add.png" WidthRequest="14" HeightRequest="14" AutomationProperties.IsInAccessibleTree="False" />
-                                        </Grid>
-                                        <BoxView Grid.Row="1" Color="{StaticResource KyotoLine}" />
-                                    </Grid>
-                                    <Entry Grid.Row="5" IsVisible="{Binding ShowHotelFields}" Margin="0,12,0,0" MinimumHeightRequest="48"
-                                           Grid.ColumnSpan="2"
-                                           Placeholder="{Binding [SetupHotel], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                           Text="{Binding HotelName}"
-                                           Focused="OnSuggestionFocused" TextChanged="OnHotelTextChanged">
-                                        <Entry.Triggers>
-                                            <DataTrigger TargetType="Entry" Binding="{Binding IsFree}" Value="True">
-                                                <Setter Property="TextColor" Value="{StaticResource KyotoInk}" />
-                                                <Setter Property="PlaceholderColor" Value="{StaticResource KyotoSepia}" />
-                                                <Setter Property="FontSize" Value="16" />
-                                            </DataTrigger>
-                                        </Entry.Triggers>
-                                    </Entry>
-                                    <VerticalStackLayout Grid.Row="6" Grid.ColumnSpan="2" IsVisible="{Binding ShowHotelFields}">
-                                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding HotelSuggestions}" SizeChanged="OnSuggestionsSizeChanged">
-                                            <BindableLayout.ItemTemplate>
-                                                <DataTemplate x:DataType="dto:PlaceSuggestionDto">
-                                                    <Grid Padding="4,10" RowDefinitions="Auto,Auto,Auto" MinimumHeightRequest="48">
-                                                        <Grid.GestureRecognizers>
-                                                            <TapGestureRecognizer Tapped="OnHotelSuggestionTapped"
-                                                                                  CommandParameter="{Binding .}" />
-                                                        </Grid.GestureRecognizers>
-                                                        <Label Text="{Binding Name}" FontSize="14" TextColor="#1A1714" />
-                                                        <Label Grid.Row="1" Text="{Binding Address}" FontSize="12" TextColor="#6E675F" />
-                                                        <Label Grid.Row="2" Text="{Binding Provider}" FontSize="10" TextColor="#8E867D" />
-                                                    </Grid>
-                                                </DataTemplate>
-                                            </BindableLayout.ItemTemplate>
-                                        </VerticalStackLayout>
-                                    </VerticalStackLayout>
-                                    <Entry Grid.Row="7" IsVisible="{Binding ShowHotelFields}" Margin="0,12,0,0" MinimumHeightRequest="48" Grid.ColumnSpan="2"
-                                           Placeholder="{Binding [SetupAddress], Source={x:Static services:LocalizationResourceManager.Instance}}" Text="{Binding HotelAddress}" Focused="OnSuggestionFocused">
-                                        <Entry.Triggers>
-                                            <DataTrigger TargetType="Entry" Binding="{Binding IsFree}" Value="True">
-                                                <Setter Property="TextColor" Value="{StaticResource KyotoInk}" />
-                                                <Setter Property="PlaceholderColor" Value="{StaticResource KyotoSepia}" />
-                                                <Setter Property="FontSize" Value="16" />
-                                            </DataTrigger>
-                                        </Entry.Triggers>
-                                    </Entry>
+                                    <Button Grid.Row="4" Grid.ColumnSpan="2" HorizontalOptions="End" IsVisible="{Binding CanFinishCity}"
+                                            Command="{Binding FinishCityCommand}" Style="{StaticResource KyotoLink}"
+                                            Text="{Binding [KyotoSetupDone], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                                 </Grid>
-                            </Border>
+                                <Grid IsVisible="{Binding CanAddHotel}" Margin="0,10,0,0" RowDefinitions="Auto,1">
+                                    <Button Command="{Binding ExpandHotelCommand}" MinimumHeightRequest="58" Style="{StaticResource KyotoLink}"
+                                            SemanticProperties.Description="{Binding [KyotoSetupHotel], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                    <Grid ColumnDefinitions="*,Auto,14" InputTransparent="True" ColumnSpacing="8" Padding="0,8">
+                                        <Label Text="{Binding [KyotoSetupHotel], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource KyotoBody}" FontFamily="OpenSansSemibold" VerticalOptions="Center" TextColor="{StaticResource KyotoInk}" />
+                                        <Label Grid.Column="1" Text="{Binding [KyotoSetupOptional], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource KyotoCaption}" VerticalOptions="Center" />
+                                        <Image Grid.Column="2" Source="kyoto_add.png" WidthRequest="14" HeightRequest="14" AutomationProperties.IsInAccessibleTree="False" />
+                                    </Grid>
+                                    <BoxView Grid.Row="1" Color="{StaticResource KyotoLine}" />
+                                </Grid>
+                                <Grid IsVisible="{Binding ShowHotelSummary}">
+                                    <Button Command="{Binding ExpandHotelCommand}" Style="{StaticResource KyotoLink}"
+                                            SemanticProperties.Description="{Binding EditHotelLabel}" />
+                                    <Grid ColumnDefinitions="28,*,24" InputTransparent="True" ColumnSpacing="12" Padding="0,8" VerticalOptions="Center">
+                                        <Image Source="kyoto_hotel.png" WidthRequest="18" HeightRequest="14" AutomationProperties.IsInAccessibleTree="False" />
+                                        <Label Grid.Column="1" Text="{Binding HotelSummary}" Style="{StaticResource KyotoBody}" VerticalOptions="Center" />
+                                        <Image Grid.Column="2" Source="kyoto_more.png" WidthRequest="15" HeightRequest="15" AutomationProperties.IsInAccessibleTree="False" />
+                                    </Grid>
+                                </Grid>
+                                <VerticalStackLayout IsVisible="{Binding ShowHotelFields}" Spacing="8" Margin="0,12,0,0">
+                                    <Entry Style="{StaticResource KyotoTripEntry}" Text="{Binding HotelName}"
+                                           Placeholder="{Binding [SetupHotel], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                           Focused="OnSuggestionFocused" TextChanged="OnHotelTextChanged" />
+                                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding HotelSuggestions}" SizeChanged="OnSuggestionsSizeChanged">
+                                        <BindableLayout.ItemTemplate>
+                                            <DataTemplate x:DataType="dto:PlaceSuggestionDto">
+                                                <Grid Padding="4,10" RowDefinitions="Auto,Auto,Auto" MinimumHeightRequest="48">
+                                                    <Grid.GestureRecognizers>
+                                                        <TapGestureRecognizer Tapped="OnHotelSuggestionTapped" CommandParameter="{Binding .}" />
+                                                    </Grid.GestureRecognizers>
+                                                    <Label Text="{Binding Name}" Style="{StaticResource KyotoBody}" TextColor="{StaticResource KyotoInk}" />
+                                                    <Label Grid.Row="1" Text="{Binding Address}" Style="{StaticResource KyotoCaption}" />
+                                                    <Label Grid.Row="2" Text="{Binding Provider}" Style="{StaticResource KyotoCaption}" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </BindableLayout.ItemTemplate>
+                                    </VerticalStackLayout>
+                                    <Entry Style="{StaticResource KyotoTripEntry}" Text="{Binding HotelAddress}" Focused="OnSuggestionFocused"
+                                           Placeholder="{Binding [SetupAddress], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                    <Button HorizontalOptions="End" IsVisible="{Binding IsPaid}" Command="{Binding FinishHotelCommand}"
+                                            Style="{StaticResource KyotoLink}" Text="{Binding [KyotoSetupDone], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                </VerticalStackLayout>
+                                <BoxView IsVisible="{Binding IsPaid}" Color="{StaticResource KyotoLine}" HeightRequest="1" Margin="0,16,0,0" />
+                            </VerticalStackLayout>
                         </DataTemplate>
                     </BindableLayout.ItemTemplate>
                 </VerticalStackLayout>
-                <Button IsVisible="{Binding IsPaid}" LineBreakMode="WordWrap" Text="{Binding [SetupAddCity], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding AddSegmentCommand}" Style="{StaticResource GhostButton}" />
-                <Button IsVisible="{Binding IsFree}" Text="{Binding [KyotoSetupAddCity], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding AddSegmentCommand}" Style="{StaticResource KyotoSecondary}" />
+                <Button Text="{Binding [KyotoSetupAddCity], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding AddSegmentCommand}" Style="{StaticResource KyotoSecondary}" />
                 <Border IsVisible="{Binding HasError}" Style="{StaticResource ErrorPanel}">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                         <Label x:Name="ValidationMessage" Text="{Binding ErrorMessage}" VerticalTextAlignment="Center" />
@@ -184,20 +184,15 @@
                                 Text="{Binding [SetupRetry], Source={x:Static services:LocalizationResourceManager.Instance}}"
                                 Command="{Binding RetryCommand}"
                                 IsEnabled="{Binding IsNotBusy}"
-                                Style="{StaticResource GhostButton}"
-                                FontSize="12"
+                                Style="{StaticResource KyotoLink}"
                                 Padding="10,6"
                                 MinimumHeightRequest="48" />
                     </Grid>
                 </Border>
-                <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
-                <Label Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}" FontSize="13" TextColor="#6E675F" />
+                <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" Color="{StaticResource KyotoCedar}" />
+                <Label Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}" Style="{StaticResource KyotoCaption}" />
             </VerticalStackLayout>
         </ScrollView>
-        <Button IsVisible="{Binding IsFree}" Grid.Row="1" Margin="28,12,28,24" Text="{Binding PrimaryButtonText}" Style="{StaticResource KyotoPrimary}" Command="{Binding SaveSetupCommand}" IsEnabled="{Binding IsNotBusy}" />
-        <Grid IsVisible="{Binding IsPaid}" Grid.Row="1" Padding="20,12" ColumnDefinitions="*,*" ColumnSpacing="12" BackgroundColor="#FFFDF9">
-            <Button LineBreakMode="WordWrap" Text="{Binding [CommonCancel], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding CancelCommand}" Style="{StaticResource GhostButton}" />
-            <Button LineBreakMode="WordWrap" Grid.Column="1" Text="{Binding PrimaryButtonText}" Command="{Binding SaveSetupCommand}" IsEnabled="{Binding IsNotBusy}" />
-        </Grid>
+        <Button Grid.Row="1" Margin="26,12,26,24" Text="{Binding PrimaryButtonText}" Style="{StaticResource KyotoPrimary}" Command="{Binding SaveSetupCommand}" IsEnabled="{Binding IsNotBusy}" />
     </Grid>
 </ContentPage>

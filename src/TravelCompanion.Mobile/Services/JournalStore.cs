@@ -43,6 +43,17 @@ public sealed partial class JournalStore(OfflineCacheService cache, AuthSessionS
         ? new(user, trip, sessions.ContextVersion) : throw new InvalidOperationException("Abrí un viaje para usar Journal.");
     public bool IsCurrent(JournalScope scope) => sessions.HasSession && sessions.CurrentUserId == scope.UserId
         && sessions.CurrentTripId == scope.TripId && sessions.ContextVersion == scope.Version;
+    internal async Task<string?> GetTripNameAsync(JournalScope scope, CancellationToken ct)
+    {
+        bool CanRead() => IsCurrent(scope) && !sessions.IsFreeMapPreview && sessions.HasKnownValidAccess && !ct.IsCancellationRequested;
+        if (!CanRead()) return null;
+        var token = await sessions.GetTokenAsync();
+        if (string.IsNullOrWhiteSpace(token) || !CanRead()) return null;
+        var account = await api.GetAccountAsync(token, ct);
+        if (!CanRead() || account?.UserId != scope.UserId) return null;
+        return account.Trips.FirstOrDefault(trip => trip.TripId == scope.TripId)?.Name;
+    }
+
     private void Check(JournalScope scope)
     {
         if (!IsCurrent(scope) || deletedUsers.Contains(scope.UserId) || deletedTrips.Contains((scope.UserId, scope.TripId)))
@@ -298,6 +309,7 @@ public sealed partial class JournalStore(OfflineCacheService cache, AuthSessionS
 
     public async Task ResolveAsync(JournalScope scope, JournalMemory entry, bool useLocal)
     {
+        CheckEntry(scope, entry);
         if (entry.IsFree) { await ResolveFreeAsync(scope, entry, useLocal); return; }
         await gate.WaitAsync();
         try

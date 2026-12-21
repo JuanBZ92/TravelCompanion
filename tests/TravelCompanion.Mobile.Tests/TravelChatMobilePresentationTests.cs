@@ -60,6 +60,58 @@ public sealed class TravelChatMobilePresentationTests
             first.AddDays(4), selectedByTraveler: false, isFullDayFlow: false));
     }
 
+    [Theory]
+    [InlineData(7, "Kyoto")]
+    [InlineData(9, "Kyoto")]
+    [InlineData(10, "Osaka")]
+    [InlineData(11, "Osaka")]
+    [InlineData(13, "Osaka")]
+    [InlineData(14, null)]
+    public void Assistant_uses_the_arriving_segment_even_without_activities(int day, string? expected)
+    {
+        var first = new DateOnly(2027, 4, 7);
+        var transfer = first.AddDays(3);
+        var last = first.AddDays(6);
+        var trip = Guid.NewGuid();
+        var schedule = new TripScheduleDto(trip, "QA", "Japan", first, last, []);
+        var setup = new BuilderTripSetupDto(true, trip, 1, first, last, "Japan", "Asia/Tokyo",
+            [new("Kyoto", first, transfer), new("Osaka", transfer, last)]);
+
+        Assert.Equal(expected, AssistantPlanningDatePolicy.CityForDate(new(2027, 4, day), trip, schedule, setup));
+    }
+
+    [Fact]
+    public void Assistant_uses_train_destination_on_and_after_transfer_and_origin_before_it_without_setup()
+    {
+        var first = new DateOnly(2027, 4, 7);
+        var transfer = first.AddDays(3);
+        var trip = Guid.NewGuid();
+        var train = ProposalItem(transfer, "Train", new(9, 0)) with
+        { City = "Kyoto", TransferDestinationCity = "Osaka" };
+        var schedule = new TripScheduleDto(trip, "QA", "Japan", first, first.AddDays(6),
+            [ProposalItem(transfer, "Breakfast", new(8, 0)) with { City = "Kyoto" }, train]);
+
+        Assert.Equal("Kyoto", AssistantPlanningDatePolicy.CityForDate(first, trip, schedule, null));
+        Assert.Equal("Osaka", AssistantPlanningDatePolicy.CityForDate(transfer, trip, schedule, null));
+        Assert.Equal("Osaka", AssistantPlanningDatePolicy.CityForDate(schedule.EndsOn, trip, schedule, null));
+    }
+
+    [Fact]
+    public void Assistant_prefers_the_current_trip_setup_to_an_old_activity_and_rejects_another_trip()
+    {
+        var first = new DateOnly(2027, 4, 7);
+        var last = first.AddDays(6);
+        var trip = Guid.NewGuid();
+        var schedule = new TripScheduleDto(trip, "QA", "Japan", first, last,
+            [ProposalItem(first, "Visit", new(9, 0)) with { City = "Kyoto" }]);
+        var setup = new BuilderTripSetupDto(true, trip, 1, first, last, "Japan", "Asia/Tokyo",
+            [new("Kyoto", first, first.AddDays(3)), new("Osaka", first.AddDays(3), last)]);
+        Assert.Equal("Osaka", AssistantPlanningDatePolicy.CityForDate(last, trip, schedule, setup));
+        Assert.Equal("Kyoto", AssistantPlanningDatePolicy.CityForDate(last, trip, schedule, setup with { TripId = Guid.NewGuid() }));
+        Assert.Null(AssistantPlanningDatePolicy.CityForDate(last, Guid.NewGuid(), schedule, setup));
+        Assert.Null(AssistantPlanningDatePolicy.CityForDate(last, null, schedule, setup));
+    }
+
     [Fact]
     public void Search_without_selected_interests_can_request_another_option()
     {

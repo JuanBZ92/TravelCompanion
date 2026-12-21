@@ -65,6 +65,7 @@ public sealed partial class DayPlannerViewModel
                     return;
                 }
                 if (!CanPlan) return;
+                CanCancelOperation = false;
                 ValidateReplacement(result, row);
                 var selected = Days.SelectMany(day => day).Where(stop => stop.IsSelected && !stop.IsSaved)
                     .Select(stop => stop.Value.Id).ToHashSet();
@@ -83,7 +84,6 @@ public sealed partial class DayPlannerViewModel
                 }
                 else row.ReplacementNotice = Text("PlannerNoAlternative");
                 StatusMessage = result.Replaced ? result.Message : Text("PlannerNoAlternative");
-                OnPropertyChanged(nameof(ResultIntro));
                 NotifySelection();
             }
             finally

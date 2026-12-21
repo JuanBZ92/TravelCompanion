@@ -51,7 +51,7 @@ public partial class BuilderSetupPage : ContentPage
 
     private void OnTripFieldLoaded(object? sender, EventArgs e)
     {
-        if (sender is View field) SetNativeUnderlineHidden(field, _viewModel.IsFree);
+        if (sender is View field) SetNativeUnderlineHidden(field, true);
     }
 
     private void OnTripFieldUnloaded(object? sender, EventArgs e)
@@ -74,7 +74,8 @@ public partial class BuilderSetupPage : ContentPage
         if (sender is not Entry { IsFocused: true, BindingContext: BuilderSegmentViewModel current }
             || current.ApplyingHotelSelection) return;
         await Task.Yield();
-        if ((sender as BindableObject)?.BindingContext is BuilderSegmentViewModel segment)
+        if (sender is Entry { BindingContext: BuilderSegmentViewModel { ShowHotelFields: true } segment }
+            && ReferenceEquals(current, segment))
         {
             await _viewModel.SearchHotelSuggestionsAsync(segment);
             _suggestionScroller.Refresh();

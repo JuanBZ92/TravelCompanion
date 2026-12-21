@@ -13,15 +13,20 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     private bool _openingTodayDetail;
     private bool _openingItineraryMenu;
     private int _appearanceVersion;
+    private long? _panelContext;
     private async void OnExpensesSectionClicked(object? sender, EventArgs e) => await ShowExpensesAsync();
-    private async void OnItinerarySectionClicked(object? sender, EventArgs e)
+    private void ShowItinerary()
     {
-        var returningToItinerary = !ItineraryContent.IsVisible;
+        _panelContext = null;
         FolderPanelView.Deactivate(); FolderPanelView.IsVisible = false;
         ExpensesPanelView.Deactivate(); ExpensesPanelView.IsVisible = false; ItineraryContent.IsVisible = true;
         UpdateSectionButtons();
-        // A panel can stay selected while session reset clears the itinerary behind it.
-        if (!_viewModel.HasLoaded && !_isHandlingAppearance)
+    }
+    private async void OnItinerarySectionClicked(object? sender, EventArgs e)
+    {
+        var returningToItinerary = !ItineraryContent.IsVisible;
+        ShowItinerary();
+        if ((!_viewModel.HasLoaded || _initialDate.HasValue) && !_isHandlingAppearance)
         {
             _isHandlingAppearance = true;
             await Dispatcher.DispatchAsync(HandleAppearingAsync);
@@ -30,6 +35,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     }
     private async Task ShowExpensesAsync()
     {
+        _panelContext = _viewModel.SessionContext;
         FolderPanelView.Deactivate(); FolderPanelView.IsVisible = false;
         ItineraryContent.IsVisible = false; ExpensesPanelView.IsVisible = true;
         UpdateSectionButtons();
@@ -37,6 +43,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     }
     private async void OnFolderSectionClicked(object? sender, EventArgs e)
     {
+        _panelContext = _viewModel.SessionContext;
         ExpensesPanelView.Deactivate(); ExpensesPanelView.IsVisible = false;
         ItineraryContent.IsVisible = false; FolderPanelView.IsVisible = true;
         UpdateSectionButtons();
@@ -46,13 +53,13 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     {
         var sections = new[]
         {
-            (ItinerarySectionButton, ItineraryContent.IsVisible),
-            (FolderSectionButton, FolderPanelView.IsVisible),
-            (ExpensesSectionButton, ExpensesPanelView.IsVisible)
+            (ItinerarySectionButton, ItineraryLine, ItineraryContent.IsVisible),
+            (FolderSectionButton, FolderLine, FolderPanelView.IsVisible),
+            (ExpensesSectionButton, ExpensesLine, ExpensesPanelView.IsVisible)
         };
-        foreach (var (button, selected) in sections)
+        foreach (var (button, line, selected) in sections)
         {
-            button.BackgroundColor = selected ? EditorialUi.Surface : Colors.Transparent;
+            line.IsVisible = selected;
             button.TextColor = selected ? EditorialUi.Ink : EditorialUi.Muted;
             button.FontAttributes = selected ? FontAttributes.Bold : FontAttributes.None;
             SemanticProperties.SetHint(button, selected ? EditorialUi.TextResource("UxCurrentSection") : null);
@@ -69,14 +76,19 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     private DateOnly? _initialDate;
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     {
-        if (query.TryGetValue("InitialDate", out var value) && value is DateOnly date) _initialDate = date;
-        if (query.TryGetValue("ShowExpenses", out var expenses) && expenses is true) Dispatcher.Dispatch(async () => await ShowExpensesAsync());
+        if (query.TryGetValue("InitialDate", out var value) && value is DateOnly date)
+        {
+            _initialDate = date;
+            if (_dayStripActive && !_isHandlingAppearance) OnItinerarySectionClicked(this, EventArgs.Empty);
+        }
+        else if (query.TryGetValue("ShowExpenses", out var expenses) && expenses is true) Dispatcher.Dispatch(async () => await ShowExpensesAsync());
     }
 
     private IDispatcherTimer? _accessTimer;
     private ScheduleDayFilterViewModel? _centeredDay;
     private bool _dayStripActive;
     public double DayTileHeight { get; private set; } = 64;
+    public double DayTileWidth { get; private set; } = 48;
     public ScheduleViewModel ViewModel => _viewModel;
 
     public SchedulePage()
@@ -111,7 +123,10 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     {
         _appearanceVersion++;
         base.OnAppearing();
-        UpdateSectionButtons();
+        if (_panelContext is { } panel && !ScheduleDayNavigation.CanResumePanel(panel, _viewModel.SessionContext, _initialDate))
+            ShowItinerary();
+        else
+            UpdateSectionButtons();
         _dayStripActive = true;
         UpdateDayStripMetrics();
         _viewModel.PropertyChanged -= OnSchedulePropertyChanged;
@@ -119,7 +134,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
         CenterSelectedDay(animate: false);
         _viewModel.RefreshDayConfirmation();
         StartAccessTimer();
-        if (ExpensesPanelView.IsVisible) await ExpensesPanelView.ActivateAsync();
+        if (ExpensesPanelView.IsVisible) { await ExpensesPanelView.ActivateAsync(); return; }
         if (FolderPanelView.IsVisible) { await FolderPanelView.ActivateAsync(); return; }
 
         if (_isHandlingAppearance)
@@ -128,7 +143,6 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
         }
 
         _isHandlingAppearance = true;
-        StartAccessTimer();
         await Dispatcher.DispatchAsync(HandleAppearingAsync);
     }
 
@@ -177,20 +191,22 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
             {
                 var appearance = _appearanceVersion;
                 var context = sessionService.ContextVersion;
-                var newFreeTrip = sessionService.IsFreeMapPreview && sessionService.CurrentTripId is null;
+                var free = sessionService.IsFreeMapPreview;
+                bool CanStart() => context == sessionService.ContextVersion
+                    && sessionService.HasSession && sessionService.HasKnownValidAccess
+                    && sessionService.IsBuilder && sessionService.RequiresTripSetup
+                    && sessionService.IsFreeMapPreview == free
+                    && (free || sessionService.CanEditItinerary);
                 // Let Shell finish selecting the tab before opening the setup route.
                 await Task.Yield();
-                if (newFreeTrip)
+                if (!CanStart() || appearance != _appearanceVersion || Shell.Current.CurrentPage != this) return;
+                if (sessionService.CurrentTripId is null)
                 {
                     // Like first login, present over the map. Returning to this empty
                     // tab on cancel would fire OnAppearing and reopen setup.
-                    bool CanStart() => context == sessionService.ContextVersion
-                        && sessionService.HasSession && sessionService.HasKnownValidAccess
-                        && sessionService.IsFreeMapPreview && sessionService.RequiresTripSetup
-                        && sessionService.CurrentTripId is null;
-                    if (!CanStart() || appearance != _appearanceVersion || Shell.Current.CurrentPage != this) return;
                     await Shell.Current.GoToAsync("//main/map");
-                    if (!CanStart() || Shell.Current.CurrentPage is not FreeMapPage) return;
+                    if (!CanStart() || sessionService.CurrentTripId is not null
+                        || (free ? Shell.Current.CurrentPage is not FreeMapPage : Shell.Current.CurrentPage is not MapPage)) return;
                 }
                 await TravelCompanion.Mobile.Services.BuilderSetupNavigation.OpenAsync();
                 return;
@@ -244,14 +260,18 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
 
     private void UpdateDayStripMetrics()
     {
+        double textScale = 1;
 #if ANDROID
-        var textScale = Microsoft.Maui.ApplicationModel.Platform.CurrentActivity?.Resources?.Configuration?.FontScale ?? 1f;
+        textScale = Microsoft.Maui.ApplicationModel.Platform.CurrentActivity?.Resources?.Configuration?.FontScale ?? 1f;
+#endif
+        DayTileWidth = Math.Max(Math.Floor(DayStrip.Width / 7), Math.Ceiling(48 * Math.Max(1, textScale)));
+        OnPropertyChanged(nameof(DayTileWidth));
         DayTileHeight = Math.Ceiling(64 * Math.Max(1, textScale));
         OnPropertyChanged(nameof(DayTileHeight));
         DayStrip.HeightRequest = DayTileHeight + 16;
-        foreach (var day in _viewModel.DayFilters) day.UpdateTextScale(textScale);
-#endif
     }
+
+    private void OnDayStripSizeChanged(object? sender, EventArgs e) => UpdateDayStripMetrics();
 
     private void OnSchedulePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -287,11 +307,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
         var contextVersion = session.ContextVersion;
         try
         {
-            if (ReferenceEquals(day, _viewModel.SelectedDayFilter))
-            {
-                if (_viewModel.CanOpenStayMap) await _viewModel.OpenStayMapCommand.ExecuteAsync(null);
-                return;
-            }
+            if (ReferenceEquals(day, _viewModel.SelectedDayFilter)) return;
             await _viewModel.SelectDayCommand.ExecuteAsync(day);
         }
         catch (OperationCanceledException)

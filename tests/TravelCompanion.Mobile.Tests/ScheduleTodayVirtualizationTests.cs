@@ -44,7 +44,7 @@ public sealed class ScheduleTodayVirtualizationTests
         Assert.False(group.HasContent);
         Assert.Equal(canAdd, group.CanAddItem);
         Assert.False(string.IsNullOrWhiteSpace(group.EmptyTitle));
-        Assert.False(string.IsNullOrWhiteSpace(group.EmptySubtitle));
+        Assert.Equal(!canAdd, group.IsReadOnlyEmpty);
         Assert.Equal("afternoon", group.PeriodKey);
     }
 

@@ -10,11 +10,18 @@ public sealed partial class ScheduleViewModel
     private bool IsCurrentLoad(long context, CancellationToken ct = default) =>
         !ct.IsCancellationRequested && context == _sessionService.ContextVersion;
 
+    private bool IsCurrentDayAction(long context, Guid? trip, DateOnly date, CancellationToken ct = default) =>
+        IsCurrentLoad(context, ct) && _sessionService.HasSession && _sessionService.HasKnownValidAccess
+        && _overviewUserId == _sessionService.CurrentUserId && trip.HasValue && trip == _sessionService.CurrentTripId
+        && trip == _tripId && trip == _overviewSchedule?.TripId && date == _selectedDate;
+
     private async Task RefreshTodayAfterScheduleUpdateAsync()
     {
         var context = _sessionService.ContextVersion;
         var schedule = _overviewSchedule;
-        bool Current() => IsCurrentLoad(context) && ReferenceEquals(schedule, _overviewSchedule);
+        if (schedule is null || _selectedDate is not { } selectedDate) return;
+        bool Current() => IsCurrentDayAction(context, schedule.TripId, selectedDate) && ReferenceEquals(schedule, _overviewSchedule);
+        if (!Current()) return;
         try
         {
             // Do not join a Today request that started before the itinerary mutation.
@@ -22,12 +29,11 @@ public sealed partial class ScheduleViewModel
             await _todayStore.InvalidateAllAsync();
             if (!Current()) return;
             var token = await _sessionService.GetTokenAsync();
-            if (!Current() || string.IsNullOrWhiteSpace(token) || !_selectedDate.HasValue)
+            if (!Current() || string.IsNullOrWhiteSpace(token))
             {
                 return;
             }
 
-            var selectedDate = _selectedDate.Value;
             var result = await _todayStore.RefreshResultAsync(
                 token,
                 selectedDate,
@@ -90,7 +96,10 @@ public sealed partial class ScheduleViewModel
             var cached = await _bootstrapStore.GetCachedAsync();
             var versions = await _syncStateStore.GetCachedStateAsync();
             if (!IsCurrent()) return;
-            // An interrupted manifest already explains the failure, including the last date and pending resources.
+            // The folder already offers preparation. In the itinerary, only remind
+            // travelers about an unprepared trip when they actually lack a connection.
+            if (!downloadFailed && manifest?.TripId != trip
+                && Connectivity.Current.NetworkAccess == NetworkAccess.Internet) return;
             if (!downloadFailed || manifest is { IsComplete: false } && manifest.TripId == trip)
                 OfflineStatus = TripPreparationProgress.DescribeOffline(trip, cached?.Value.Schedule, manifest,
                     versions?.CatalogVersion, _sessionService.HasCuratedDocs ? versions?.DocumentsVersion : null);

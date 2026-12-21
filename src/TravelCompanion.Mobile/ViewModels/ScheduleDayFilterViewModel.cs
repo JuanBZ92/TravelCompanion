@@ -42,15 +42,30 @@ public sealed partial class ScheduleDayFilterViewModel : ObservableObject
         }
     }
     public bool IsLocked { get; }
-    public string DayLabel => $"{(IsLocked ? "🔒 " : "")}D{TripDayNumber}";
-    public string DateLabel => $"{(IsLocked ? "🔒 " : "")}{Date.Day}/{Date.Month}";
-    public string FullDateLabel => (IsLocked ? "🔒 " : string.Empty)
-        + Date.ToString("D", LocalizationResourceManager.Instance.CurrentCulture);
+    public string DayLabel => $"D{TripDayNumber}";
+    public string DateLabel => $"{Date.Day}/{Date.Month}";
+    public string WeekdayLabel
+    {
+        get
+        {
+            var culture = LocalizationResourceManager.Instance.CurrentCulture;
+            return culture.TextInfo.ToTitleCase(Date.ToString("ddd", culture).TrimEnd('.'));
+        }
+    }
+    public string NumberLabel => Date.Day.ToString(LocalizationResourceManager.Instance.CurrentCulture);
+    public string FullDateLabel => Date.ToString("D", LocalizationResourceManager.Instance.CurrentCulture);
     public string SelectedLabel(string? hotel) => WithPlace(DateLabel, hotel);
     public string SelectedDescription(string? hotel) => WithPlace(FullDateLabel, hotel);
     public double ItemWidth => IsSelected ? Math.Max(184, 68 * _textScale) : 68 * _textScale;
     public string DisplayLabel => IsSelected ? SelectedLabel(_stayTitle) : DateLabel;
-    public string DisplayDescription => IsSelected ? SelectedDescription(_stayTitle) : FullDateLabel;
+    public string DisplayDescription
+    {
+        get
+        {
+            var date = IsSelected ? SelectedDescription(_stayTitle) : FullDateLabel;
+            return IsLocked ? $"{date} · {LocalizationResourceManager.Instance["KyotoDayRequiresPass"]}" : date;
+        }
+    }
     public bool CanOpenMap => IsSelected && _canOpenMap;
 
     private string WithPlace(string date, string? hotel)
@@ -120,6 +135,10 @@ public sealed partial class ScheduleDayFilterViewModel : ObservableObject
 
 internal static class ScheduleDayNavigation
 {
+    // A dated navigation targets the itinerary even if another panel was open.
+    public static bool CanResumePanel(long panelContext, long activeContext, DateOnly? initialDate) =>
+        panelContext == activeContext && initialDate is null;
+
     public static ScheduleDayFilterViewModel? ResolveChoice(
         IEnumerable<ScheduleDayFilterViewModel> days, ScheduleDayFilterViewModel? candidate) =>
         candidate is not null && days.Any(day => ReferenceEquals(day, candidate)) ? candidate : null;

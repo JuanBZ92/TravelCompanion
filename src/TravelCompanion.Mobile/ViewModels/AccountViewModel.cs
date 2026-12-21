@@ -32,7 +32,42 @@ public sealed partial class AccountViewModel(
     }
     public bool CanVerifyEmail => !EmailVerified;
     public bool HasTrips => Trips.Count > 0;
-    public bool HasNoTrips => !HasTrips;
+    public bool HasNoTrips => _tripsLoaded && !HasTrips;
+    private bool _tripsLoaded;
+    private long _loadedVersion = sessions.ContextVersion;
+    public AccountTripItem? CurrentTrip => Trips.FirstOrDefault(trip => trip.IsCurrent);
+    public bool HasCurrentTrip => CurrentTrip is not null;
+    public bool CanShowAccount => sessions.HasSession && !sessions.IsFreeMapPreview
+        && _loadedVersion == sessions.ContextVersion;
+
+    private void PublishTrips(bool loaded)
+    {
+        _tripsLoaded = loaded;
+        OnPropertyChanged(nameof(HasTrips));
+        OnPropertyChanged(nameof(HasNoTrips));
+        OnPropertyChanged(nameof(CurrentTrip));
+        OnPropertyChanged(nameof(HasCurrentTrip));
+    }
+
+    public void PrepareForSession()
+    {
+        if (CanShowAccount) return;
+        _loadedVersion = sessions.ContextVersion;
+        ResetLoadState();
+        Email = string.Empty;
+        EmailVerified = sessions.EmailVerified;
+        Trips.Clear();
+        PublishTrips(false);
+        RefreshConsent();
+    }
+
+    [RelayCommand]
+    private async Task OpenCurrentTripAsync()
+    {
+        if (!CanShowAccount || IsBusy || CurrentTrip is not { } trip || trip.TripId != sessions.CurrentTripId) return;
+        await Shell.Current.GoToAsync(AppShell.GetAuthenticatedLandingRoute(sessions));
+    }
+
     public string UnlockMethodLabel => Resource(sessions.PreferredUnlockMethod == DeviceUnlockMethod.Biometric
         ? "AccountUnlockBiometric" : "AccountUnlockPin");
     public string UnlockMethodDescription => Resource(sessions.PreferredUnlockMethod == DeviceUnlockMethod.Biometric
@@ -84,7 +119,13 @@ public sealed partial class AccountViewModel(
     }
 
     [RelayCommand]
-    private Task LoadAccountAsync() => LoadForSessionAsync(async (context, ct) =>
+    private Task LoadAccountAsync()
+    {
+        PrepareForSession();
+        return CanShowAccount ? LoadForSessionAsync(LoadProfileAsync) : Task.CompletedTask;
+    }
+
+    private async Task LoadProfileAsync(AccountContext context, CancellationToken ct)
     {
         NotifyUnlockMethod();
         RefreshConsent();
@@ -93,7 +134,7 @@ public sealed partial class AccountViewModel(
         if (!context.IsCurrent(ct)) return;
         if (string.IsNullOrWhiteSpace(token)) throw new UnauthorizedAccessException();
         await LoadAccountCoreAsync(context, token, ct, includeProfile: true);
-    });
+    }
 
     [RelayCommand]
     private Task ChooseUnlockMethodAsync() => LoadAsync(async cancellationToken =>
@@ -235,6 +276,11 @@ public sealed partial class AccountViewModel(
         if (!version.HasValue) return false;
         context.Adopt(session, version.Value);
         if (!context.IsCurrent(ct)) return false;
+        _loadedVersion = version.Value;
+        Email = session.Email;
+        EmailVerified = session.EmailVerified;
+        Trips.Clear();
+        PublishTrips(false);
         RefreshConsent();
         if (Shell.Current is AppShell shell) shell.ApplySessionTabs(sessions);
         return true;
@@ -243,15 +289,18 @@ public sealed partial class AccountViewModel(
     [RelayCommand]
     private async Task DeleteAccountAsync()
     {
+        var context = new AccountContext(sessions);
+        if (!CanShowAccount || IsBusy || !context.IsCurrent(default)) return;
         var confirmed = await Shell.Current.DisplayAlertAsync(
             Resource("AccountDeleteTitle"), Resource("AccountDeleteWarning"),
             Resource("AccountDeleteConfirm"), Resource("CommonCancel"));
-        if (!confirmed) return;
+        if (!confirmed || !context.IsCurrent(default)) return;
         await LoadAsync(async cancellationToken =>
         {
             var deletingUserId = sessions.CurrentUserId;
             var deletingContext = sessions.ContextVersion;
             var token = await sessions.GetTokenAsync();
+            if (!context.IsCurrent(cancellationToken)) return;
             if (string.IsNullOrWhiteSpace(token) || !await api.DeleteAccountAsync(token, cancellationToken))
                 throw new InvalidOperationException(Resource("AccountDeleteError"));
             if (deletingUserId.HasValue) sessions.DeleteUnlockPreference(deletingUserId.Value);
@@ -288,8 +337,7 @@ public sealed partial class AccountViewModel(
         Trips.Clear();
         foreach (var trip in account.Trips)
             Trips.Add(AccountTripItem.From(trip, context.TripId == trip.TripId));
-        OnPropertyChanged(nameof(HasTrips));
-        OnPropertyChanged(nameof(HasNoTrips));
+        PublishTrips(true);
     }
 
     private void RefreshConsent()
@@ -332,7 +380,16 @@ public sealed record AccountTripItem(
         var expiry = trip.AccessExpiresAtUtc is { } value
             ? string.Format(resources.GetString("AccountExpiresFormat"), value.ToLocalTime())
             : string.Empty;
-        return new(trip.TripId, trip.Name,
-            $"{trip.StartsOn:dd/MM/yyyy} – {trip.EndsOn:dd/MM/yyyy}", access, expiry, isCurrent, trip.IsArchived);
+        var culture = resources.CurrentCulture;
+        var spanish = culture.TwoLetterISOLanguageName == "es";
+        var sameYear = trip.StartsOn.Year == trip.EndsOn.Year;
+        var sameMonth = sameYear && trip.StartsOn.Month == trip.EndsOn.Month;
+        var startFormat = spanish
+            ? sameMonth ? "%d" : sameYear ? "d 'de' MMMM" : "d 'de' MMMM 'de' yyyy"
+            : sameYear ? "MMM d" : "MMM d, yyyy";
+        var endFormat = spanish ? "d 'de' MMMM 'de' yyyy" : sameMonth ? "d, yyyy" : "MMM d, yyyy";
+        var dates = string.Format(culture, resources["KyotoAccountDateRange"],
+            trip.StartsOn.ToString(startFormat, culture), trip.EndsOn.ToString(endFormat, culture));
+        return new(trip.TripId, trip.Name, dates, access, expiry, isCurrent, trip.IsArchived);
     }
 }

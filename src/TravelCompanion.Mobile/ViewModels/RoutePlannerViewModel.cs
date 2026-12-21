@@ -57,6 +57,8 @@ public sealed class RoutePlannerViewModel : ObservableObject, IDisposable
     public bool HasResult => result?.Status == "Available";
     public string Duration => HasResult ? string.Format(Text("Duration"), result!.Minutes) : "";
     public string Departure => HasResult ? string.Format(Text(result!.DeparturePassed ? "LeavePassed" : "Leave"), result.DepartureLabel) : "";
+    public string DepartureTime => HasResult ? result!.DepartureLabel ?? "" : "";
+    public string DepartureCaption => Text(result?.DeparturePassed == true ? "AlreadyLeft" : "Estimated");
     public string OriginSummary => string.Format(Text("OriginSummary"), selectedOrigin.Label);
     public string Timing => $"{Destination.Date.ToString("ddd d MMM", LocalizationResourceManager.Instance.CurrentCulture)} · {Destination.StartsAt:HH\\:mm} · {zoneId}";
     public string MarginSummary => string.Format(Text("MarginSummary"), margin);
@@ -130,6 +132,6 @@ public sealed class RoutePlannerViewModel : ObservableObject, IDisposable
     }
     public void Dispose() => Cancel();
     private void OptionsChanged() { Cancel(); result = null; currentLocation = null; Status = accessDenied ? Text("Access") : ""; NotifyResult(); OnPropertyChanged(nameof(OriginSummary)); OnPropertyChanged(nameof(MarginSummary)); }
-    private void NotifyResult() { OnPropertyChanged(nameof(HasResult)); OnPropertyChanged(nameof(Duration)); OnPropertyChanged(nameof(Departure)); }
+    private void NotifyResult() { OnPropertyChanged(nameof(HasResult)); OnPropertyChanged(nameof(Duration)); OnPropertyChanged(nameof(Departure)); OnPropertyChanged(nameof(DepartureTime)); OnPropertyChanged(nameof(DepartureCaption)); }
     private static string Text(string suffix) => LocalizationResourceManager.Instance["RoutePlanner" + suffix];
 }

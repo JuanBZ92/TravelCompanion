@@ -170,7 +170,7 @@ public sealed class MobileSyncStateStore(
         }
         if (result is { Status: ApiCallStatus.Success, NotModified: false, State: { } state })
         {
-            sessionService.ApplySyncState(state);
+            if (!sessionService.TryApplySyncState(state, context.ContextVersion)) return null;
             // ApplyTrialAccess advances the session version even for the same trip.
             if (state.TrialAccess?.IsTrial == true)
                 context = context with { ContextVersion = context.ContextVersion + 1 };

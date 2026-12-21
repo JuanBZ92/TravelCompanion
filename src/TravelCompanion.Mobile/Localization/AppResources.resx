@@ -182,6 +182,17 @@
   <data name="AccountPageTitle" xml:space="preserve"><value>My trips</value></data>
   <data name="AccountEyebrow" xml:space="preserve"><value>YOUR ACCOUNT</value></data>
   <data name="AccountHeadline" xml:space="preserve"><value>Your trips, on every device</value></data>
+  <data name="KyotoAccountDateRange" xml:space="preserve"><value>{0} – {1}</value></data>
+  <data name="KyotoAccountTitle" xml:space="preserve"><value>My account</value></data>
+  <data name="KyotoAccountVerified" xml:space="preserve"><value>Email verified</value></data>
+  <data name="KyotoAccountPending" xml:space="preserve"><value>Email not verified</value></data>
+  <data name="KyotoAccountOpen" xml:space="preserve"><value>Open my trip</value></data>
+  <data name="KyotoAccountTrips" xml:space="preserve"><value>Switch or archive a trip</value></data>
+  <data name="KyotoAccountPass" xml:space="preserve"><value>See access for this trip</value></data>
+  <data name="KyotoAccountAccess" xml:space="preserve"><value>Account access</value></data>
+  <data name="KyotoAccountRecovery" xml:space="preserve"><value>PIN and email recovery</value></data>
+  <data name="KyotoAccountPrivacy" xml:space="preserve"><value>Privacy and preferences</value></data>
+  <data name="KyotoAccountData" xml:space="preserve"><value>Usage data and diagnostics</value></data>
   <data name="AccountVerified" xml:space="preserve"><value>Verified email</value></data>
   <data name="AccountVerifyEmail" xml:space="preserve"><value>Verify email</value></data>
   <data name="AccountTripsTitle" xml:space="preserve"><value>My trips</value></data>
@@ -221,9 +232,9 @@
   <data name="AssistantFullDayPartiallySaved" xml:space="preserve"><value>{0} of {1} plans were added. Try again to complete the day without duplicates.</value></data>
   <data name="TodayImproveDay" xml:space="preserve"><value>Plan your days</value></data>
   <data name="TodayImproveSubtitle" xml:space="preserve"><value>Personalized ideas for one or several days</value></data>
+  <data name="KyotoAddPlan" xml:space="preserve"><value>Add a plan</value></data>
+  <data name="KyotoDayRequiresPass" xml:space="preserve"><value>Pass required</value></data>
   <data name="TodayEmptyTitle" xml:space="preserve"><value>Free time</value></data>
-  <data name="TodayEmptySubtitle" xml:space="preserve"><value>No plans for this time of day yet</value></data>
-  <data name="TodayEmptyHint" xml:space="preserve"><value>Tap “Plan” to discover ideas for one or several days.</value></data>
   <data name="AssistantFullDayPreparing" xml:space="preserve"><value>Building your day...</value></data>
   <data name="AssistantFullDayProgress" xml:space="preserve"><value>{0} of {1} plans ready.</value></data>
   <data name="CommonSave" xml:space="preserve"><value>Save</value></data>
@@ -338,8 +349,8 @@
   <data name="ItemReminderQuestion" xml:space="preserve"><value>Would you like a reminder?</value></data>
   <data name="ItemAdd" xml:space="preserve"><value>Add</value></data>
   <data name="ItemNewPlan" xml:space="preserve"><value>New plan</value></data>
-  <data name="ItemEditHint" xml:space="preserve"><value>Update the details of your plan.</value></data>
-  <data name="ItemNewHint" xml:space="preserve"><value>Add a personal idea</value></data>
+  <data name="ItemFindFreePlace" xml:space="preserve"><value>Search free places</value></data>
+  <data name="ItemChooseFreePlace" xml:space="preserve"><value>Choose a free place from the list.</value></data>
   <data name="ItemNameRequired" xml:space="preserve"><value>Enter a name for your plan.</value></data>
   <data name="ItemDurationInvalid" xml:space="preserve"><value>Duration must be between 15 and 1440 minutes.</value></data>
   <data name="ItemReopenEditor" xml:space="preserve"><value>Reopen the editor to load the current itinerary. Your entries are still in the form.</value></data>
@@ -483,10 +494,10 @@ Your way.</value></data>
   <data name="AssistantHomeIntro" xml:space="preserve"><value>Choose what you need for your trip.</value></data>
   <data name="AssistantForDay" xml:space="preserve"><value>FOR THIS DAY</value></data>
   <data name="AssistantChooseDate" xml:space="preserve"><value>Choose a trip date</value></data>
-  <data name="AssistantCompleteDay" xml:space="preserve"><value>Plan my days</value></data>
+  <data name="AssistantCompleteDay" xml:space="preserve"><value>Make plans</value></data>
   <data name="AssistantCompleteDayHelp" xml:space="preserve"><value>Ideas for 1, 3, 5 or 7 days, based on your pace and interests.</value></data>
   <data name="AssistantFindPlace" xml:space="preserve"><value>Find a place</value></data>
-  <data name="AssistantAsk" xml:space="preserve"><value>Ask the Assistant</value></data>
+  <data name="AssistantAsk" xml:space="preserve"><value>Ask</value></data>
   <data name="AssistantBackHome" xml:space="preserve"><value>Back to Assistant home</value></data>
   <data name="AssistantSearchIntro" xml:space="preserve"><value>Keep the defaults or choose up to three interests.</value></data>
   <data name="AssistantInterests" xml:space="preserve"><value>What interests you?</value></data>
@@ -771,11 +782,11 @@ Your way.</value></data>
   <data name="UxOtherDocumentsHeading" xml:space="preserve"><value>OTHER</value></data>
   <data name="UxHotelsHeading" xml:space="preserve"><value>HOTELS</value></data>
   <data name="PlannerTitle" xml:space="preserve"><value>Plan your days</value></data>
-  <data name="PlannerIntro" xml:space="preserve"><value>Ideas to enjoy your trip your way. Choose dates and add what you like.</value></data>
-  <data name="PlannerStartDate" xml:space="preserve"><value>START ON</value></data>
-  <data name="PlannerDuration" xml:space="preserve"><value>HOW MANY DAYS</value></data>
-  <data name="PlannerPreferences" xml:space="preserve"><value>Made for you</value></data>
-  <data name="PlannerAdjust" xml:space="preserve"><value>Adjust preferences</value></data>
+  <data name="PlannerIntro" xml:space="preserve"><value>Choose how many days to plan. You can review each idea before adding it.</value></data>
+  <data name="PlannerStartDate" xml:space="preserve"><value>Start on</value></data>
+  <data name="PlannerDuration" xml:space="preserve"><value>Duration</value></data>
+  <data name="PlannerPreferences" xml:space="preserve"><value>Your travel style</value></data>
+  <data name="PlannerAdjust" xml:space="preserve"><value>Adjust</value></data>
   <data name="PlannerPace" xml:space="preserve"><value>Pace</value></data>
   <data name="PlannerBudget" xml:space="preserve"><value>Budget</value></data>
   <data name="PlannerInterests" xml:space="preserve"><value>Interests · up to 3</value></data>
@@ -783,6 +794,10 @@ Your way.</value></data>
   <data name="PlannerRetry" xml:space="preserve"><value>Refresh and try again</value></data>
   <data name="PlannerReview" xml:space="preserve"><value>Review times and conflicts</value></data>
   <data name="PlannerContinue" xml:space="preserve"><value>View my latest proposal</value></data>
+  <data name="KyotoProposalDate" xml:space="preserve"><value>MMMM d</value></data>
+  <data name="KyotoProposalOne" xml:space="preserve"><value>{0}   ·   One idea for your day</value></data>
+  <data name="KyotoProposalMany" xml:space="preserve"><value>{0}   ·   {1} ideas for your day</value></data>
+  <data name="KyotoProposalDay" xml:space="preserve"><value>{0} in {1}</value></data>
   <data name="PlannerResult" xml:space="preserve"><value>Your next days</value></data>
   <data name="PlannerResultIntro" xml:space="preserve"><value>Choose the ideas to add. Your current plans stay in place.</value></data>
   <data name="PlannerAnother" xml:space="preserve"><value>Create another proposal</value></data>
@@ -801,10 +816,16 @@ Your way.</value></data>
   <data name="PlannerPassUses" xml:space="preserve"><value>One generation per proposal, for one or several days.</value></data>
   <data name="PlannerReadOnly" xml:space="preserve"><value>You can view this trip. An editable trip is required to create proposals.</value></data>
   <data name="PlannerChecking" xml:space="preserve"><value>Checking dates and preferences…</value></data>
+  <data name="KyotoPlannerPreparing" xml:space="preserve"><value>Preparing your day</value></data>
+  <data name="KyotoPlannerPreparingMany" xml:space="preserve"><value>Preparing your days</value></data>
+  <data name="KyotoPlannerBusy" xml:space="preserve"><value>Looking for ideas for {0}. Your bookings will be kept.</value></data>
+  <data name="KyotoPlannerBusyGeneric" xml:space="preserve"><value>Looking for ideas. Your bookings will be kept.</value></data>
+  <data name="KyotoMapOffline" xml:space="preserve"><value>Offline</value></data>
+  <data name="KyotoMapOfflineHelp" xml:space="preserve"><value>You can browse downloaded places. Connect to search beyond them.</value></data>
   <data name="PlannerGenerating" xml:space="preserve"><value>Finding ideas for your days…</value></data>
   <data name="PlannerSaving" xml:space="preserve"><value>Adding your ideas to the trip…</value></data>
-  <data name="PlannerAddOneIdea" xml:space="preserve"><value>Add 1 idea to trip</value></data>
-  <data name="PlannerAddIdeas" xml:space="preserve"><value>Add {0} ideas to trip</value></data>
+  <data name="PlannerAddOneIdea" xml:space="preserve"><value>Add 1 plan</value></data>
+  <data name="PlannerAddIdeas" xml:space="preserve"><value>Add {0} plans</value></data>
   <data name="PlannerOffline" xml:space="preserve"><value>Offline. You can view your saved proposal; connect to generate or add ideas.</value></data>
   <data name="PlannerConnectionError" xml:space="preserve"><value>We could not complete this action. Your proposal is kept; try again.</value></data>
   <data name="PlannerCancelled" xml:space="preserve"><value>Action stopped. Your proposal and selection are kept.</value></data>
@@ -911,7 +932,7 @@ Your way.</value></data>
   <data name="AssistantConversationStarterNearby" xml:space="preserve"><value>What plans do you recommend nearby?</value></data>
   <data name="AssistantConversationStarterHelp" xml:space="preserve"><value>How can you help me?</value></data>
   <data name="AssistantConversationStarterHint" xml:space="preserve"><value>Edit your question, then tap Send.</value></data>
-  <data name="AssistantConversationMessagePlaceholder" xml:space="preserve"><value>Write your question…</value></data>
+  <data name="AssistantConversationMessagePlaceholder" xml:space="preserve"><value>Ask about your trip</value></data>
   <data name="JournalAddingPhotos" xml:space="preserve"><value>Adding photos…</value></data>
   <data name="JournalDraftPhotoLimit" xml:space="preserve"><value>This memory’s draft already has 10 photos. Edit or discard the draft before adding more.</value></data>
   <data name="AssistantConversationThinking" xml:space="preserve"><value>Preparing a reply…</value></data>
@@ -1061,15 +1082,17 @@ Your way.</value></data>
   <data name="ExpressDayChanged" xml:space="preserve"><value>A new day started at your destination. Start a fresh search for today.</value></data>
   <data name="ExpressAfterCurrent" xml:space="preserve"><value>After your current plans finish</value></data>
   <data name="ExpressEditSearch" xml:space="preserve"><value>Change this search</value></data>
+  <data name="RoutePlannerEstimated" xml:space="preserve"><value>Estimated departure</value></data>
+  <data name="RoutePlannerAlreadyLeft" xml:space="preserve"><value>The estimated departure has passed</value></data>
   <data name="RoutePlannerTitle" xml:space="preserve"><value>Get there in time</value></data>
-  <data name="RoutePlannerDestination" xml:space="preserve"><value>YOUR NEXT COMMITMENT</value></data>
+  <data name="RoutePlannerDestination" xml:space="preserve"><value>To</value></data>
   <data name="RoutePlannerReservation" xml:space="preserve"><value>View activity</value></data>
-  <data name="RoutePlannerOrigin" xml:space="preserve"><value>Where are you leaving from?</value></data>
+  <data name="RoutePlannerOrigin" xml:space="preserve"><value>From</value></data>
   <data name="RoutePlannerCurrent" xml:space="preserve"><value>My current location</value></data>
   <data name="RoutePlannerHotel" xml:space="preserve"><value>Hotel · {0}</value></data>
   <data name="RoutePlannerPrevious" xml:space="preserve"><value>Previous activity · {0}</value></data>
-  <data name="RoutePlannerMode" xml:space="preserve"><value>How you want to travel</value></data>
-  <data name="RoutePlannerMargin" xml:space="preserve"><value>Arrive early · buffer in minutes</value></data>
+  <data name="RoutePlannerMode" xml:space="preserve"><value>Travel mode</value></data>
+  <data name="RoutePlannerMargin" xml:space="preserve"><value>Arrival buffer</value></data>
   <data name="RoutePlannerMarginSummary" xml:space="preserve"><value>Includes a {0} min buffer before your commitment.</value></data>
   <data name="RoutePlannerCalculate" xml:space="preserve"><value>Estimate departure time</value></data>
   <data name="RoutePlannerMaps" xml:space="preserve"><value>Continue in Maps</value></data>
@@ -1078,7 +1101,7 @@ Your way.</value></data>
   <data name="RoutePlannerLeavePassed" xml:space="preserve"><value>Estimated departure has passed · {0}</value></data>
   <data name="RoutePlannerOriginSummary" xml:space="preserve"><value>From {0}</value></data>
   <data name="RoutePlannerLoading" xml:space="preserve"><value>Estimating your route…</value></data>
-  <data name="RoutePlannerDisclaimer" xml:space="preserve"><value>Times are estimates and do not guarantee arrival. Check schedules and possible changes in Maps.</value></data>
+  <data name="RoutePlannerDisclaimer" xml:space="preserve"><value>Estimated times do not guarantee arrival. Check the route and time in Maps before you leave.</value></data>
   <data name="RoutePlannerTight" xml:space="preserve"><value>The estimated departure overlaps your previous activity. You may need to change the origin, transport or buffer. Check the route in Maps.</value></data>
   <data name="RoutePlannerPast" xml:space="preserve"><value>This activity has already started. You can view the activity or open Maps.</value></data>
   <data name="RoutePlannerTooEarly" xml:space="preserve"><value>Transit schedules are not available for this date yet. You can view the route in Maps.</value></data>
@@ -1156,6 +1179,21 @@ Your way.</value></data>
   <data name="KyotoPinInvalid" xml:space="preserve"><value>Enter a 4- or 6-digit PIN.</value></data>
   <data name="KyotoExplore" xml:space="preserve"><value>Explore</value></data>
   <data name="KyotoHavePin" xml:space="preserve"><value>I have a PIN</value></data>
+  <data name="KyotoPlanDays" xml:space="preserve"><value>Plan my days</value></data>
+  <data name="KyotoAlreadyPlanned" xml:space="preserve"><value>Already in your itinerary</value></data>
+  <data name="KyotoChooseIdeas" xml:space="preserve"><value>What would you like to add?</value></data>
+  <data name="KyotoMapAllCities" xml:space="preserve"><value>All cities</value></data>
+  <data name="KyotoMapAll" xml:space="preserve"><value>All</value></data>
+  <data name="KyotoMapFavorites" xml:space="preserve"><value>Favorites</value></data>
+  <data name="KyotoMapFavoriteHint" xml:space="preserve"><value>Only favorites known on this device are shown.</value></data>
+  <data name="KyotoMapHotels" xml:space="preserve"><value>Stays</value></data>
+  <data name="KyotoMapDetail" xml:space="preserve"><value>Details and favorites</value></data>
+  <data name="KyotoMapSavedDetail" xml:space="preserve"><value>Saved to favorites · View details</value></data>
+  <data name="KyotoMapClearSearch" xml:space="preserve"><value>Clear search</value></data>
+  <data name="KyotoMapCloseSearch" xml:space="preserve"><value>Close search</value></data>
+  <data name="KyotoMapCityTokyo" xml:space="preserve"><value>Tokyo</value></data>
+  <data name="KyotoMapCityKyoto" xml:space="preserve"><value>Kyoto</value></data>
+  <data name="KyotoTrip" xml:space="preserve"><value>Trip</value></data>
   <data name="KyotoDiary" xml:space="preserve"><value>Journal</value></data>
   <data name="KyotoLockedTitle" xml:space="preserve"><value>A stop with a pass</value></data>
   <data name="KyotoAlreadyPass" xml:space="preserve"><value>I already have a pass</value></data>
@@ -1200,4 +1238,53 @@ Your way.</value></data>
   <data name="KyotoSetupVerify" xml:space="preserve"><value>We couldn&apos;t confirm the save. Try again to check the trip first. Your edits are still here.</value></data>
   <data name="KyotoSetupHotelLimit" xml:space="preserve"><value>Check the accommodation. Use up to 180 characters for its name and 300 for its address. If needed, enter it manually.</value></data>
   <data name="KyotoSetupCityLimit" xml:space="preserve"><value>Use up to 120 characters for each city.</value></data>
+  <data name="KyotoSetupPassDescription" xml:space="preserve"><value>Where will you stay? You can add your accommodations when you know.</value></data>
+  <data name="KyotoSetupStays" xml:space="preserve"><value>Cities and accommodations</value></data>
+  <data name="KyotoSetupEditCity" xml:space="preserve"><value>Edit city and dates. {0}, {1}</value></data>
+  <data name="KyotoSetupEditHotel" xml:space="preserve"><value>Accommodation in {0}. {1}</value></data>
+  <data name="KyotoSetupDone" xml:space="preserve"><value>Done</value></data>
+  <data name="KyotoVisitTitle" xml:space="preserve"><value>Add to trip</value></data>
+  <data name="KyotoVisitSave" xml:space="preserve"><value>Save visit</value></data>
+  <data name="KyotoVisitDateFormat" xml:space="preserve"><value>dddd, MMMM d</value></data>
+  <data name="KyotoVisitName" xml:space="preserve"><value>Title</value></data>
+  <data name="KyotoVisitLocation" xml:space="preserve"><value>Place</value></data>
+  <data name="KyotoVisitWhen" xml:space="preserve"><value>Time of day</value></data>
+  <data name="KyotoVisitDuration" xml:space="preserve"><value>Estimated duration</value></data>
+  <data name="KyotoVisitMinutes" xml:space="preserve"><value>minutes</value></data>
+  <data name="KyotoVisitNote" xml:space="preserve"><value>Personal note</value></data>
+  <data name="KyotoVisitEditTransfer" xml:space="preserve"><value>Edit transfer</value></data>
+  <data name="KyotoVisitAddTransfer" xml:space="preserve"><value>Add transfer</value></data>
+  <data name="KyotoVisitSaveTransfer" xml:space="preserve"><value>Save transfer</value></data>
+  <data name="KyotoVisitOrigin" xml:space="preserve"><value>Origin</value></data>
+  <data name="KyotoVisitDestination" xml:space="preserve"><value>Destination</value></data>
+  <data name="KyotoVisitOriginHint" xml:space="preserve"><value>Show or hide the departure location</value></data>
+  <data name="KyotoVisitLocalTime" xml:space="preserve"><value>Local time · {0}</value></data>
+  <data name="KyotoVisitReminder" xml:space="preserve"><value>Remind me before departure</value></data>
+  <data name="KyotoBookingDocument" xml:space="preserve"><value>Document</value></data>
+  <data name="KyotoFolderTitle" xml:space="preserve"><value>Your folder</value></data>
+  <data name="KyotoFolderAllDocuments" xml:space="preserve"><value>View all documents</value></data>
+  <data name="KyotoFolderCities" xml:space="preserve"><value>{0} and {1}</value></data>
+  <data name="KyotoFolderDate" xml:space="preserve"><value>{0:MMMM d}</value></data>
+  <data name="KyotoFolderDateRange" xml:space="preserve"><value>{0:MMMM d}–{1:%d}</value></data>
+  <data name="KyotoFolderFullDates" xml:space="preserve"><value>{0:MMM d, yyyy} – {1:MMM d, yyyy}</value></data>
+  <data name="KyotoFolderReservations" xml:space="preserve"><value>Reservations</value></data>
+  <data name="KyotoFolderAddFile" xml:space="preserve"><value>Add a file</value></data>
+  <data name="KyotoFolderScope" xml:space="preserve"><value>Only the itinerary, places and files saved on this device are available offline. Maps, routes and the assistant need internet access.</value></data>
+  <data name="KyotoFolderAvailable" xml:space="preserve"><value>Available offline</value></data>
+  <data name="KyotoFolderOffline" xml:space="preserve"><value>Offline copy</value></data>
+  <data name="KyotoJournalDraftLabel" xml:space="preserve"><value>Draft on this phone</value></data>
+  <data name="KyotoJournalDraftsLabel" xml:space="preserve"><value>Drafts on this phone ({0})</value></data>
+  <data name="KyotoJournalDayFormat" xml:space="preserve"><value>dddd, MMMM d</value></data>
+  <data name="KyotoJournalChange" xml:space="preserve"><value>Change</value></data>
+  <data name="KyotoJournalSave" xml:space="preserve"><value>Save memory</value></data>
+  <data name="KyotoJournalAddPhotos" xml:space="preserve"><value>Add photos</value></data>
+  <data name="KyotoJournalDraftSaved" xml:space="preserve"><value>Draft saved on this phone</value></data>
+  <data name="KyotoJournalPhotoNotice" xml:space="preserve"><value>Photos stay on this device.</value></data>
+  <data name="KyotoJournalLocalNotice" xml:space="preserve"><value>In the demo, text and photos stay on this device.</value></data>
+  <data name="KyotoJournalKeepDraft" xml:space="preserve"><value>Continue later</value></data>
+  <data name="KyotoJournalCloseDraft" xml:space="preserve"><value>What would you like to do with your draft?</value></data>
+  <data name="KyotoJournalConflictDraft" xml:space="preserve"><value>Your current edits stay in a draft. Your choice resolves the saved versions.</value></data>
+  <data name="KyotoJournalSaved" xml:space="preserve"><value>Memory saved</value></data>
+  <data name="KyotoJournalSyncLater" xml:space="preserve"><value>Your text will sync when you reconnect. Photos stay on this phone.</value></data>
+  <data name="KyotoJournalBack" xml:space="preserve"><value>Back to journal</value></data>
 </root>

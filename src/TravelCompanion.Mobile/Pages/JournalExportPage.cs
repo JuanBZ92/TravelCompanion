@@ -18,7 +18,9 @@ public sealed class JournalExportPage : JournalScopedPage
     public JournalExportPage(JournalScope scope, string tripName, IReadOnlyList<JournalMemory> entries)
     {
         this.scope = scope;
-        this.entries = entries = entries.Where(x => !x.IsDraft && !x.Deleted && x.HasContent).OrderBy(x => x.Date).ToArray();
+        this.entries = entries = entries.Where(x => !x.IsDraft && !x.Deleted && x.HasContent
+            && x.Note.TripId == scope.TripId && (x.FreeEntry is null || x.FreeEntry.TripId == scope.TripId))
+            .OrderBy(x => x.Date).ToArray();
         days = entries.Select(x => x.Date).ToHashSet();
         cover = entries.Select(x => x.CoverId).FirstOrDefault(x => x.HasValue) ?? entries.SelectMany(x => x.Images).FirstOrDefault()?.Id;
         BackgroundColor = JournalUi.Paper;
@@ -61,7 +63,7 @@ public sealed class JournalExportPage : JournalScopedPage
 
     private async Task ExportAsync(string action)
     {
-        if (exporting is not null) return;
+        if (exporting is not null || !store.IsCurrent(scope) || DeviceInfo.Platform != DevicePlatform.Android) return;
         var selected = entries.Where(x => days.Contains(x.Date)).ToArray();
         if (selected.Length == 0) { status.Text = JournalText.Get("JournalChooseDay"); return; }
         exporting = new CancellationTokenSource();
@@ -71,16 +73,17 @@ public sealed class JournalExportPage : JournalScopedPage
             Guid? firstAvailable = null;
             foreach (var photo in selected.SelectMany(x => x.Images))
             {
-                if (await store.PhotoAsync(scope, photo.Id, true) is null) missing++;
+                if (await store.PhotoAsync(scope, photo.Id, true, exporting.Token) is null) missing++;
                 else firstAvailable ??= photo.Id;
             }
-            if (!coverChosen && (!cover.HasValue || await store.PhotoAsync(scope, cover.Value, true) is null)) cover = firstAvailable;
+            if (!coverChosen && (!cover.HasValue || await store.PhotoAsync(scope, cover.Value, true, exporting.Token) is null)) cover = firstAvailable;
+            exporting.Token.ThrowIfCancellationRequested();
             if (missing > 0 && !await DisplayAlertAsync(JournalText.Get("JournalMissingPhotos"), JournalText.Format("JournalMissingQuestion", missing), JournalText.Get("JournalContinue"), JournalText.Get("JournalCancel"))) return;
             status.Text = JournalText.Get("JournalBuilding");
             var selectedCover = selected.SelectMany(x => x.Images).Any(x => x.Id == cover) ? cover : null;
             var file = await JournalPdfExporter.CreateAsync(store, scope, string.IsNullOrWhiteSpace(title.Text) ? JournalText.Get("JournalMyTrip") : title.Text.Trim(),
                 selected, selectedCover, new Progress<double>(value => progress.Progress = value), exporting.Token);
-            if (!store.IsCurrent(scope)) return;
+            if (!store.IsCurrent(scope) || exporting.IsCancellationRequested || Navigation.ModalStack.LastOrDefault() != this) return;
             if (action == "preview")
             {
                 if (!await Launcher.Default.OpenAsync(new OpenFileRequest(JournalText.Get("JournalHeading"), new ReadOnlyFile(file))))

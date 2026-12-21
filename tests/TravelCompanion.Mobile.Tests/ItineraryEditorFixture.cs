@@ -38,7 +38,7 @@ internal sealed class ItineraryEditorFixture : IDisposable
     }
 
     public ItineraryItemEditorViewModel NewEditor() => new(Api, Session, Bootstrap, new(),
-        new(Session, Bootstrap, new(), Api, NullLogger<MapViewModel>.Instance),
+        new(Session, Bootstrap, new(), Api, new(Session, Api), NullLogger<MapViewModel>.Instance),
         new(Api, Session, _disk, new(), NullLogger<BuilderTripStore>.Instance), new(_disk, Session), new Notifications());
 
     private Task<ItineraryItemMutationResponse?> SaveAsync(Guid? id, ItineraryItemMutationRequest request)

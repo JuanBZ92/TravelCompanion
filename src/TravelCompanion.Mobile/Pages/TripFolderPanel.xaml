@@ -1,55 +1,72 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
- xmlns:vm="clr-namespace:TravelCompanion.Mobile.ViewModels" xmlns:services="clr-namespace:TravelCompanion.Mobile.Services" x:Class="TravelCompanion.Mobile.Pages.TripFolderPanel" x:DataType="vm:TripPreparationViewModel">
- <Grid RowDefinitions="Auto,*">
-  <Border Style="{StaticResource ErrorPanel}" Margin="24,12,24,0" IsVisible="{Binding HasError}">
-   <VerticalStackLayout Spacing="8">
-    <Label x:Name="PreparationError" Text="{Binding ErrorMessage}" Style="{StaticResource EditorialBody}"/>
-    <Button Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding LoadPreparationCommand}" IsEnabled="{Binding IsNotBusy}" Style="{StaticResource EditorialSecondaryButton}"/>
-   </VerticalStackLayout>
-  </Border>
- <ScrollView Grid.Row="1">
-  <VerticalStackLayout Padding="24,16,24,28" Spacing="16">
-   <Label Text="{Binding Title}" Style="{StaticResource EditorialHeading}"/>
-   <Label Text="{Binding Destination}" Style="{StaticResource EditorialBody}"/>
-   <Label Text="{Binding Summary}" Style="{StaticResource EditorialCaption}"/>
-   <Label Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}" TextColor="{StaticResource EditorialSuccess}"/>
-   <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"/>
-   <VerticalStackLayout BindableLayout.ItemsSource="{Binding Items}" IsEnabled="{Binding CanSave}" Spacing="10">
-    <BindableLayout.ItemTemplate>
-     <DataTemplate x:DataType="vm:PreparationRow">
-      <Border Padding="10" Style="{StaticResource EditorialCard}">
-       <Grid ColumnDefinitions="*,48,48" ColumnSpacing="2" MinimumHeightRequest="68">
-        <Grid ColumnDefinitions="32,*" ColumnSpacing="10" Padding="4,6" InputTransparent="True">
-         <Image Source="tab_docs.svg" WidthRequest="24" HeightRequest="24" AutomationProperties.IsInAccessibleTree="False">
-          <Image.Triggers>
-           <DataTrigger TargetType="Image" Binding="{Binding IsOrganized}" Value="False">
-            <Setter Property="Source" Value="preparation_pending.svg"/>
-           </DataTrigger>
-          </Image.Triggers>
-         </Image>
-         <VerticalStackLayout Grid.Column="1" Spacing="5" VerticalOptions="Center">
-          <Label Text="{Binding Label}" FontSize="16" TextColor="{StaticResource Ink}"/>
-          <Label Text="{Binding StateText}" Style="{StaticResource EditorialCaption}"/>
-         </VerticalStackLayout>
-        </Grid>
-        <Button Command="{Binding ViewCommand}" CommandParameter="{Binding .}" BackgroundColor="Transparent" Padding="0" MinimumHeightRequest="68" SemanticProperties.Description="{Binding ViewDescription}"/>
-        <ImageButton Grid.Column="1" Source="journal_add.svg" Command="{Binding AttachCommand}" CommandParameter="{Binding .}" BackgroundColor="Transparent" WidthRequest="48" HeightRequest="48" Padding="12" VerticalOptions="Center" SemanticProperties.Description="{Binding CardDescription}"/>
-        <ImageButton Grid.Column="2" Source="itinerary_menu.svg" Command="{Binding MoreCommand}" CommandParameter="{Binding .}" BackgroundColor="Transparent" WidthRequest="48" HeightRequest="48" Padding="12" VerticalOptions="Center" SemanticProperties.Description="{Binding MenuDescription}"/>
-       </Grid>
-      </Border>
-     </DataTemplate>
-    </BindableLayout.ItemTemplate>
-   </VerticalStackLayout>
-   <Button Text="{Binding DocumentsAction}" Command="{Binding DocumentsCommand}" Style="{StaticResource EditorialSecondaryButton}"/>
-   <Label Text="{Binding LocalNotice}" Style="{StaticResource EditorialCaption}"/>
-   <Label Text="{Binding ImportNotice}" IsVisible="{Binding HasImportNotice}" Style="{StaticResource EditorialCaption}"/>
-   <BoxView HeightRequest="1" Color="{StaticResource EditorialLine}" Margin="0,8"/>
-   <Button Text="{Binding OfflineAction}" Command="{Binding PrepareOfflineCommand}" Style="{StaticResource EditorialSecondaryButton}" BackgroundColor="{StaticResource AccentSoft}"/>
-   <Label Text="{Binding OfflineStatus}" Style="{StaticResource EditorialCaption}"/>
-   <Label Text="{Binding OfflineScope}" Style="{StaticResource EditorialCaption}"/>
-   <Button Text="{Binding ReviewAction}" Command="{Binding ReviewCommand}" Style="{StaticResource EditorialSecondaryButton}"/>
-  </VerticalStackLayout>
- </ScrollView>
- </Grid>
+             xmlns:vm="clr-namespace:TravelCompanion.Mobile.ViewModels"
+             xmlns:services="clr-namespace:TravelCompanion.Mobile.Services"
+             x:Class="TravelCompanion.Mobile.Pages.TripFolderPanel" x:DataType="vm:TripPreparationViewModel"
+             BackgroundColor="{StaticResource KyotoLeaf}">
+    <Grid RowDefinitions="Auto,*">
+        <Border Style="{StaticResource ErrorPanel}" Margin="26,12,26,0" IsVisible="{Binding HasError}">
+            <VerticalStackLayout Spacing="8">
+                <Label x:Name="PreparationError" Text="{Binding ErrorMessage}" Style="{StaticResource KyotoBody}"/>
+                <Button Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                        Command="{Binding LoadPreparationCommand}" IsEnabled="{Binding IsNotBusy}" Style="{StaticResource KyotoSecondary}"/>
+            </VerticalStackLayout>
+        </Border>
+        <ScrollView Grid.Row="1" VerticalScrollBarVisibility="Never">
+            <VerticalStackLayout Padding="26,26,26,20" Spacing="0">
+                <Label Text="{Binding FolderTitle}" Style="{StaticResource KyotoTitle}"/>
+                <Label Text="{Binding FolderSubtitle}" Style="{StaticResource KyotoBody}" TextColor="{StaticResource KyotoSepia}" Margin="0,10,0,36"/>
+                <Label Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}" Style="{StaticResource KyotoCaption}" Margin="0,0,0,10"/>
+                <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" Color="{StaticResource KyotoCedar}"/>
+                <BoxView HeightRequest="1" Color="{StaticResource KyotoLine}"/>
+                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Items}" IsEnabled="{Binding CanSave}" Spacing="0">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PreparationRow">
+                            <Grid ColumnDefinitions="*,48" RowDefinitions="Auto,1" MinimumHeightRequest="83">
+                                <Grid ColumnDefinitions="28,*" ColumnSpacing="16" Padding="0,12" MinimumHeightRequest="82" InputTransparent="True">
+                                    <Image Source="{Binding FolderIcon}" WidthRequest="24" HeightRequest="24" AutomationProperties.IsInAccessibleTree="False"/>
+                                    <VerticalStackLayout Grid.Column="1" Spacing="5" VerticalOptions="Center">
+                                        <Label Text="{Binding FolderLabel}" Style="{StaticResource KyotoBody}" TextColor="{StaticResource KyotoInk}"
+                                               FontFamily="OpenSansSemibold" AutomationProperties.IsInAccessibleTree="False"/>
+                                        <Label Text="{Binding FolderDetail}" Style="{StaticResource KyotoCaption}" TextColor="{StaticResource KyotoSepia}"
+                                               MaxLines="2" LineBreakMode="TailTruncation" AutomationProperties.IsInAccessibleTree="False"/>
+                                    </VerticalStackLayout>
+                                </Grid>
+                                <Button Command="{Binding RowCommand}" CommandParameter="{Binding .}" BackgroundColor="Transparent" Padding="0"
+                                        MinimumHeightRequest="82" SemanticProperties.Description="{Binding RowDescription}"/>
+                                <ImageButton Grid.Column="1" Source="{Binding IconSource}" Command="{Binding IconCommand}" CommandParameter="{Binding .}"
+                                             Style="{StaticResource KyotoIcon}" Padding="14" VerticalOptions="Center" SemanticProperties.Description="{Binding IconDescription}"/>
+                                <BoxView Grid.Row="1" Grid.ColumnSpan="2" Color="{StaticResource KyotoLine}"/>
+                            </Grid>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </VerticalStackLayout>
+                <Button Text="{Binding FolderDocumentsAction}" Command="{Binding DocumentsCommand}" IsEnabled="{Binding IsNotBusy}"
+                        Style="{StaticResource KyotoLink}" TextColor="{StaticResource KyotoInk}" FontSize="15" MinimumHeightRequest="79"
+                        ImageSource="kyoto_add.png" ContentLayout="Right,12"/>
+                <Border StrokeThickness="0" StrokeShape="RoundRectangle 14" BackgroundColor="{StaticResource KyotoPaper}" Padding="4,14,16,14">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4" MinimumHeightRequest="71">
+                        <ImageButton Source="kyoto_folder_download.png" Style="{StaticResource KyotoIcon}"
+                                     Command="{Binding PrepareOfflineCommand}" IsEnabled="{Binding IsNotBusy}"
+                                     IsVisible="{Binding CanPrepareOffline}" VerticalOptions="Center"
+                                     SemanticProperties.Description="{Binding OfflineAction}"/>
+                        <VerticalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
+                            <Label Text="{Binding OfflineHeading}" Style="{StaticResource KyotoBody}" FontFamily="OpenSansSemibold"
+                                   TextColor="{StaticResource KyotoInk}" SemanticProperties.HeadingLevel="Level2"/>
+                            <Label Text="{Binding OfflineStatus}" Style="{StaticResource KyotoCaption}" TextColor="{StaticResource KyotoSepia}"/>
+                        </VerticalStackLayout>
+                    </Grid>
+                </Border>
+                <VerticalStackLayout Spacing="10" Margin="0,14,0,0">
+                    <Button Text="{Binding OfflineAction}" Command="{Binding PrepareOfflineCommand}" IsEnabled="{Binding IsNotBusy}"
+                            IsVisible="{Binding CanPrepareOffline}" Style="{StaticResource KyotoSecondary}"/>
+                    <Label Text="{Binding OfflineScope}" Style="{StaticResource KyotoCaption}"/>
+                    <Label Text="{Binding LocalNotice}" Style="{StaticResource KyotoCaption}"/>
+                    <Label Text="{Binding Summary}" Style="{StaticResource KyotoCaption}"/>
+                    <Label Text="{Binding ImportNotice}" IsVisible="{Binding HasImportNotice}" Style="{StaticResource KyotoCaption}"/>
+                    <Button Text="{Binding ReviewAction}" Command="{Binding ReviewCommand}" Style="{StaticResource KyotoLink}" IsEnabled="{Binding IsNotBusy}"/>
+                </VerticalStackLayout>
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
 </ContentView>

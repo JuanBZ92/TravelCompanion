@@ -3,22 +3,46 @@ using TravelCompanion.Mobile.Services;
 
 namespace TravelCompanion.Mobile.Pages;
 
+/// <summary>Outlined Bodoni wordmark and copper rule from the Kyoto 2.0 header.</summary>
+public sealed class KyotoMasthead : Image
+{
+    public KyotoMasthead()
+    {
+        Source = "kyoto_wordmark.png";
+        WidthRequest = 146;
+        HeightRequest = 37;
+        HorizontalOptions = LayoutOptions.Start;
+        VerticalOptions = LayoutOptions.Center;
+        SemanticProperties.SetDescription(this, "YUKU Japan");
+    }
+}
+
 /// <summary>Shared editorial controls for travel pages. Interactive controls keep a 48 dp touch target.</summary>
 internal static class EditorialUi
 {
-    public static Color Paper => Resource("Mist", "#F8F3ED");
-    public static Color Surface => Resource("EditorialSurface", "#FFFCF8");
-    public static Color Ink => Resource("Ink", "#1A1714");
-    public static Color Muted => Resource("EditorialMuted", "#71675D");
-    public static Color Accent => Resource("Accent", "#3D3329");
-    public static Color Line => Resource("EditorialLine", "#E5DDD3");
+    public static Color Paper => Resource("KyotoLeaf", "#FFFAF2");
+    public static Color Surface => Resource("KyotoPaper", "#F8F1E5");
+    public static Color Ink => Resource("KyotoInk", "#412E24");
+    public static Color Muted => Resource("KyotoSepia", "#705B4B");
+    public static Color Accent => Resource("KyotoCedar", "#8C6250");
+    public static Color Line => Resource("KyotoLine", "#DECEB7");
+    public static Color Selection => Resource("KyotoLinen", "#EFE1CF");
     public static Color Gold => Resource("Gold", "#B8956A");
     public static string TextResource(string key) => LocalizationResourceManager.Instance[key];
 
+    public static double MapSheetBodyHeight(double available, bool locked = false)
+    {
+        // The fixed handle, 48 dp actions and divider occupy 105 dp. Keep the
+        // text scrollable and reserve at least half the viewport for the map.
+        const int controls = 105;
+        var sheet = Math.Min(locked ? 283 : 306, available * .46);
+        return Math.Max(68, sheet - controls);
+    }
+
     public static Label Text(string text, double size = 16) => new()
     {
-        Text = text, FontSize = size, TextColor = Muted, LineHeight = 1.2,
-        LineBreakMode = LineBreakMode.WordWrap
+        Style = (Style)Application.Current!.Resources["KyotoBody"],
+        Text = text, FontSize = size, TextColor = Muted
     };
 
     public static Label Heading(string text, double size = 30,
@@ -41,10 +65,8 @@ internal static class EditorialUi
     {
         var button = new Button
         {
-            Text = text, MinimumHeightRequest = 48, MinimumWidthRequest = 48,
-            FontSize = 15, CornerRadius = 14, Padding = new Thickness(16, 12),
-            BackgroundColor = primary ? Accent : Colors.Transparent,
-            TextColor = primary ? Colors.White : Ink
+            Text = text,
+            Style = (Style)Application.Current!.Resources[primary ? "KyotoPrimary" : "KyotoTextAction"]
         };
         button.Clicked += async (_, _) => await RunAsync(button, action);
         return button;
@@ -54,9 +76,7 @@ internal static class EditorialUi
     {
         var button = new ImageButton
         {
-            Source = source, WidthRequest = 48, HeightRequest = 48,
-            MinimumHeightRequest = 48, MinimumWidthRequest = 48,
-            Padding = 12, BackgroundColor = Colors.Transparent
+            Source = source, Style = (Style)Application.Current!.Resources["KyotoIcon"]
         };
         SemanticProperties.SetDescription(button, description);
         ToolTipProperties.SetText(button, description);

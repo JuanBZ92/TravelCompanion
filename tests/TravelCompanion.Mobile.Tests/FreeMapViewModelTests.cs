@@ -75,7 +75,7 @@ public sealed class FreeMapViewModelTests
     private static readonly FreeMapMarkerDto Locked = new("locked", 35, 139, FreeMapMarkerAccess.Locked, null);
 
     [Fact]
-    public async Task Reconnecting_while_Maps_is_open_refreshes_Kyoto_without_losing_the_sheet_or_disabling_filters()
+    public async Task Reconnecting_while_Maps_is_open_refreshes_Kyoto_without_losing_the_sheet_or_other_markers()
     {
         using var f = await Fixture.CreateAsync(warm: false);
         var vm = f.ViewModel;
@@ -100,13 +100,11 @@ public sealed class FreeMapViewModelTests
         Assert.Equal("Updated temple", vm.SelectedRecommendation?.Title);
         Assert.False(vm.IsBusy);
         vm.CloseSelectionCommand.Execute(null);
-        vm.FilterCommand.Execute(FreeMapMarkerAccess.Locked);
         vm.SelectMarker(Locked);
         Assert.True(vm.IsLockedSelection);
         await f.Store.InvalidateCatalogAsync();
-        Assert.True(vm.IsPassFilter);
+        Assert.True(vm.HasVisiblePassMarkers);
         Assert.True(vm.IsLockedSelection);
-        vm.FilterCommand.Execute(FreeMapMarkerAccess.Unlocked);
         vm.SelectMarker(updated);
         Assert.Equal(updated, vm.SelectedMarker);
         Assert.False(vm.HasError);
@@ -134,7 +132,7 @@ public sealed class FreeMapViewModelTests
         });
         await f.Store.InvalidateCatalogAsync();
         await refreshing.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.True(vm.IsPassFilter);
+        Assert.True(vm.HasVisiblePassMarkers);
         Assert.False(vm.HasSelection);
         late.SetResult(initial);
         Assert.Null(await shared);
@@ -255,7 +253,7 @@ public sealed class FreeMapViewModelTests
         await vm.LoadCommand.ExecuteAsync(null);
         Assert.True(vm.IsCityPickerOpen);
         Assert.False(vm.ShowMapSummary);
-        Assert.True(vm.IsPassFilter);
+        Assert.True(vm.HasVisiblePassMarkers);
         Assert.Equal(3, vm.CityOptions.Count);
         var current = Assert.Single(vm.CityOptions, option => option.IsCurrent);
         Assert.Equal(City, current.City);
@@ -283,7 +281,7 @@ public sealed class FreeMapViewModelTests
         Assert.Equal(2, f.Api.CityRequests);
         f.Api.FetchCity = () => Task.FromResult<FreeMapPreviewDto?>(Preview with { City = Osaka, Markers = [Free], UnlockedCount = 1 });
         vm.ChooseCityCommand.Execute(Osaka);
-        Assert.True(vm.IsFreeFilter);
+        Assert.Equal(Free, Assert.Single(vm.VisibleMarkers));
         Assert.False(vm.IsCityPickerOpen);
         Assert.Equal(Osaka, vm.Preview?.City);
         Assert.Equal(3, f.Api.CityRequests);
@@ -319,7 +317,7 @@ public sealed class FreeMapViewModelTests
     [Theory]
     [InlineData("es", "Ver 2 lugares gratis")]
     [InlineData("en-US", "See 2 free places")]
-    public async Task Explore_free_closes_the_locked_sheet_and_selects_the_free_filter(string culture, string label)
+    public async Task Explore_free_focuses_a_free_place_without_removing_locked_markers(string culture, string label)
     {
         using var f = await Fixture.CreateAsync(warm: false);
         var resources = LocalizationResourceManager.Instance;
@@ -331,16 +329,19 @@ public sealed class FreeMapViewModelTests
                 { Markers = [Free, Locked, Free with { MarkerKey = "second" }], UnlockedCount = 2, LockedCount = 1 });
             var vm = f.ViewModel;
             await vm.LoadCommand.ExecuteAsync(null);
-            vm.FilterCommand.Execute(FreeMapMarkerAccess.Locked);
             vm.SelectMarker(Locked);
             Assert.Equal(label, vm.ExploreFreeText);
             Assert.Contains(City.Name, vm.LockedHelpText);
             Assert.Contains("2", vm.LockedHelpText);
             await vm.ExploreFreeCommand.ExecuteAsync(null);
-            Assert.True(vm.IsFreeFilter);
-            Assert.False(vm.HasSelection);
+            Assert.Equal(Free, vm.SelectedMarker);
+            Assert.True(vm.IsUnlockedSelection);
             Assert.False(vm.IsCityPickerOpen);
-            Assert.Equal(2, vm.VisibleMarkers.Count);
+            Assert.Equal(3, vm.VisibleMarkers.Count);
+            vm.SelectNextMarkerCommand.Execute(null);
+            Assert.Equal("second", vm.SelectedMarker?.MarkerKey);
+            vm.CloseSelectionCommand.Execute(null);
+            Assert.Contains(Locked, vm.VisibleMarkers);
             Assert.Equal(1, f.Api.CityRequests);
         }
         finally { resources.SetCulture(previous); }
@@ -461,7 +462,7 @@ public sealed class FreeMapViewModelTests
         await vm.LoadCommand.ExecuteAsync(null);
         vm.SelectMarker(Free);
         var pending = new PendingItineraryActionStore();
-        var map = new MapViewModel(f.Sessions, new(), pending, f.Api, NullLogger<MapViewModel>.Instance);
+        var map = new MapViewModel(f.Sessions, new(), pending, f.Api, new(f.Sessions, f.Api), NullLogger<MapViewModel>.Instance);
         using var services = new ServiceCollection().AddSingleton(map).BuildServiceProvider();
         var previous = MauiProgram.Services;
         var opened = 0;
@@ -508,7 +509,7 @@ public sealed class FreeMapViewModelTests
         f.Api.FetchBuilderSetup = () => Task.FromResult<BuilderTripSetupDto?>(
             new(false, null, 0, start, start.AddDays(6), "japan", "Asia/Tokyo", []));
         var pending = new PendingItineraryActionStore();
-        var map = new MapViewModel(f.Sessions, new(), pending, f.Api, NullLogger<MapViewModel>.Instance);
+        var map = new MapViewModel(f.Sessions, new(), pending, f.Api, new(f.Sessions, f.Api), NullLogger<MapViewModel>.Instance);
         var store = new BuilderTripStore(f.Api, f.Sessions, f.Cache, new(), NullLogger<BuilderTripStore>.Instance);
         BuilderSetupViewModel? setup = null;
         BuilderSetupNavigation.OnOpen = () =>
@@ -547,7 +548,7 @@ public sealed class FreeMapViewModelTests
             Value = new(DateTimeOffset.UtcNow, new(Place.DestinationId, "Tokyo", "tokyo", "JP", "", ""),
                 new(f.Session.UserId, "", "", [], [], [], []), [Place], [], null)
         };
-        var map = new MapViewModel(f.Sessions, bootstrap, pending, f.Api, NullLogger<MapViewModel>.Instance);
+        var map = new MapViewModel(f.Sessions, bootstrap, pending, f.Api, new(f.Sessions, f.Api), NullLogger<MapViewModel>.Instance);
         await map.EnsureLoadedAsync();
         await map.AddToItineraryCommand.ExecuteAsync(Place);
         var navigation = Assert.Single(Shell.Current.Navigations);
@@ -573,7 +574,7 @@ public sealed class FreeMapViewModelTests
         await vm.LoadCommand.ExecuteAsync(null);
         vm.SelectMarker(Free);
         var pending = new PendingItineraryActionStore();
-        var map = new MapViewModel(f.Sessions, new(), pending, f.Api, NullLogger<MapViewModel>.Instance);
+        var map = new MapViewModel(f.Sessions, new(), pending, f.Api, new(f.Sessions, f.Api), NullLogger<MapViewModel>.Instance);
         using var services = new ServiceCollection().AddSingleton(map).BuildServiceProvider();
         var previous = MauiProgram.Services;
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -628,7 +629,7 @@ public sealed class FreeMapViewModelTests
     }
 
     [Fact]
-    public async Task Mixed_map_restores_both_types_on_second_tap_and_on_city_change()
+    public async Task Mixed_map_retains_both_types_across_selections_and_city_changes()
     {
         using var f = await Fixture.CreateAsync(warm: false);
         f.Api.FetchCities = () => Task.FromResult<IReadOnlyList<FreeMapCityDto>?>([City, Kyoto]);
@@ -636,18 +637,13 @@ public sealed class FreeMapViewModelTests
         f.Api.FetchCity = () => Task.FromResult<FreeMapPreviewDto?>(mixed);
         var vm = f.ViewModel;
         await vm.LoadCommand.ExecuteAsync(null);
-        foreach (var filter in new[] { FreeMapMarkerAccess.Unlocked, FreeMapMarkerAccess.Locked })
-        {
-            Assert.True(vm.HasVisiblePassMarkers);
-            vm.FilterCommand.Execute(filter);
-            Assert.Equal(filter == FreeMapMarkerAccess.Locked, vm.HasVisiblePassMarkers);
-            Assert.Equal(filter, Assert.Single(vm.VisibleMarkers).Access);
-            vm.FilterCommand.Execute(filter);
-            Assert.False(vm.IsFreeFilter || vm.IsPassFilter);
-            Assert.Equal([Free, Locked], vm.VisibleMarkers);
-        }
+        Assert.True(vm.HasVisiblePassMarkers);
+        Assert.Equal([Free, Locked], vm.VisibleMarkers);
+        vm.SelectMarker(Locked);
+        await vm.ExploreFreeCommand.ExecuteAsync(null);
+        Assert.Equal(Free, vm.SelectedMarker);
+        Assert.Equal([Free, Locked], vm.VisibleMarkers);
         Assert.Equal(1, f.Api.CityRequests);
-        vm.FilterCommand.Execute(FreeMapMarkerAccess.Unlocked);
         f.Api.FetchCity = () => Task.FromResult<FreeMapPreviewDto?>(mixed with { City = Kyoto });
         vm.SelectedCity = Kyoto;
         Assert.Equal([Free, Locked], vm.VisibleMarkers);
@@ -660,12 +656,14 @@ public sealed class FreeMapViewModelTests
         Assert.Empty(vm.SelectedDescription);
         Assert.Empty(Shell.Current.Navigations);
         await vm.ExploreFreeCommand.ExecuteAsync(null);
-        Assert.Equal(Free, Assert.Single(vm.VisibleMarkers));
+        Assert.Equal(Free, vm.SelectedMarker);
+        Assert.True(vm.TryCloseOverlay());
         Assert.False(vm.HasSelection);
+        Assert.Equal([Free, Locked], vm.VisibleMarkers);
     }
 
     [Fact]
-    public async Task Filter_controls_all_markers_position_and_arrows_without_reloading()
+    public async Task Arrows_stay_within_the_selected_access_type_without_reloading()
     {
         using var f = await Fixture.CreateAsync(warm: false);
         var other = Free with { MarkerKey = "other", Recommendation = Place with { Title = "Other" } };
@@ -681,12 +679,7 @@ public sealed class FreeMapViewModelTests
         vm.SelectPreviousMarkerCommand.Execute(null);
         Assert.Equal(other, vm.SelectedMarker);
         Assert.Equal("2 / 2", vm.SelectedMarkerPosition);
-        var changes = new List<string?>();
-        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
-        vm.FilterCommand.Execute(FreeMapMarkerAccess.Locked);
-        Assert.Contains(nameof(vm.VisibleMarkers), changes);
-        Assert.Equal([Locked, next], vm.VisibleMarkers);
-        Assert.False(vm.HasSelection);
+        Assert.Equal([Free, Locked, other, next], vm.VisibleMarkers);
         vm.SelectMarker(next);
         vm.SelectNextMarkerCommand.Execute(null);
         Assert.Equal(Locked, vm.SelectedMarker);
@@ -698,7 +691,7 @@ public sealed class FreeMapViewModelTests
         });
         await vm.RefreshCommand.ExecuteAsync(null);
         Assert.False(vm.HasSelection);
-        Assert.Equal(next, Assert.Single(vm.VisibleMarkers));
+        Assert.Equal([Free, next], vm.VisibleMarkers);
     }
 
     [Fact]
@@ -820,14 +813,12 @@ public sealed class FreeMapViewModelTests
 
             FreeMapPinStyle Style(FreeMapMarkerDto marker) =>
                 FreeMapPinStyle.For(marker.Access, vm.SelectedMarker?.MarkerKey == marker.MarkerKey);
-            Assert.Equal(freeCount, vm.FreeCountText);
-            Assert.Equal(passCount, vm.PassCountText);
+            Assert.Equal($"{freeCount} · {passCount}", Assert.Single(vm.CityOptions).CountText);
             Assert.False(vm.HasNoMarkers);
             Assert.Equal("pin_free", Style(free).ImageName);
             Assert.Equal("pin_pass", Style(locked).ImageName);
             Assert.True(Style(free).Priority > Style(locked).Priority);
 
-            Assert.False(vm.IsFreeFilter || vm.IsPassFilter);
             Assert.Equal([free, locked], vm.VisibleMarkers);
             vm.SelectMarker(locked);
             Assert.True(vm.IsLockedSelection);
@@ -837,11 +828,7 @@ public sealed class FreeMapViewModelTests
             Assert.Equal(place, vm.SelectedRecommendation);
             vm.SelectNextMarkerCommand.Execute(null);
             Assert.Equal(free, vm.SelectedMarker);
-            var preview = vm.Preview;
-            vm.FilterCommand.Execute(FreeMapMarkerAccess.Locked);
-            Assert.Same(preview, vm.Preview);
-            Assert.False(vm.HasSelection);
-            Assert.Equal(locked, Assert.Single(vm.VisibleMarkers));
+            Assert.Equal([free, locked], vm.VisibleMarkers);
             vm.SelectMarker(locked);
             Assert.Equal("pin_free", Style(free).ImageName);
             Assert.Equal("pin_pass_selected", Style(locked).ImageName);
@@ -850,7 +837,6 @@ public sealed class FreeMapViewModelTests
             Assert.Null(vm.SelectedRecommendation);
             vm.SelectPreviousMarkerCommand.Execute(null);
             Assert.Equal(locked, vm.SelectedMarker);
-            vm.FilterCommand.Execute(FreeMapMarkerAccess.Unlocked);
             vm.SelectMarker(free);
             Assert.Equal("pin_pass", Style(locked).ImageName);
             Assert.Equal("pin_free_selected", Style(free).ImageName);
@@ -878,7 +864,7 @@ public sealed class FreeMapViewModelTests
             Preview with { LockedCount = 1, Markers = [locked] });
         await vm.RefreshCommand.ExecuteAsync(null);
         Assert.False(vm.HasSelection);
-        Assert.True(vm.IsPassFilter);
+        Assert.True(vm.HasVisiblePassMarkers);
         vm.SelectMarker(locked);
         Assert.Null(vm.SelectedRecommendation);
         Assert.Equal("pin_pass_selected", FreeMapPinStyle.For(vm.SelectedMarker!.Access, true).ImageName);
@@ -888,8 +874,8 @@ public sealed class FreeMapViewModelTests
         Assert.Null(vm.SelectedRecommendation);
         vm.CloseSelectionCommand.Execute(null);
         Assert.True(vm.HasMarkers);
-        Assert.False(vm.FilterCommand.CanExecute(FreeMapMarkerAccess.Unlocked));
-        Assert.StartsWith("0 ", vm.FreeCountText);
+        Assert.False(vm.CanExploreFree);
+        Assert.StartsWith("0 ", Assert.Single(vm.CityOptions).CountText);
         fixture.Api.FetchCity = () => Task.FromResult<FreeMapPreviewDto?>(Preview);
         await vm.RefreshCommand.ExecuteAsync(null);
         Assert.True(vm.HasNoMarkers);

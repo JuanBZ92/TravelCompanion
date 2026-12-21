@@ -162,7 +162,7 @@ public sealed class CatalogAccessTests : IDisposable
         };
         var bootstrap = new MobileBootstrapStore { Value = full };
         var discover = new MobileDiscoverStore(api, session, new(), new(), NullLogger<MobileDiscoverStore>.Instance, bootstrap);
-        var map = new MapViewModel(session, bootstrap, new(), api, NullLogger<MapViewModel>.Instance);
+        var map = new MapViewModel(session, bootstrap, new(), api, new(session, api), NullLogger<MapViewModel>.Instance);
         await map.EnsureLoadedAsync();
         Assert.Equal(3, map.MapRecommendations.Count);
         Assert.Equal(3, (await discover.RefreshAsync(account.Token))!.Recommendations.Count);
@@ -195,6 +195,36 @@ public sealed class CatalogAccessTests : IDisposable
         Assert.False(session.HasKnownValidAccess);
         Assert.False(new AuthSessionService().HasKnownValidAccess);
         Assert.Null(await store.GetCachedAsync());
+    }
+
+    [Theory]
+    [InlineData(ApiCallStatus.NotFound)]
+    [InlineData(ApiCallStatus.Forbidden)]
+    [InlineData(ApiCallStatus.Unauthorized)]
+    [InlineData(ApiCallStatus.TransientFailure)]
+    public async Task Booking_keeps_personal_notes_but_withdraws_cached_editorial_on_denial(ApiCallStatus status)
+    {
+        await session.SaveAsync(account);
+        Connectivity.Current.NetworkAccess = NetworkAccess.Internet;
+        var full = Snapshot(account.UserId, account.TripId!.Value, DateTimeOffset.UtcNow.AddHours(1));
+        var api = new TravelCompanionApiClient
+        {
+            PlaceDetail = (_, _) => Task.FromResult(new ApiCallResult<RecommendationDto>(status))
+        };
+        var disk = new OfflineCacheService();
+        var links = new ReservationDocumentLinkStore(disk, session);
+        var detail = new ScheduleItemDetailViewModel(api, session, new() { Value = full }, disk,
+            new(disk, session, api, links), links);
+        var item = MobileSyncFixture.Item("Personal", 8) with
+        {
+            Owner = ItineraryItemOwner.Traveler, RecommendationId = full.Recommendations[0].Id,
+            PlanningKind = ScheduleItemKind.ConfirmedReservation, Notes = "Personal", CuratedNotes = "Editorial"
+        };
+        detail.ApplyQueryAttributes(new Dictionary<string, object> { ["ScheduleItem"] = item });
+        Assert.Equal("Personal", detail.NotesText);
+        Assert.Equal(status == ApiCallStatus.TransientFailure ? "Editorial" : "", detail.CuratedNotes);
+        Assert.Equal(status != ApiCallStatus.Unauthorized, session.HasKnownValidAccess);
+        Assert.Equal(status == ApiCallStatus.Forbidden, CatalogAccess.Denial(account.UserId, account.TripId).Length > 0);
     }
 
     [Fact]
@@ -255,7 +285,7 @@ public sealed class CatalogAccessTests : IDisposable
             }
         };
         Connectivity.Current.NetworkAccess = NetworkAccess.None;
-        var map = new MapViewModel(session, bootstrap, new(), api, NullLogger<MapViewModel>.Instance);
+        var map = new MapViewModel(session, bootstrap, new(), api, new(session, api), NullLogger<MapViewModel>.Instance);
         await map.EnsureLoadedAsync();
         Connectivity.Current.NetworkAccess = NetworkAccess.Internet;
         map.SearchText = "Sakura";
@@ -301,7 +331,7 @@ public sealed class CatalogAccessTests : IDisposable
         var expiring = full.Recommendations[0];
         var bootstrap = new MobileBootstrapStore { Value = full };
         var api = new TravelCompanionApiClient();
-        MapViewModel NewMap() => new(session, bootstrap, new(), api, NullLogger<MapViewModel>.Instance);
+        MapViewModel NewMap() => new(session, bootstrap, new(), api, new(session, api), NullLogger<MapViewModel>.Instance);
         var map = NewMap();
         await map.EnsureLoadedAsync();
         await map.SelectRecommendationCommand.ExecuteAsync(expiring);

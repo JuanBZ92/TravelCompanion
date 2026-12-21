@@ -13,39 +13,59 @@ public sealed partial class ScheduleItemDetailViewModel(
     TripDocumentStore documents,
     ReservationDocumentLinkStore documentLinks) : ViewModelBase, IQueryAttributable
 {
+    private readonly long contextVersion = sessionService.ContextVersion;
+    internal bool IsCurrent => sessionService.HasSession && sessionService.CurrentTripId.HasValue
+        && sessionService.ContextVersion == contextVersion;
     private ScheduleItemDto? _scheduleItem;
     private string? personalNote;
     public async Task RefreshJournalAsync()
     {
         var item = ScheduleItem;
-        if (item is null) return;
+        if (item is null || !IsCurrent) return;
         try
         {
             var store = MauiProgram.Services.GetRequiredService<JournalStore>();
             var scope = store.Scope();
             var entries = await store.LoadAsync(scope, [item], false, default);
-            if (!store.IsCurrent(scope) || ScheduleItem?.Id != item.Id) return;
+            if (!IsCurrent || !store.IsCurrent(scope) || !ReferenceEquals(ScheduleItem, item)) return;
             personalNote = entries.FirstOrDefault(x => x.Note.ActivityId == item.Id)?.Text ?? "";
             OnPropertyChanged(nameof(NotesText)); OnPropertyChanged(nameof(HasNotes));
         }
         catch (OperationCanceledException) { }
+        catch (IOException) { /* Keep the note that came with the itinerary. */ }
     }
     [RelayCommand]
     private async Task OpenJournalAsync()
     {
-        if (ScheduleItem is not { } item) return;
-        var store = MauiProgram.Services.GetRequiredService<JournalStore>();
-        var scope = store.Scope();
-        var entries = await store.LoadAsync(scope, [item], false, default);
-        var memory = entries.FirstOrDefault(x => x.Note.ActivityId == item.Id)
-            ?? new JournalMemory(new(item.Id, scope.TripId, item.Title, item.City, item.Date, "", 0, DateTimeOffset.UtcNow));
-        await Shell.Current.Navigation.PushModalAsync(new Pages.JournalMemoryPage(scope, memory, item));
+        if (!IsCurrent || ScheduleItem is not { } item) return;
+        try
+        {
+            var store = MauiProgram.Services.GetRequiredService<JournalStore>();
+            var scope = store.Scope();
+            var entries = await store.LoadAsync(scope, [item], false, default);
+            if (!IsCurrent || !store.IsCurrent(scope) || !ReferenceEquals(ScheduleItem, item)) return;
+            var memory = entries.FirstOrDefault(x => x.Note.ActivityId == item.Id)
+                ?? new JournalMemory(new(item.Id, scope.TripId, item.Title, item.City, item.Date, "", 0, DateTimeOffset.UtcNow));
+            await Shell.Current.Navigation.PushModalAsync(new Pages.JournalMemoryPage(scope, memory, item));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception)
+        {
+            var text = LocalizationResourceManager.Instance;
+            if (IsCurrent) await Shell.Current.DisplayAlertAsync(text["KyotoDiary"], text["JournalRefreshError"], text["UxOk"]);
+        }
     }
     private ReservationDocumentLink? _documentLink;
-    public bool HasLinkedDocument => _documentLink is not null;
-    public string LinkedDocumentTitle => _documentLink?.Title ?? string.Empty;
-    public bool CanLinkDocument => ScheduleItem is not null && sessionService.HasKnownValidAccess
+    private LocalTripDocument? _linkedLocal;
+    public bool HasLinkedDocument => IsCurrent && TripDayOverview.CanOpenDocument(_documentLink, _linkedLocal, sessionService.HasCuratedDocs);
+    public string LinkedDocumentTitle => HasLinkedDocument ? _documentLink!.Title : string.Empty;
+    public bool CanLinkDocument => IsCurrent && ScheduleItem is not null && sessionService.HasKnownValidAccess
         && (documents.CanAttach || sessionService.HasCuratedDocs);
+    public bool CanEditItem => IsCurrent && ScheduleItem is { IsTravelerOwned: true }
+        && !sessionService.IsFreeMapPreview && sessionService.CanEditItinerary;
+    public bool CanPlanRoute => IsCurrent && ScheduleItem is { HasExactTime: true } item
+        && item.Id != Guid.Empty && sessionService.CanCalculateRoutes
+        && (HasCoordinates || !string.IsNullOrWhiteSpace(item.ProviderPlaceId));
     private string _curatedNotes = string.Empty;
     public string CuratedNotes
     {
@@ -85,8 +105,8 @@ public sealed partial class ScheduleItemDetailViewModel(
                 personalNote = null;
                 SetEditorialRecommendation(null);
                 _documentLink = null;
-                OnPropertyChanged(nameof(HasLinkedDocument));
-                OnPropertyChanged(nameof(LinkedDocumentTitle));
+                _linkedLocal = null;
+                NotifyAccess(force: true);
                 OnPropertyChanged(nameof(ReservationReferenceLabel));
                 OnPropertyChanged(nameof(HasReservationReference));
                 OnPropertyChanged(nameof(ReservationTimeLabel));
@@ -99,7 +119,6 @@ public sealed partial class ScheduleItemDetailViewModel(
                 OnPropertyChanged(nameof(NotesText));
                 OnPropertyChanged(nameof(HasNotes));
                 OnPropertyChanged(nameof(HasAddress));
-                OnPropertyChanged(nameof(CanLinkDocument));
             }
         }
     }
@@ -139,14 +158,19 @@ public sealed partial class ScheduleItemDetailViewModel(
             return ScheduleStayDateFormatter.Detailed(item);
         }
 
-        var startDate = item.Date.ToString("dddd d MMMM");
+        var startDate = item.Date.ToString(LocalizationResourceManager.Instance["KyotoVisitDateFormat"]);
         if (!item.HasExactTime) return $"{startDate} · {TripDayOverview.PeriodLabel(item.EffectivePeriodKey)}";
         return item.HasEnd
             ? $"{startDate} · {item.StartsAt:HH\\:mm} - {item.EndLabel}"
             : $"{startDate} · {item.StartsAt:HH\\:mm}";
     }
 
-    public string ReservationTypeLabel => ScheduleItem is { } item ? TripDayOverview.TypeLabel(item) : string.Empty;
+    public string ReservationTypeLabel => ScheduleItem switch
+    {
+        { IsConfirmedReservation: true, Type: ReservationType.Event } => LocalizationResourceManager.Instance["DayActivityReservation"],
+        { } item => TripDayOverview.TypeLabel(item),
+        _ => string.Empty
+    };
     public bool HasTransfer => !string.IsNullOrWhiteSpace(ScheduleItem?.TransferDestinationCity);
     public string TransferLabel => HasTransfer && ScheduleItem is { } item
         ? string.Format(LocalizationResourceManager.Instance["ItemTransferChoice"], item.City, item.TransferDestinationCity)
@@ -165,37 +189,67 @@ public sealed partial class ScheduleItemDetailViewModel(
     public bool HasNotes => !string.IsNullOrWhiteSpace(NotesText);
     public bool HasAddress => ScheduleItem is not null && !string.IsNullOrWhiteSpace(ScheduleItem.Address);
 
+    internal async Task<(TripScheduleDto Schedule, TodayHotelBaseDto? Hotel)?> GetRouteContextAsync(BuilderTripStore builder)
+    {
+        if (!CanPlanRoute || ScheduleItem is not { } item) return null;
+        bool Current() => CanPlanRoute && ReferenceEquals(ScheduleItem, item);
+        var schedule = (await bootstrapStore.GetCachedAsync())?.Value.Schedule;
+        if (!Current() || schedule is null || schedule.TripId != sessionService.CurrentTripId
+            || !schedule.Items.Any(row => row.Id == item.Id && row.Date == item.Date && row.StartsAt == item.StartsAt)) return null;
+
+        TodayHotelBaseDto? hotel = null;
+        if (sessionService.IsBuilder && await sessionService.GetTokenAsync() is { } token)
+        {
+            if (!Current()) return null;
+            var setup = await builder.GetAsync(token);
+            if (!Current()) return null;
+            if (setup?.TripId == schedule.TripId && TripDayOverview.DayBases(setup).TryGetValue(item.Date, out var segment)
+                && (!string.IsNullOrWhiteSpace(segment.HotelName) || !string.IsNullOrWhiteSpace(segment.HotelPlaceId)))
+            {
+                hotel = new(string.IsNullOrWhiteSpace(segment.HotelName) ? LocalizationResourceManager.Instance["ItemTypeLodging"] : segment.HotelName,
+                    segment.HotelAddress ?? string.Empty, segment.HotelPlaceId, segment.HotelLatitude, segment.HotelLongitude);
+            }
+        }
+        if (hotel is null && TripDayOverview.Hotel(schedule, item.Date) is { } stay)
+            hotel = new(string.IsNullOrWhiteSpace(stay.LocationName) ? stay.Title : stay.LocationName,
+                stay.Address, stay.ProviderPlaceId, stay.Latitude, stay.Longitude);
+        return (schedule, hotel);
+    }
+
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     {
         if (query.TryGetValue("ScheduleItem", out var value) && value is ScheduleItemDto item)
         {
             ScheduleItem = item;
-            CuratedNotes = item.RecommendationId.HasValue && !item.IsConfirmedReservation
+            CuratedNotes = item.RecommendationId.HasValue && (item.IsTravelerOwned || !item.IsConfirmedReservation)
                 ? string.Empty : item.IsTravelerOwned ? item.CuratedNotes ?? string.Empty : item.Notes;
             _ = LoadCuratedNotesAsync(item);
-            _ = RefreshLinkedDocumentAsync();
         }
     }
 
     public async Task RefreshLinkedDocumentAsync()
     {
         var item = ScheduleItem;
-        if (item is null) return;
-        var version = sessionService.ContextVersion;
+        if (item is null || !IsCurrent) return;
         try
         {
             var link = await documentLinks.GetAsync(item.Id);
-            if (link?.LocalDocumentId is { } id && !await documents.ExistsAsync(id))
+            LocalTripDocument? local = null;
+            if (link?.LocalDocumentId is { } id)
             {
-                await documentLinks.RemoveDocumentAsync(id);
-                link = null;
+                local = (await documents.ListAsync()).FirstOrDefault(file => file.Id == id);
+                if (local is null || !await documents.ExistsAsync(id))
+                {
+                    if (!IsCurrent) return;
+                    await documentLinks.RemoveDocumentAsync(id);
+                    link = null;
+                }
             }
-            if (ReferenceEquals(ScheduleItem, item) && version == sessionService.ContextVersion)
+            if (ReferenceEquals(ScheduleItem, item) && IsCurrent)
             {
                 _documentLink = link;
-                OnPropertyChanged(nameof(HasLinkedDocument));
-                OnPropertyChanged(nameof(LinkedDocumentTitle));
-                OnPropertyChanged(nameof(CanLinkDocument));
+                _linkedLocal = local;
+                NotifyAccess(force: true);
             }
         }
         catch { /* A changed session or unavailable local index must not hide reservation details. */ }
@@ -205,26 +259,32 @@ public sealed partial class ScheduleItemDetailViewModel(
     private async Task LinkDocumentAsync()
     {
         if (!CanLinkDocument || ScheduleItem is not { } item) return;
-        var version = sessionService.ContextVersion;
+        bool Current() => CanLinkDocument && ReferenceEquals(ScheduleItem, item);
         try
         {
             var local = await documents.ListAsync();
+            if (!Current()) return;
             var choices = local.Select(doc => new ReservationDocumentLink(item.Id, doc.Id, null, doc.Title)).ToList();
+            bool Allowed(ReservationDocumentLink choice) => TripDayOverview.CanOpenDocument(choice,
+                choice.LocalDocumentId is { } id ? local.FirstOrDefault(file => file.Id == id) : null, sessionService.HasCuratedDocs);
             if (sessionService.HasCuratedDocs)
             {
                 var key = $"mobile-docs-{sessionService.CurrentTripId?.ToString() ?? "trip-auto"}-{sessionService.CurrentUserId?.ToString() ?? "anonymous"}";
                 var cached = await offlineCache.GetAsync<TravelDocsDto>(key, maxAge: null);
                 var curated = cached?.Value;
-                if (curated is null && Connectivity.Current.NetworkAccess == NetworkAccess.Internet)
+                if (!Current()) return;
+                if (curated is null && sessionService.HasCuratedDocs && Connectivity.Current.NetworkAccess == NetworkAccess.Internet)
                 {
                     var token = await sessionService.GetTokenAsync();
-                    if (!string.IsNullOrWhiteSpace(token)) curated = await apiClient.GetTravelDocsAsync(token);
+                    if (!Current()) return;
+                    if (sessionService.HasCuratedDocs && !string.IsNullOrWhiteSpace(token)) curated = await apiClient.GetTravelDocsAsync(token);
                 }
-                if (curated is not null)
+                if (curated is not null && curated.TripId == sessionService.CurrentTripId)
                     choices.AddRange(curated.HotelDocuments.Concat(curated.OtherDocuments)
                         .Select(doc => new ReservationDocumentLink(item.Id, null, doc.FileUrl, doc.Title)));
             }
-            if (version != sessionService.ContextVersion || !ReferenceEquals(ScheduleItem, item)) return;
+            if (!Current()) return;
+            choices.RemoveAll(choice => !Allowed(choice));
             if (choices.Count == 0)
             {
                 var text = LocalizationResourceManager.Instance;
@@ -236,12 +296,13 @@ public sealed partial class ScheduleItemDetailViewModel(
                 LocalizationResourceManager.Instance["UxLinkDocument"],
                 LocalizationResourceManager.Instance["CommonCancel"], null, labels);
             var position = Array.IndexOf(labels, selected);
-            if (position < 0 || version != sessionService.ContextVersion) return;
+            if (position < 0 || !Current() || !Allowed(choices[position])) return;
             await documentLinks.SetAsync(choices[position]);
             await RefreshLinkedDocumentAsync();
         }
         catch
         {
+            if (!Current()) return;
             var text = LocalizationResourceManager.Instance;
             await Shell.Current.DisplayAlertAsync(text["UxDocuments"], text["DocumentLinkFailed"], text["UxOk"]);
         }
@@ -250,7 +311,7 @@ public sealed partial class ScheduleItemDetailViewModel(
     [RelayCommand]
     private async Task OpenLinkedDocumentAsync()
     {
-        if (_documentLink is not { } link || ScheduleItem?.Id != link.ReservationId) return;
+        if (!HasLinkedDocument || _documentLink is not { } link || ScheduleItem?.Id != link.ReservationId) return;
         try
         {
             await documents.OpenLinkedAsync(link);
@@ -258,6 +319,7 @@ public sealed partial class ScheduleItemDetailViewModel(
         catch
         {
             await RefreshLinkedDocumentAsync();
+            if (!IsCurrent) return;
             var text = LocalizationResourceManager.Instance;
             await Shell.Current.DisplayAlertAsync(text["LinkedDocumentUnavailableTitle"],
                 text["LinkedDocumentUnavailable"], text["UxOk"]);
@@ -268,9 +330,28 @@ public sealed partial class ScheduleItemDetailViewModel(
         sessionService.HasSession && sessionService.HasKnownValidAccess && CatalogAccess.Allows(
             CatalogAccess.Active(sessionService, bootstrapStore.CurrentEntitlements, DateTimeOffset.UtcNow), place);
 
+    private (bool Document, bool Link, bool Edit, bool Route)? _shownAccess;
+    private void NotifyAccess(bool force)
+    {
+        var access = (HasLinkedDocument, CanLinkDocument, CanEditItem, CanPlanRoute);
+        if (!force && _shownAccess == access) return;
+        _shownAccess = access;
+        OnPropertyChanged(nameof(HasLinkedDocument));
+        OnPropertyChanged(nameof(LinkedDocumentTitle));
+        OnPropertyChanged(nameof(CanLinkDocument));
+        OnPropertyChanged(nameof(CanEditItem));
+        OnPropertyChanged(nameof(CanPlanRoute));
+    }
+
     public void CheckEditorialAccess()
     {
+        NotifyAccess(force: false);
         if (editorialRecommendation is not { } place || CanShowEditorial(place)) return;
+        ClearEditorial();
+    }
+
+    private void ClearEditorial()
+    {
         SetEditorialRecommendation(null);
         CuratedNotes = ScheduleItem is { IsConfirmedReservation: true, IsTravelerOwned: false } booking
             ? booking.Notes : string.Empty;
@@ -296,12 +377,24 @@ public sealed partial class ScheduleItemDetailViewModel(
             if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet) return;
             var token = await sessionService.GetTokenAsync();
             if (string.IsNullOrWhiteSpace(token) || !IsCurrent()) return;
-            var recommendation = await apiClient.GetMobileRecommendationDetailAsync(token, recommendationId);
-            if (IsCurrent() && recommendation is not null && CanShowEditorial(recommendation))
+            var result = await apiClient.GetPlaceDetailResultAsync(token, recommendationId);
+            if (!IsCurrent()) return;
+            if (result.Status is ApiCallStatus.Unauthorized or ApiCallStatus.Forbidden or ApiCallStatus.NotFound)
             {
-                SetEditorialRecommendation(recommendation);
-                if (string.IsNullOrWhiteSpace(CuratedNotes)) CuratedNotes = recommendation.DisplayDescription;
+                ClearEditorial();
+                if (result.Status != ApiCallStatus.NotFound)
+                    await CatalogAccess.RecordFailureAsync(sessionService, sessionService.CurrentUserId,
+                        sessionService.CurrentTripId, context, token, result.Status);
+                return;
             }
+            if (result.Value is not { } recommendation || recommendation.Id != recommendationId) return;
+            if (!CanShowEditorial(recommendation))
+            {
+                ClearEditorial();
+                return;
+            }
+            SetEditorialRecommendation(recommendation);
+            if (string.IsNullOrWhiteSpace(CuratedNotes)) CuratedNotes = recommendation.DisplayDescription;
         }
         catch (Exception)
         {
@@ -312,8 +405,16 @@ public sealed partial class ScheduleItemDetailViewModel(
     [RelayCommand]
     private async Task OpenMapsAsync()
     {
-        if (ScheduleItem is not { } item) return;
-        if (HasAddress) await GoogleMapsLauncher.OpenAsync($"{item.LocationName}, {item.Address}", item.ProviderPlaceId);
-        else if (HasCoordinates) await GoogleMapsLauncher.OpenAsync(item.Latitude!.Value, item.Longitude!.Value);
+        if (!IsCurrent || !CanOpenMaps || ScheduleItem is not { } item) return;
+        try
+        {
+            var opened = HasAddress
+                ? await GoogleMapsLauncher.OpenAsync($"{item.LocationName}, {item.Address}", item.ProviderPlaceId)
+                : await GoogleMapsLauncher.OpenAsync(item.Latitude!.Value, item.Longitude!.Value);
+            if (opened) return;
+        }
+        catch (Exception) { /* A device may have no handler for Maps. */ }
+        var text = LocalizationResourceManager.Instance;
+        if (IsCurrent) await Shell.Current.DisplayAlertAsync(text["UxMap"], text["MapOpenFailed"], text["UxOk"]);
     }
 }

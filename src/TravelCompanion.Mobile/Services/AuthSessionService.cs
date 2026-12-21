@@ -66,7 +66,8 @@ public sealed class AuthSessionService
         }
     }
     public bool IsBuilder => ExperienceMode == TravelCompanion.Shared.Dtos.ExperienceMode.SelfServiceBuilder;
-    public bool CanUseAssistant => HasSession && HasKnownValidAccess && AccessMode != SessionAccessMode.BuilderReadOnly
+    private bool CanUseCapabilities => HasSession && HasKnownValidAccess && AccessMode != SessionAccessMode.BuilderReadOnly;
+    public bool CanUseAssistant => CanUseCapabilities
         && (CanEditItinerary || ExperienceMode == TravelCompanion.Shared.Dtos.ExperienceMode.CuratedPremium && !IsFreeMapPreview);
     public bool IsTrial => IsFreeMapPreview && Preferences.Default.ContainsKey(TrialStateKey);
     public FreeAccessPolicy FreePolicy => (FreeAccessPolicy)Preferences.Default.Get("auth_free_policy", 0);
@@ -83,17 +84,17 @@ public sealed class AuthSessionService
         out var price) ? price : 24.99m;
     public string TrialCurrency => Preferences.Default.Get(TrialCurrencyKey, "EUR");
     public string? TrialPurchaseUrl => Preferences.Default.Get(TrialPurchaseUrlKey, string.Empty) is { Length: > 0 } url ? url : null;
-    public bool CanEditItinerary => HasSession && HasKnownValidAccess && AccessMode != SessionAccessMode.BuilderReadOnly
+    public bool CanEditItinerary => CanUseCapabilities
         && ExperienceMode != TravelCompanion.Shared.Dtos.ExperienceMode.CuratedPremium
         && Preferences.Default.Get(CanEditItineraryKey, IsBuilder)
         && (!IsTrial
             || TrialState == TrialAccessState.NotStarted
             || FreePolicy == FreeAccessPolicy.PersistentFree && TrialState == TrialAccessState.Editing
             || TrialEditingExpiresAtUtc is { } editingExpiry && editingExpiry > DateTimeOffset.UtcNow);
-    public bool CanSearchGooglePlaces => Preferences.Default.Get(CanSearchGooglePlacesKey, !IsFreeMapPreview);
-    public bool HasCuratedDocs => Preferences.Default.Get(HasCuratedDocsKey, !IsBuilder && !IsFreeMapPreview);
+    public bool CanSearchGooglePlaces => CanUseCapabilities && Preferences.Default.Get(CanSearchGooglePlacesKey, !IsFreeMapPreview);
+    public bool HasCuratedDocs => CanUseCapabilities && !IsFreeMapPreview && Preferences.Default.Get(HasCuratedDocsKey, !IsBuilder);
     public bool RequiresTripSetup => Preferences.Default.Get(RequiresTripSetupKey, IsBuilder && !CurrentTripId.HasValue);
-    public bool CanCalculateRoutes => Preferences.Default.Get(CanCalculateRoutesKey, !IsFreeMapPreview);
+    public bool CanCalculateRoutes => CanUseCapabilities && !IsFreeMapPreview && Preferences.Default.Get(CanCalculateRoutesKey, true);
     public DateTimeOffset? KnownAccessExpiresAtUtc
     {
         get
@@ -368,10 +369,13 @@ public sealed class AuthSessionService
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public void ApplySyncState(MobileSyncStateDto state)
+    public void ApplySyncState(MobileSyncStateDto state) => TryApplySyncState(state, ContextVersion);
+
+    internal bool TryApplySyncState(MobileSyncStateDto state, long expectedContextVersion)
     {
         lock (_sessionStateLock)
         {
+            if (!HasSession || expectedContextVersion != _contextVersion) return false;
             if (state.AccessMode.HasValue)
                 Preferences.Default.Set(AccessModeKey, state.AccessMode.Value.ToString());
             ApplyCapabilities(state.Capabilities);
@@ -379,6 +383,7 @@ public sealed class AuthSessionService
             ApplyTrialAccess(state.TrialAccess);
         }
         StateChanged?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 
     public void ApplyTrialAccess(TrialAccessStatusDto? trial)

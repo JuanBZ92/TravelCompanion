@@ -11,6 +11,143 @@ namespace TravelCompanion.Mobile.Tests;
 public sealed class TripPreparationViewModelTests
 {
     [Theory]
+    [InlineData("es-ES", "Kioto y Osaka", "7 al 13 de abril")]
+    [InlineData("en-US", "Kioto and Osaka", "April 7–13")]
+    public async Task Folder_uses_this_trips_agenda_and_distinguishes_personal_files_from_plans(
+        string culture, string cities, string dates)
+    {
+        await using var f = await Fixture.CreateAsync();
+        Connectivity.Current.NetworkAccess = NetworkAccess.None;
+        var strings = LocalizationResourceManager.Instance;
+        var previous = strings.CurrentCulture.Name;
+        try
+        {
+            strings.SetCulture(culture);
+            var start = new DateOnly(2027, 4, 7);
+            ScheduleItemDto Plan(ReservationType type, string title) => new(Guid.NewGuid(), null, type, start,
+                new(12, 30), null, null, title, "Kioto", "", "", "", "", null, null, null, null, null, null,
+                ScheduleItemKind.ConfirmedReservation);
+            var schedule = new TripScheduleDto(f.Session.TripId!.Value, "Test", "Japan", start, start.AddDays(6),
+                [Plan(ReservationType.Event, "Train") with { TransferDestinationCity = "Osaka" },
+                 Plan(ReservationType.Lodging, "Hotel"), Plan(ReservationType.Event, "Lunch")]);
+            f.Bootstrap.Value = Snapshot(f.Session, schedule);
+            await f.ViewModel.LoadPreparationCommand.ExecuteAsync(null);
+
+            Assert.Contains(cities, f.ViewModel.FolderSubtitle);
+            Assert.Contains(dates, f.ViewModel.FolderSubtitle);
+            Assert.Equal(["Train", "Hotel", "Lunch", strings["KyotoFolderAddFile"]], f.ViewModel.Items.Select(i => i.FolderDetail));
+            Assert.All(f.ViewModel.Items, i => Assert.False(i.IsOrganized));
+            var transport = f.ViewModel.Items[0];
+            Shell.Current.SelectAction = (_, options) => Task.FromResult(options.Single(x => x == transport.AddAction));
+            await transport.IconCommand.ExecuteAsync(transport);
+            Assert.Equal("review", f.ViewModel.Items[0].FolderDetail);
+            var papers = f.ViewModel.Items[3];
+            Assert.True(papers.ShowAdd);
+            await papers.IconCommand.ExecuteAsync(papers);
+            Assert.False(f.ViewModel.Items[3].ShowAdd);
+            Assert.Equal(2, (await f.Documents.ListAsync()).Count);
+
+            f.Bootstrap.Value = Snapshot(f.Session, schedule with { TripId = Guid.NewGuid() });
+            await f.ViewModel.LoadPreparationCommand.ExecuteAsync(null);
+            Assert.Empty(f.ViewModel.Destination);
+            Assert.Empty(f.ViewModel.FolderSubtitle);
+            Assert.DoesNotContain(f.ViewModel.Items, i => i.FolderDetail is "Hotel" or "Lunch");
+        }
+        finally { strings.SetCulture(previous); }
+    }
+
+    [Fact]
+    public async Task Offline_missing_pass_file_cannot_claim_ready_and_loses_its_title_with_access()
+    {
+        await using var f = await Fixture.CreateAsync();
+        Connectivity.Current.NetworkAccess = NetworkAccess.None;
+        var strings = LocalizationResourceManager.Instance;
+        var trip = f.Session.TripId!.Value;
+        var start = new DateOnly(2027, 4, 7);
+        f.Bootstrap.Value = Snapshot(f.Session, new(trip, "Test", "Japan", start, start, [], 3));
+        await f.Sessions.SaveAsync(f.Session with { AccessMode = SessionAccessMode.Trip, ExperienceMode = ExperienceMode.CuratedPremium,
+            Capabilities = new(true, false, false, true, false) });
+        var key = $"offline-preparation-{f.Session.UserId:N}-{trip:N}";
+        var manifest = new OfflineTripManifest(trip, 3, DateTimeOffset.UtcNow,
+            [new("itinerary", "Itinerary", "available"), new("pdf", "Pass ticket", "available", "/test.pdf")]);
+        await f.Cache.SaveAsync(key, manifest);
+        await f.ReopenAsync();
+        Assert.StartsWith(strings["OfflineIncomplete"], f.ViewModel.OfflineStatus);
+        Assert.Equal(strings["KyotoFolderOffline"], f.ViewModel.OfflineHeading);
+        Assert.Contains("Pass ticket", f.ViewModel.OfflineStatus);
+        Assert.All(f.ViewModel.Items, i => Assert.Equal(0, i.DocumentCount));
+        f.Sessions.ApplyCapabilities(new(true, false, false, false, false));
+        f.ViewModel.CheckOfflineAccess();
+        if (f.ViewModel.LoadPreparationCommand.ExecutionTask is { } reload) await reload;
+        Assert.DoesNotContain("Pass ticket", f.ViewModel.OfflineStatus);
+        Assert.DoesNotContain((await f.Offline.GetAsync())!.Resources, item => item.SourceUrl is not null);
+        await f.Cache.SaveAsync(key, manifest with { TripId = Guid.NewGuid() });
+        Assert.Null(await f.Offline.GetAsync());
+    }
+
+    [Fact]
+    public async Task Repeated_unavailable_pass_file_stays_pending_once_and_retry_keeps_personal_copy()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var trip = f.Session.TripId!.Value;
+        var start = new DateOnly(2027, 4, 7);
+        f.Bootstrap.Value = Snapshot(f.Session, new(trip, "Test", "Japan", start, start, [], 3));
+        await f.Sessions.SaveAsync(f.Session with { AccessMode = SessionAccessMode.Trip, ExperienceMode = ExperienceMode.CuratedPremium,
+            Capabilities = new(true, false, false, true, false) });
+        await using var pdf = new MemoryStream("%PDF-1.7 synthetic"u8.ToArray());
+        var personal = await f.Documents.AttachAsync(pdf, "personal.pdf", LocalDocumentCategory.Transport);
+        // Unsupported scheme is rejected locally by the real store before any HTTP request.
+        var file = new TravelDocumentDto(Guid.NewGuid(), TravelDocumentCategory.Other, "Ticket", "", "invalid://local/ticket.pdf", 0);
+        var docs = new TravelDocsDto(trip, "Test", "Japan", start, start, null, [], [file, file], []);
+        f.Api.FetchDocuments = _ => Task.FromResult(ApiCallResult<TravelDocsDto>.Success(docs));
+        var incomplete = await f.Offline.PrepareAsync();
+        Assert.False(incomplete.IsComplete);
+        Assert.Equal("pending", Assert.Single(incomplete.Resources, r => r.SourceUrl == file.FileUrl).State);
+        Connectivity.Current.NetworkAccess = NetworkAccess.None;
+        await f.ReopenAsync();
+        Assert.Contains(file.Title, f.ViewModel.OfflineStatus);
+        Assert.True(await f.Documents.ExistsAsync(personal.Id));
+        Connectivity.Current.NetworkAccess = NetworkAccess.Internet;
+        await f.ViewModel.PrepareOfflineCommand.ExecuteAsync(null);
+        var retry = await f.Offline.GetAsync();
+        Assert.Equal("pending", Assert.Single(retry!.Resources, r => r.SourceUrl == file.FileUrl).State);
+        Assert.Equal(personal.Id, Assert.Single(await f.Documents.ListAsync()).Id);
+        f.Api.FetchDocuments = _ => Task.FromResult(ApiCallResult<TravelDocsDto>.Success(docs with { OtherDocuments = [] }));
+        await f.ViewModel.PrepareOfflineCommand.ExecuteAsync(null);
+        Assert.True((await f.Offline.GetAsync())!.IsComplete);
+        Assert.Equal(personal.Id, Assert.Single(await f.Documents.ListAsync()).Id);
+    }
+
+    private static MobileBootstrapDto Snapshot(AuthSessionDto session, TripScheduleDto schedule) =>
+        new(DateTimeOffset.UtcNow, new(Guid.NewGuid(), "City", "city", "XX", "", ""),
+            new(session.UserId, session.Email, "Test", [], [], [], []), [], [], schedule);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Pending_schedule_response_cannot_update_or_clear_an_expired_profile(bool unauthorized)
+    {
+        await using var f = await Fixture.CreateAsync();
+        var date = new DateOnly(2027, 7, 18);
+        var schedule = new TripScheduleDto(f.Session.TripId!.Value, "Test", "Japan", date, date.AddDays(3), []);
+        var response = new TaskCompletionSource<ApiCallResult<TodayDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var refresh = f.Today.RefreshAfterEditAsync(schedule, _ =>
+        {
+            started.SetResult();
+            return response.Task;
+        });
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        f.Sessions.ExpireIfCurrent(f.Sessions.ContextVersion);
+        response.SetResult(unauthorized ? ApiCallResult<TodayDto>.FromStatusCode(HttpStatusCode.Unauthorized)
+            : ApiCallResult<TodayDto>.Success(new TodayDto(DateTimeOffset.UtcNow, date, null, [])));
+        await refresh;
+        Assert.Null(f.Today.AppliedToday);
+        Assert.Equal(f.Session.UserId, f.Sessions.CurrentUserId);
+        Assert.Empty(Shell.Current.Navigations);
+    }
+
+    [Theory]
     [InlineData(true, true)]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -124,6 +261,21 @@ public sealed class TripPreparationViewModelTests
     }
 
     [Fact]
+    public async Task Preparation_prompt_stays_in_folder_until_offline_when_there_is_no_download()
+    {
+        await using var f = await Fixture.CreateAsync();
+        Connectivity.Current.NetworkAccess = NetworkAccess.Internet;
+        await f.ViewModel.LoadPreparationCommand.ExecuteAsync(null);
+        await f.Today.UpdateOfflineStatusAsync();
+        Assert.False(f.Today.ShowOfflineStatus);
+        Assert.StartsWith(LocalizationResourceManager.Instance["OfflineNotPrepared"], f.ViewModel.OfflineStatus);
+        Connectivity.Current.NetworkAccess = NetworkAccess.None;
+        await f.Today.UpdateOfflineStatusAsync();
+        Assert.True(f.Today.ShowOfflineStatus);
+        Assert.Equal(LocalizationResourceManager.Instance["OfflineNotPrepared"], f.Today.OfflineStatus);
+    }
+
+    [Fact]
     public async Task Foreign_manifest_cannot_contribute_a_date_resource_or_download_count_to_either_panel()
     {
         await using var f = await Fixture.CreateAsync();
@@ -135,7 +287,7 @@ public sealed class TripPreparationViewModelTests
         await f.Today.UpdateOfflineStatusAsync();
         var resources = LocalizationResourceManager.Instance;
         Assert.Equal(resources["OfflineNotPrepared"], f.Today.OfflineStatus);
-        Assert.Equal(f.Today.OfflineStatus + "\n" + string.Format(resources["PreparationResources"], 0, 0), f.ViewModel.OfflineStatus);
+        Assert.Equal(f.Today.OfflineStatus, f.ViewModel.OfflineStatus);
         Assert.Equal(0, f.Bootstrap.RefreshRequests);
     }
 
@@ -152,6 +304,7 @@ public sealed class TripPreparationViewModelTests
         await f.Today.UpdateOfflineStatusAsync();
         Assert.Contains(title, f.Today.OfflineStatus);
         Assert.StartsWith(f.Today.OfflineStatus, f.ViewModel.OfflineStatus);
+        Assert.EndsWith(string.Format(LocalizationResourceManager.Instance["PreparationResources"], 1, 2), f.ViewModel.OfflineStatus);
         Assert.Equal(0, f.Bootstrap.RefreshRequests);
     }
 

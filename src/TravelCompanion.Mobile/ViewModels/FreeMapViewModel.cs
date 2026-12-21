@@ -24,8 +24,7 @@ public sealed partial class FreeMapViewModel(
     private long _loadedGeneration;
     private long _loadingGeneration;
     private bool _visible;
-    // No filter shows both types. The arrows stay within the selected access type.
-    private FreeMapMarkerAccess? _filter;
+    // The map stays mixed. Arrows browse only the selected access type.
     private IReadOnlyList<FreeMapMarkerDto> _freeMarkers = [];
     private IReadOnlyList<FreeMapMarkerDto> _passMarkers = [];
     private CancellationTokenSource? _openingAction;
@@ -78,17 +77,18 @@ public sealed partial class FreeMapViewModel(
         private set
         {
             if (MapContentComparison.SamePreview(_preview, value)) return;
-            var filter = _preview?.City.Slug == value?.City.Slug ? _filter : null;
+            var sameCity = _preview?.City.Slug == value?.City.Slug;
             _preview = value;
             _freeMarkers = value?.Markers.Where(m => m.Access == FreeMapMarkerAccess.Unlocked).ToArray() ?? [];
             _passMarkers = value?.Markers.Where(m => m.Access == FreeMapMarkerAccess.Locked).ToArray() ?? [];
-            ApplyFilter(filter);
+            if (SelectedMarker is { } previous)
+                SelectedMarker = sameCity ? VisibleMarkers.FirstOrDefault(marker =>
+                    marker.MarkerKey == previous.MarkerKey && marker.Access == previous.Access) : null;
+            OnPropertyChanged(nameof(SelectedMarkerPosition));
+            OnPropertyChanged(nameof(CanBrowseMarkers));
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasPreview));
             OnPropertyChanged(nameof(ShowMapSummary));
-            OnPropertyChanged(nameof(FreeCountText));
-            OnPropertyChanged(nameof(PassCountText));
-            FilterCommand.NotifyCanExecuteChanged();
             OnPropertyChanged(nameof(HasMarkers));
             OnPropertyChanged(nameof(HasNoMarkers));
             OnPropertyChanged(nameof(HasContactUrl));
@@ -134,10 +134,8 @@ public sealed partial class FreeMapViewModel(
 
     public bool HasPreview => Preview is not null;
     public bool HasSelection => SelectedMarker is not null;
-    public IReadOnlyList<FreeMapMarkerDto> VisibleMarkers { get; private set; } = [];
-    public bool IsFreeFilter => _filter == FreeMapMarkerAccess.Unlocked || (_freeMarkers.Count > 0 && _passMarkers.Count == 0);
-    public bool IsPassFilter => _filter == FreeMapMarkerAccess.Locked || (_passMarkers.Count > 0 && _freeMarkers.Count == 0);
-    public bool HasVisiblePassMarkers => _passMarkers.Count != 0 && !IsFreeFilter;
+    public IReadOnlyList<FreeMapMarkerDto> VisibleMarkers => Preview?.Markers ?? [];
+    public bool HasVisiblePassMarkers => _passMarkers.Count != 0;
     private IReadOnlyList<FreeMapMarkerDto> BrowseMarkers => IsUnlockedSelection ? _freeMarkers : _passMarkers;
     public bool CanBrowseMarkers => HasSelection && BrowseMarkers.Count > 1;
     public bool IsUnlockedSelection => SelectedMarker?.Access == FreeMapMarkerAccess.Unlocked;
@@ -149,29 +147,14 @@ public sealed partial class FreeMapViewModel(
     public bool HasContactUrl => ContactUri is not null;
     public RecommendationDto? SelectedRecommendation => IsUnlockedSelection ? SelectedMarker?.Recommendation : null;
     public string SelectedRecommendationType => SelectedRecommendation is { } place
-        ? Text(CategoryKey(place.RefinedType) ?? CategoryKey(place.Category) ?? "KyotoFreePlace") : string.Empty;
+        ? Text(MapPlaceText.CategoryKey(place.RefinedType) ?? MapPlaceText.CategoryKey(place.Category) ?? "KyotoFreePlace") : string.Empty;
     public bool HasSelectedDuration => SelectedRecommendation?.SuggestedDurationMinutes > 0;
     public string SelectedDurationText => HasSelectedDuration
         ? string.Format(Text("AssistantFreeTimeMinutes"), SelectedRecommendation!.SuggestedDurationMinutes) : string.Empty;
     public string SelectedSummaryText => SelectedRecommendation is null ? string.Empty
         : string.Join("  ·  ", new[] { SelectedRecommendationType, SelectedDurationText, Text("KyotoFreeLabel") }
             .Where(item => !string.IsNullOrWhiteSpace(item)));
-    public string SelectedDescription
-    {
-        get
-        {
-            if (SelectedRecommendation is not { } place) return string.Empty;
-            // Catalog copy can be Spanish even in an English session. Compare
-            // category identities before reserving space for the description.
-            var category = CategoryKey(place.RefinedType) ?? CategoryKey(place.Category);
-            var repeated = new[] { place.Title, place.Category, place.RefinedType, SelectedRecommendationType }
-                .Select(CanonicalText).ToHashSet();
-            return string.Join("\n\n", new[] { place.Description, place.ExtraDescription }
-                .Where(text => !string.IsNullOrWhiteSpace(text)
-                    && (category is null || CategoryKey(text) != category) && repeated.Add(CanonicalText(text)))
-                .Select(text => text!.Trim()));
-        }
-    }
+    public string SelectedDescription => MapPlaceText.Description(SelectedRecommendation, SelectedRecommendationType);
     public bool HasSelectedDescription => SelectedDescription.Length != 0;
     public string LockedHelpText => Preview?.UnlockedCount switch
     {
@@ -188,8 +171,6 @@ public sealed partial class FreeMapViewModel(
     };
     public bool HasMarkers => Preview?.Markers.Count > 0;
     public bool HasNoMarkers => Preview is not null && !HasMarkers;
-    public string FreeCountText => string.Format(Text("MapFreeCount"), Preview?.UnlockedCount ?? 0);
-    public string PassCountText => string.Format(Text("MapPassCount"), Preview?.LockedCount ?? 0);
     public string SelectedMarkerPosition
     {
         get
@@ -270,37 +251,9 @@ public sealed partial class FreeMapViewModel(
 
     public void SelectMarker(FreeMapMarkerDto marker)
     {
-        // Ignore an old pin event after changing city, filter or catalog.
+        // Ignore an old pin event after changing city or catalog.
         if (CurrentCatalog && !IsCityPickerOpen && VisibleMarkers.FirstOrDefault(current => current == marker) is { } visible)
             SelectedMarker = visible;
-    }
-
-    private bool CanFilter(FreeMapMarkerAccess access) =>
-        Preview?.Markers.Any(marker => marker.Access == access) == true;
-
-    [RelayCommand(CanExecute = nameof(CanFilter))]
-    private void Filter(FreeMapMarkerAccess access)
-    {
-        if (CurrentCatalog && CanFilter(access)) ApplyFilter(_filter == access ? null : access);
-    }
-
-    private void ApplyFilter(FreeMapMarkerAccess? access)
-    {
-        _filter = _freeMarkers.Count > 0 && _passMarkers.Count > 0 ? access : null;
-        VisibleMarkers = _filter switch
-        {
-            FreeMapMarkerAccess.Unlocked => _freeMarkers,
-            FreeMapMarkerAccess.Locked => _passMarkers,
-            _ => Preview?.Markers ?? []
-        };
-        if (SelectedMarker is { } previous)
-            SelectedMarker = VisibleMarkers.FirstOrDefault(marker =>
-                marker.MarkerKey == previous.MarkerKey && marker.Access == previous.Access);
-        OnPropertyChanged(nameof(VisibleMarkers));
-        OnPropertyChanged(nameof(IsFreeFilter));
-        OnPropertyChanged(nameof(IsPassFilter));
-        OnPropertyChanged(nameof(SelectedMarkerPosition));
-        OnPropertyChanged(nameof(CanBrowseMarkers));
     }
 
     private void UpdateCityOptions()
@@ -367,8 +320,8 @@ public sealed partial class FreeMapViewModel(
     private Task ExploreFreeAsync()
     {
         if (!CurrentCatalog || !IsLockedSelection) return Task.CompletedTask;
-        if (!CanFilter(FreeMapMarkerAccess.Unlocked)) return OpenCityPickerAsync();
-        ApplyFilter(FreeMapMarkerAccess.Unlocked);
+        if (_freeMarkers.Count == 0) return OpenCityPickerAsync();
+        SelectMarker(_freeMarkers[0]);
         return Task.CompletedTask;
     }
 
@@ -606,7 +559,7 @@ public sealed partial class FreeMapViewModel(
         if (_loadedGeneration != generation)
         {
             // Publish the new list and authorized preview together. Preview reconciles
-            // the old filter and selected key only when the same city still offers them.
+            // the selected key and access only when the same city still offers them.
             replacement = await freeMapStore.RefreshCityAsync(token, selected.Slug, ct);
             if (!Active()) return false;
             if (replacement is null) throw new InvalidOperationException(Text("MapCityUnavailable"));
@@ -653,30 +606,4 @@ public sealed partial class FreeMapViewModel(
             if (BrowseMarkers[index].MarkerKey == SelectedMarker?.MarkerKey) return index;
         return -1;
     }
-
-    private static string CanonicalText(string? value) =>
-        CatalogSearch.Normalize(value?.Trim().TrimEnd('.', '!', '…') ?? string.Empty);
-
-    private static string? CategoryKey(string? category) => CanonicalText(category) switch
-    {
-        "temple" or "templo" or "temples" => "KyotoFreeTemple",
-        "shrine" or "santuario" => "KyotoFreeShrine",
-        "museum" or "museo" => "KyotoFreeMuseum",
-        "garden" or "jardin" => "KyotoFreeGarden",
-        "park" or "parque" => "KyotoFreePark",
-        "cafe" or "cafeteria" or "coffee" => "KyotoFreeCafe",
-        "restaurant" or "restaurante" => "KyotoFreeRestaurant",
-        "market" or "mercado" => "KyotoFreeMarket",
-        "walk" or "paseo" => "KyotoFreeWalk",
-        "viewpoint" or "mirador" => "KyotoFreeViewpoint",
-        "attraction" or "atraccion" or "sightseeing" => "KyotoFreeAttraction",
-        "history" or "historia" => "KyotoFreeHistory",
-        "district" or "neighborhood" or "barrio" => "KyotoFreeDistrict",
-        "culture" or "cultura" => "AssistantGuidedCulture",
-        "food" or "comida" or "gastronomia" => "AssistantGuidedFood",
-        "nature" or "naturaleza" => "AssistantGuidedNature",
-        "shopping" or "compras" => "AssistantGuidedShopping",
-        "nightlife" or "vida nocturna" => "AssistantGuidedNightlife",
-        _ => null
-    };
 }

@@ -14,6 +14,28 @@ public sealed class RoutePlannerViewModelTests : IDisposable
         null, null, null, null, null, null, ProviderPlaceId: "museum-place");
     private static readonly TodayHotelBaseDto Hotel = new("Hotel Tokyo", "Hotel address", "hotel-place", 35m, 139m);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Departure_uses_the_confirmed_local_time_and_expires_when_the_mode_changes(bool passed)
+    {
+        var reservation = Destination with { StartsAt = new(12, 30) };
+        using var vm = new RoutePlannerViewModel(reservation, Hotel, [], "Asia/Tokyo", () => true, () => true,
+            _ => Task.FromResult<GeoPointDto?>(null), (request, _) =>
+            {
+                Assert.Equal(10, request.ArrivalMarginMinutes);
+                var departure = reservation.StartsAt.AddMinutes(-15 - request.ArrivalMarginMinutes);
+                return Task.FromResult<ItineraryRouteDto?>(new(request.Mode, "Available", "Hotel", 15,
+                    DeparturePassed: passed, DepartureLabel: departure.ToString("HH':'mm"), OriginKind: request.OriginKind));
+            });
+        await vm.EstimateAsync();
+        Assert.Equal("12:05", vm.DepartureTime);
+        Assert.Equal(LocalizationResourceManager.Instance[passed ? "RoutePlannerAlreadyLeft" : "RoutePlannerEstimated"], vm.DepartureCaption);
+        vm.Mode = "DRIVE";
+        Assert.False(vm.HasResult);
+        Assert.Empty(vm.DepartureTime);
+    }
+
     [Fact]
     public async Task Selection_is_sent_with_mode_margin_and_previous_id_and_clear_estimation()
     {

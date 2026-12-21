@@ -22,11 +22,13 @@ public sealed class AuthSessionService
     {
         if (ContextVersion == expectedVersion) HasKnownValidAccess = false;
     }
-    public void ApplySyncState(MobileSyncStateDto state)
+    internal bool TryApplySyncState(MobileSyncStateDto state, long expectedContextVersion)
     {
+        if (!HasSession || ContextVersion != expectedContextVersion) return false;
         AccessMode = state.AccessMode ?? AccessMode;
         HasKnownValidAccess = state.AccessExpiresAtUtc > DateTimeOffset.UtcNow;
         if (state.TrialAccess?.IsTrial == true) ContextVersion++;
+        return true;
     }
 }
 

@@ -47,7 +47,7 @@ public sealed class ExpenseEditorPage : TripScopedPage
             manual.Text = original.Rate?.ToString(System.Globalization.CultureInfo.CurrentCulture);
         var heading = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
         heading.Add(Text(original is null ? T("Agregar gasto", "Add expense") : T("Editar gasto", "Edit expense"), 28, true));
-        heading.Add(IconButton("action_close.svg", T("Cerrar", "Close"), () => saving ? Task.CompletedTask : CloseAsync()), 1);
+        heading.Add(IconButton("kyoto_close.png", T("Cerrar", "Close"), () => saving ? Task.CompletedTask : CloseAsync()), 1);
         var amountRow = new Grid { ColumnDefinitions = [new(GridLength.Star), new(new GridLength(100))], ColumnSpacing = 12 };
         amountRow.Add(amount); amountRow.Add(currency, 1);
         amount.Placeholder = T("Importe", "Amount");
@@ -84,7 +84,7 @@ public sealed class ExpenseEditorPage : TripScopedPage
         date.DateSelected += async (_, _) => await RefreshRateAsync();
         var footer = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
         var save = IconButton("expense_check.svg", T("Guardar gasto", "Save expense"), SaveAsync);
-        save.BackgroundColor = Ink; save.CornerRadius = 24; save.WidthRequest = 56; save.HeightRequest = 56; save.Padding = 16;
+        save.BackgroundColor = EditorialUi.Accent; save.CornerRadius = 24; save.WidthRequest = 56; save.HeightRequest = 56; save.Padding = 16;
         footer.Add(save, 1);
         if (original is not null) footer.Add(IconButton("action_delete.svg", T("Eliminar gasto", "Delete expense"), DeleteAsync));
         var layout = new Grid { Padding = new Thickness(24, 16), RowDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)], RowSpacing = 12 };
@@ -134,7 +134,8 @@ public sealed class ExpenseEditorPage : TripScopedPage
     {
         foreach (var tile in categoryViews)
         {
-            tile.View.Stroke = tile.Category == category ? Gold : Colors.Transparent;
+            tile.View.Stroke = tile.Category == category ? EditorialUi.Accent : Colors.Transparent;
+            tile.View.BackgroundColor = tile.Category == category ? EditorialUi.Selection : EditorialUi.Surface;
             if (tile.View.Content is View button) SemanticProperties.SetDescription(button, Category(tile.Category)
                 + (tile.Category == category ? T(", seleccionada", ", selected") : ""));
         }
@@ -142,8 +143,11 @@ public sealed class ExpenseEditorPage : TripScopedPage
     private void UpdateActivity() => activityLabel.Text = activity?.Title ?? T("Sin actividad vinculada", "No linked activity");
     private async Task ChooseActivityAsync()
     {
-        await Navigation.PushModalAsync(new ExpenseActivityPicker(book.Activities ?? [], DateOnly.FromDateTime(date.Date ?? DateTime.Today), selected =>
+        if (closed || saving || !store.IsCurrent(scope)) return;
+        var day = DateOnly.FromDateTime(date.Date ?? DateTime.Today);
+        await Navigation.PushModalAsync(new ExpenseActivityPicker(book.Activities ?? [], day, selected =>
         {
+            if (closed || saving || !store.IsCurrent(scope) || day != DateOnly.FromDateTime(date.Date ?? DateTime.Today)) return;
             activity = selected; if (selected is not null) { if (string.IsNullOrWhiteSpace(concept.Text)) concept.Text = selected.Title; category = selected.Category; SelectCategory(); }
             UpdateActivity();
         }));
@@ -179,7 +183,9 @@ public sealed class ExpenseEditorPage : TripScopedPage
     }
     private async Task DeleteAsync()
     {
-        if (saving || original is null || !await DisplayAlertAsync(T("Eliminar gasto", "Delete expense"), original.Concept, T("Eliminar", "Delete"), T("Cancelar", "Cancel"))) return;
+        if (saving || closed || original is null || !store.IsCurrent(scope)
+            || !await DisplayAlertAsync(T("Eliminar gasto", "Delete expense"), original.Concept, T("Eliminar", "Delete"), T("Cancelar", "Cancel"))
+            || closed || !store.IsCurrent(scope)) return;
         saving = true;
         try { await store.SaveAsync(scope, original with { Deleted = true }, null, book.Settings.Revision); await CloseAsync(confirmed: true); }
         finally { saving = false; }

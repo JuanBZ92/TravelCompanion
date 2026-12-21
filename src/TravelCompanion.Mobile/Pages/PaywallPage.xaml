@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:pages="clr-namespace:TravelCompanion.Mobile.Pages"
              xmlns:viewModels="clr-namespace:TravelCompanion.Mobile.ViewModels"
              xmlns:services="clr-namespace:TravelCompanion.Mobile.Services"
              x:Class="TravelCompanion.Mobile.Pages.PaywallPage"
              x:DataType="viewModels:PaywallViewModel"
-             BackgroundColor="{StaticResource Mist}" SafeAreaEdges="All" Shell.NavBarIsVisible="False"
+             BackgroundColor="{StaticResource KyotoLeaf}" SafeAreaEdges="All" Shell.NavBarIsVisible="False"
              Title="{Binding [PaywallPageTitle], Source={x:Static services:LocalizationResourceManager.Instance}}">
     <ContentPage.Resources>
         <Style x:Key="BenefitTitle" TargetType="Label">
@@ -22,10 +23,16 @@
         </Style>
     </ContentPage.Resources>
     <Grid RowDefinitions="Auto,*,Auto">
-        <ImageButton x:Name="PassBack" IsVisible="False" Source="today_arrow_dark.svg" Rotation="180"
-                     HorizontalOptions="Start" WidthRequest="48" HeightRequest="48" Padding="13" Margin="12,0"
-                     BackgroundColor="Transparent" Clicked="OnBackClicked"
-                     SemanticProperties.Description="{Binding [PaywallBack], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+        <VerticalStackLayout Spacing="4" Padding="0,14,0,0">
+            <Grid Margin="26,0" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                <pages:KyotoMasthead />
+                <Label Grid.Column="1" Text="日本" FontFamily="serif" FontSize="19" CharacterSpacing="2"
+                       TextColor="{StaticResource KyotoBronze}" AutomationProperties.IsInAccessibleTree="False" />
+            </Grid>
+            <ImageButton x:Name="PassBack" IsVisible="False" Source="kyoto_back.png" Style="{StaticResource KyotoIcon}"
+                         HorizontalOptions="Start" Padding="20,18" Margin="12,0" Clicked="OnBackClicked"
+                         SemanticProperties.Description="{Binding [PaywallBack], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+        </VerticalStackLayout>
         <ScrollView Grid.Row="1" x:Name="PassScroll" AutomationId="PassBenefitsScroll">
             <VerticalStackLayout Padding="20,8,20,16" Spacing="24">
                 <Border Padding="22,20" StrokeThickness="0" StrokeShape="RoundRectangle 24">
@@ -36,12 +43,6 @@
                         </LinearGradientBrush>
                     </Border.Background>
                     <VerticalStackLayout Spacing="14">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                            <Label Text="YUKU · JAPAN PASS" TextColor="#DDC39A" FontSize="10"
-                                   CharacterSpacing="2" VerticalOptions="Center" />
-                            <Label Grid.Column="1" Text="日本" FontFamily="serif" FontSize="26"
-                                   TextColor="#BEAA88" AutomationProperties.IsInAccessibleTree="False" />
-                        </Grid>
                         <Label Text="{Binding HeroTitle}"
                                FontFamily="serif" FontSize="32" TextColor="#FFF8ED" LineHeight="1.02"
                                SemanticProperties.HeadingLevel="Level1" />

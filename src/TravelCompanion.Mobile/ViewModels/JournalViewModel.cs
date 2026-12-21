@@ -16,16 +16,14 @@ public sealed partial class JournalThumbnail(JournalMemory memory, int index) : 
     public string Description => JournalText.Format("JournalPhotoNumber", Index + 1, Memory.Images.Length);
 }
 public sealed record JournalRow(JournalMemory Memory, IReadOnlyList<JournalThumbnail> Photos, bool HasActivity,
-    bool LocalOnly = false)
+    bool LocalOnly = false, string DateHeading = "", bool CityInHeading = false)
 {
     public string Title => JournalText.DisplayTitle(Memory);
-    public string Day => Memory.Date.ToString("dd");
-    public string Month => Memory.Date.ToString("MMM").ToUpper(System.Globalization.CultureInfo.CurrentUICulture);
-    public string Year => Memory.Date.ToString("yyyy");
+    public bool StartsDay => DateHeading.Length > 0;
     public string Notes => Memory.Text;
     public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
     public string Place => Memory.City;
-    public bool HasPlace => !string.IsNullOrWhiteSpace(Memory.Title)
+    public bool HasPlace => !CityInHeading && !string.IsNullOrWhiteSpace(Memory.Title)
         && !string.IsNullOrWhiteSpace(Place)
         && !string.Equals(Memory.Title.Trim(), Place.Trim(), StringComparison.CurrentCultureIgnoreCase);
     public string Status => LocalOnly ? JournalText.SynchronizationStatus(Memory, JournalSynchronizationState.LocalOnly) : Memory.Status;
@@ -45,6 +43,8 @@ public sealed partial class JournalViewModel(MobileBootstrapStore bootstrapStore
     JournalStore store) : ViewModelBase, ISessionStateResettable
 {
     private JournalScope? renderedScope;
+    private string? tripTimeZone;
+    private string? tripName;
     private int renderVersion;
     private bool opening;
     private int firstVisible = -1;
@@ -55,14 +55,19 @@ public sealed partial class JournalViewModel(MobileBootstrapStore bootstrapStore
     public string TripTitle { get; private set; } = "";
     public string Heading => JournalText.Get("JournalHeading");
     public string WriteAction => JournalText.Get("JournalWrite");
-    public string MenuAction => JournalText.Get("JournalOptions");
-    public string DraftAction => JournalText.Format("JournalContinueDraft", Drafts.Count);
+    public string DraftLabel => Drafts.Count > 1 ? JournalText.Format("KyotoJournalDraftsLabel", Drafts.Count)
+        : JournalText.Get("KyotoJournalDraftLabel");
+    public string DraftTitle => Drafts.Count > 0 ? JournalText.DisplayTitle(Drafts[0].Memory) : "";
+    public string DraftAction => $"{JournalText.Format("JournalContinueDraft", Drafts.Count)} · {DraftTitle}";
     public bool HasDrafts => Drafts.Count > 0;
+    public bool HasActivities => Activities.Count > 0;
+    public bool HasEntries => Entries.Count > 0;
     public string EmptyTitle => JournalText.Get("JournalEmptyTitle");
     public string ChooseTripAction => JournalText.Get("JournalChooseTrip");
     public string Summary => Entries.Count == 0 ? JournalText.Get("JournalInvitation")
         : $"{JournalText.Memories(Entries.Count)} · {JournalText.Photos(Entries.Sum(x => x.Memory.Images.Length))}";
-    public bool CanExport => DeviceInfo.Platform == DevicePlatform.Android && Entries.Count > 0;
+    public bool CanExport => DeviceInfo.Platform == DevicePlatform.Android && HasEntries
+        && renderedScope is { } scope && store.IsCurrent(scope);
     public bool HasTrip => sessions.HasSession && sessions.CurrentTripId.HasValue;
     public bool CanAddMemory => HasTrip;
     public bool NeedsTrip => !HasTrip;
@@ -84,11 +89,13 @@ public sealed partial class JournalViewModel(MobileBootstrapStore bootstrapStore
 #endif
             if (!HasTrip) { Clear(); return; }
             var scope = store.Scope();
+            if (renderedScope is { } previous && scope != previous) Clear();
             var cached = await bootstrapStore.GetCachedAsync(cancellationToken: ct);
-            if (!store.IsCurrent(scope)) return;
-            var schedule = cached?.Value.Schedule;
-            Activities = schedule?.TripId == scope.TripId ? schedule.Items : [];
-            TripTitle = schedule?.DestinationName ?? JournalText.Get("JournalMyTrip");
+            if (!store.IsCurrent(scope) || ct.IsCancellationRequested) return;
+            var schedule = cached?.Value.Schedule is { } trip && trip.TripId == scope.TripId ? trip : null;
+            Activities = schedule?.Items ?? [];
+            tripTimeZone = schedule?.TimeZoneId;
+            TripTitle = tripName ?? schedule?.DestinationName ?? JournalText.Get("JournalMyTrip");
             var version = Interlocked.Increment(ref renderVersion);
             await ApplyAsync(scope, await store.LoadAsync(scope, Activities, false, ct), ct, version);
             localScope = scope;
@@ -97,8 +104,26 @@ public sealed partial class JournalViewModel(MobileBootstrapStore bootstrapStore
         });
         if (localScope is not { } loadedScope || cancellationToken.IsCancellationRequested
             || Connectivity.Current.NetworkAccess != NetworkAccess.Internet) return;
-        var refresh = SyncRemoteAsync(loadedScope, needsSchedule, waitForSync, cancellationToken);
+        var refresh = Task.WhenAll(SyncRemoteAsync(loadedScope, needsSchedule, waitForSync, cancellationToken),
+            LoadTripNameAsync(loadedScope, waitForSync, cancellationToken));
         if (waitForSync) await refresh;
+    }
+    private async Task LoadTripNameAsync(JournalScope scope, bool force, CancellationToken ct)
+    {
+        // The schedule contains the destination, not the name assigned to this trip in Account.
+        if (!force && tripName is not null) return;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            var name = await store.GetTripNameAsync(scope, timeout.Token);
+            if (string.IsNullOrWhiteSpace(name) || renderedScope != scope || !store.IsCurrent(scope)
+                || timeout.IsCancellationRequested) return;
+            TripTitle = tripName = name.Trim();
+            OnPropertyChanged(nameof(TripTitle));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { ClientDiagnostics.Record("journal_trip_name_unavailable", exception: error); }
     }
     private async Task SyncRemoteAsync(JournalScope scope, bool needsSchedule, bool userRequested, CancellationToken ct)
     {
@@ -114,7 +139,7 @@ public sealed partial class JournalViewModel(MobileBootstrapStore bootstrapStore
                 {
                     var fresh = (await bootstrapStore.RefreshAsync(token, cancellationToken: timeout.Token))?.Schedule;
                     if (!store.IsCurrent(scope) || ct.IsCancellationRequested) return;
-                    if (fresh?.TripId == scope.TripId) { Activities = fresh.Items; TripTitle = fresh.DestinationName; }
+                    if (fresh?.TripId == scope.TripId) { Activities = fresh.Items; TripTitle = tripName ?? fresh.DestinationName; tripTimeZone = fresh.TimeZoneId; }
                 }
             }
             // The store applies its own HTTP deadline. Keep its local writes and
@@ -148,10 +173,26 @@ public sealed partial class JournalViewModel(MobileBootstrapStore bootstrapStore
         var activityIds = Activities.Select(x => x.Id).ToHashSet();
         var sameScope = renderedScope == scope;
         var oldRows = sameScope ? Entries.ToDictionary(x => x.Memory.Key) : new Dictionary<string, JournalRow>();
-        foreach (var memory in memories.Where(x => !x.IsDraft && !x.Deleted && x.HasContent))
+        var confirmed = memories.Where(x => !x.IsDraft && !x.Deleted && x.HasContent).ToArray();
+        var showYear = confirmed.Length > 1 && confirmed[0].Date.Year != confirmed[^1].Date.Year;
+        var dayHeadings = confirmed.GroupBy(x => x.Date).ToDictionary(group => group.Key, group =>
         {
+            // A free entry's Place is free text. Only linked activities have a known city.
+            var city = group.First().City;
+            var sameCity = !string.IsNullOrWhiteSpace(city)
+                && group.All(item => !item.IsFree && string.Equals(item.City, city, StringComparison.OrdinalIgnoreCase));
+            return (Heading: JournalText.DayHeading(group.Key, sameCity ? city : null, showYear), SameCity: sameCity);
+        });
+        DateOnly? previousDate = null;
+        foreach (var memory in confirmed)
+        {
+            var day = dayHeadings[memory.Date];
+            var heading = previousDate != memory.Date ? day.Heading : "";
+            previousDate = memory.Date;
             var hasActivity = !memory.IsFree && activityIds.Contains(memory.Id);
-            if (oldRows.TryGetValue(memory.Key, out var previous) && previous.HasActivity == hasActivity
+            if (oldRows.TryGetValue(memory.Key, out var previous) && previous.HasActivity == hasActivity && previous.DateHeading == heading
+                && previous.CityInHeading == day.SameCity
+                && previous.LocalOnly == sessions.IsFreeMapPreview
                 && JournalEntries.SameContent(previous.Memory, memory))
             {
                 rows.Add(previous);
@@ -165,7 +206,7 @@ public sealed partial class JournalViewModel(MobileBootstrapStore bootstrapStore
                 var photo = new JournalThumbnail(memory, i);
                 photos.Add(photo);
             }
-            rows.Add(new(memory, photos, hasActivity, sessions.IsFreeMapPreview));
+            rows.Add(new(memory, photos, hasActivity, sessions.IsFreeMapPreview, heading, day.SameCity));
         }
         ct.ThrowIfCancellationRequested();
         if (!store.IsCurrent(scope)) return;
@@ -244,7 +285,8 @@ public sealed partial class JournalViewModel(MobileBootstrapStore bootstrapStore
     {
         foreach (var name in new[] { nameof(TripTitle), nameof(Summary), nameof(CanExport), nameof(HasTrip), nameof(NeedsTrip),
             nameof(CanAddMemory), nameof(EmptyMessage), nameof(DraftAction), nameof(HasDrafts), nameof(Heading), nameof(WriteAction),
-            nameof(MenuAction), nameof(EmptyTitle), nameof(ChooseTripAction) }) OnPropertyChanged(name);
+            nameof(DraftTitle), nameof(DraftLabel), nameof(HasEntries), nameof(HasActivities),
+            nameof(EmptyTitle), nameof(ChooseTripAction) }) OnPropertyChanged(name);
         AddMemoryCommand.NotifyCanExecuteChanged();
     }
     [RelayCommand] private Task OpenAccountAsync() => sessions.IsFreeMapPreview
@@ -274,44 +316,78 @@ public sealed partial class JournalViewModel(MobileBootstrapStore bootstrapStore
         }
         finally { opening = false; }
     }
-    [RelayCommand(CanExecute = nameof(CanAddMemory))] private Task AddMemoryAsync()
+    [RelayCommand(CanExecute = nameof(CanAddMemory))]
+    private async Task AddMemoryAsync()
     {
-        CancelLoading();
-        return Shell.Current.Navigation.PushModalAsync(new JournalMemoryPage(store.Scope(),
-            JournalMemory.NewFree(sessions.CurrentTripId!.Value, DateOnly.FromDateTime(DateTime.Today)), null));
+        if (opening || !HasTrip) return;
+        var scope = store.Scope();
+        if (renderedScope is { } rendered && rendered != scope) return;
+        opening = true;
+        try
+        {
+            CancelLoading();
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            if (tripTimeZone is { Length: > 0 } zone && TimeZoneInfo.TryFindSystemTimeZoneById(zone, out var timeZone))
+                today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, timeZone));
+            await Shell.Current.Navigation.PushModalAsync(new JournalMemoryPage(scope,
+                JournalMemory.NewFree(scope.TripId, today), null));
+        }
+        finally { opening = false; }
     }
+
     [RelayCommand] private async Task ContinueDraftAsync()
     {
-        if (Drafts.Count == 0) return;
-        var scope = store.Scope();
-        var draft = Drafts[0];
-        if (Drafts.Count > 1)
+        if (opening || !HasDrafts || renderedScope is not { } scope || !store.IsCurrent(scope)) return;
+        opening = true;
+        try
         {
-            var labels = Drafts.Select((x, i) => $"{i + 1}. {JournalText.Title(x.Memory)}").ToArray();
-            var choice = await Shell.Current.DisplayActionSheetAsync(JournalText.Get("JournalDrafts"), JournalText.Get("JournalCancel"), null, labels);
-            var index = Array.IndexOf(labels, choice); if (index < 0) return; draft = Drafts[index];
+            var drafts = Drafts;
+            var draft = drafts[0];
+            if (drafts.Count > 1)
+            {
+                var labels = drafts.Select((x, i) => $"{i + 1}. {JournalText.DisplayTitle(x.Memory)}").ToArray();
+                var choice = await Shell.Current.DisplayActionSheetAsync(JournalText.Get("JournalDrafts"), JournalText.Get("JournalCancel"), null, labels);
+                var index = Array.IndexOf(labels, choice);
+                if (index < 0) return;
+                draft = drafts[index];
+            }
+            if (!store.IsCurrent(scope) || renderedScope != scope || !Drafts.Any(x => x.Memory.Key == draft.Memory.Key && x.SavedAt == draft.SavedAt)) return;
+            CancelLoading();
+            var item = draft.Memory.IsFree ? null : Activities.FirstOrDefault(x => x.Id == draft.Memory.Id);
+            await Shell.Current.Navigation.PushModalAsync(new JournalMemoryPage(scope, draft.Memory, item, draft: draft));
         }
-        if (!store.IsCurrent(scope)) return;
-        CancelLoading();
-        await Shell.Current.Navigation.PushModalAsync(new JournalMemoryPage(scope, draft.Memory, null, draft: draft));
+        finally { opening = false; }
     }
-    [RelayCommand] private async Task MenuAsync()
+
+    [RelayCommand] private async Task ChooseActivityAsync()
     {
-        if (!HasTrip) return;
-        var scope = store.Scope();
-        var activity = JournalText.Get("JournalChooseActivity"); var export = JournalText.Get("JournalExport");
-        var options = new List<string>(); if (Activities.Count > 0) options.Add(activity); if (CanExport) options.Add(export);
-        if (options.Count == 0) return;
-        var choice = await Shell.Current.DisplayActionSheetAsync(MenuAction, JournalText.Get("JournalCancel"), null, options.ToArray());
-        if (!store.IsCurrent(scope)) return;
-        if (choice == activity) await Shell.Current.Navigation.PushModalAsync(new JournalActivityPickerPage(Activities, Memories));
-        if (choice == export) await Shell.Current.Navigation.PushModalAsync(new JournalExportPage(scope, TripTitle, Memories.Where(x => !x.IsDraft && !x.Deleted && x.HasContent).ToArray()));
+        if (opening || !HasActivities || renderedScope is not { } scope || !store.IsCurrent(scope)) return;
+        opening = true;
+        try
+        {
+            CancelLoading();
+            await Shell.Current.Navigation.PushModalAsync(new JournalActivityPickerPage(Activities, Memories));
+        }
+        finally { opening = false; }
+    }
+
+    [RelayCommand] private async Task ExportAsync()
+    {
+        if (opening || !CanExport || renderedScope is not { } scope || !store.IsCurrent(scope)) return;
+        opening = true;
+        try
+        {
+            CancelLoading();
+            var memories = Entries.Select(x => x.Memory).ToArray();
+            await Shell.Current.Navigation.PushModalAsync(new JournalExportPage(scope, TripTitle, memories));
+        }
+        finally { opening = false; }
     }
     private void Clear()
     {
         Interlocked.Increment(ref renderVersion);
         StopThumbnails(); thumbnailCache.Clear(); firstVisible = -1; lastVisible = -1;
-        renderedScope = null; Entries.Clear(); Activities = []; Memories = []; Drafts = []; TripTitle = ""; NotifyContentChanged();
+        renderedScope = null; tripTimeZone = null; tripName = null; Entries.Clear(); Activities = []; Memories = []; Drafts = []; TripTitle = ""; NotifyContentChanged();
     }
     public void ResetForNewSession() { ResetLoadState(); Clear(); }
 }

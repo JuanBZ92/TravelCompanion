@@ -55,11 +55,14 @@ public partial class TravelChatPage : ContentPage, IQueryAttributable
         UpdateConversationScrollMode();
         var version = ++_appearanceVersion;
         var session = MauiProgram.Services.GetRequiredService<AuthSessionService>();
+        session.StateChanged -= OnSessionChanged;
+        session.StateChanged += OnSessionChanged;
         var contextVersion = session.ContextVersion;
         try
         {
             await _viewModel.LoadContextAsync();
-            if (!_visible || version != _appearanceVersion || contextVersion != session.ContextVersion) return;
+            if (!_visible || version != _appearanceVersion || contextVersion != session.ContextVersion
+                || !session.CanUseAssistant) return;
             if (_freeTimeDate is { } freeDate)
             {
                 _freeTimeDate = null;
@@ -100,12 +103,18 @@ public partial class TravelChatPage : ContentPage, IQueryAttributable
         }
     }
 
+    private void OnSessionChanged(object? sender, EventArgs e) => Dispatcher.Dispatch(() =>
+    {
+        if (_visible) _viewModel.RefreshAssistantAccess();
+    });
+
     protected override void OnDisappearing()
     {
         _visible = false;
         _appearanceVersion++;
         _guidedRevealVersion++;
         _guidedRevealPending = false;
+        MauiProgram.Services.GetRequiredService<AuthSessionService>().StateChanged -= OnSessionChanged;
         _viewModel.PropertyChanged -= OnAssistantPropertyChanged;
         _viewModel.CancelActiveOperations();
         _viewModel.OpenAssistantCard(null);

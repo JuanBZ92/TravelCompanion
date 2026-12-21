@@ -139,7 +139,8 @@ public sealed class JournalReadingPage(JournalScope scope, JournalMemory origina
             SemanticProperties.SetDescription(retrySynchronization, JournalText.Get("JournalSyncRetry"));
             UpdateSynchronizationStatus(memory);
             body.Add(new VerticalStackLayout { Spacing = 8, Children = { synchronizationStatus, retrySynchronization } });
-            var notice = JournalUi.Text(JournalText.Get("JournalStorageNotice"), 12);
+            var notice = JournalUi.Text(JournalText.Get(store.GetSynchronizationState(scope) == JournalSynchronizationState.LocalOnly
+                ? "KyotoJournalLocalNotice" : "JournalStorageNotice"), 14);
             notice.LineHeight = 1.3;
             body.Add(notice);
 

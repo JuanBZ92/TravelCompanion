@@ -7,6 +7,64 @@ namespace TravelCompanion.Mobile.Tests;
 [Collection("Free map session")]
 public sealed class JournalStoreTests
 {
+    [Fact]
+    public async Task Journal_limits_apply_to_text_and_photo_drafts_without_overwriting_local_writing()
+    {
+        var sessions = new AuthSessionService();
+        var disk = new OfflineCacheService();
+        var store = new JournalStore(disk, sessions, new());
+        try
+        {
+            await sessions.SaveAsync(Session());
+            var scope = store.Scope();
+            var draft = JournalMemory.NewFree(scope.TripId, new(2027, 4, 9));
+            draft = draft with { FreeEntry = draft.FreeEntry! with { Title = new string('T', 120), Place = new string('P', 200) } };
+            var text = new string('A', 2000);
+            await store.SaveDraftAsync(scope, draft, text);
+            await Assert.ThrowsAsync<ArgumentException>(() => store.AddDraftPhotosAsync(scope, draft, text + "!", [new FileResult()]));
+            await Assert.ThrowsAsync<ArgumentException>(() => store.SaveDraftAsync(scope,
+                draft with { FreeEntry = draft.FreeEntry with { Title = draft.Title + "!" } }, text));
+            await Assert.ThrowsAsync<ArgumentException>(() => store.SaveDraftAsync(scope,
+                draft with { FreeEntry = draft.FreeEntry with { Place = draft.City + "!" } }, text));
+            await Assert.ThrowsAsync<ArgumentException>(() => store.SaveDraftAsync(scope,
+                draft with { Photos = Enumerable.Range(1, 11).Select(_ => new JournalPhoto(Guid.NewGuid())).ToArray() }, text));
+            await Assert.ThrowsAsync<OperationCanceledException>(() => store.DiscardDraftAsync(scope,
+                draft with { FreeEntry = draft.FreeEntry with { TripId = Guid.NewGuid() } }));
+            var reopened = Assert.Single(await new JournalStore(disk, sessions, new()).DraftsAsync(scope));
+            Assert.Equal(text, reopened.Text);
+            Assert.Empty(reopened.Memory.Images);
+            Assert.Empty(await store.ReadConfirmedLocalAsync(scope));
+        }
+        finally { sessions.Clear(); }
+    }
+
+    [Fact]
+    public async Task Saved_offline_notice_is_only_for_confirmed_text_awaiting_sync_and_does_not_replace_edits()
+    {
+        var sessions = new AuthSessionService();
+        var store = new JournalStore(new(), sessions, new());
+        var network = Connectivity.Current.NetworkAccess;
+        try
+        {
+            await sessions.SaveAsync(Session());
+            Connectivity.Current.NetworkAccess = NetworkAccess.None;
+            var scope = store.Scope();
+            var draft = JournalMemory.NewFree(scope.TripId, new(2027, 4, 9));
+            await store.SaveDraftAsync(scope, draft, "Todavía aquí");
+            Assert.False(JournalText.ShowSavedOffline(draft, JournalSynchronizationState.Offline, false));
+            var saved = await store.SaveConfirmedAsync(scope, draft, "Confirmado en el teléfono");
+            await store.LoadAsync(scope, [], true, default);
+            var state = store.GetSynchronizationState(scope);
+            Assert.Equal(JournalSynchronizationState.Offline, state);
+            Assert.True(JournalText.ShowSavedOffline(saved, state, false));
+            Assert.False(JournalText.ShowSavedOffline(saved, state, true));
+            Assert.False(JournalText.ShowSavedOffline(saved, JournalSynchronizationState.LocalOnly, false));
+            Assert.False(JournalText.ShowSavedOffline(saved with { FreePending = null }, state, false));
+            Assert.False(JournalText.ShowSavedOffline(saved with { FreeConflict = saved.FreeEntry }, state, false));
+        }
+        finally { sessions.Clear(); Connectivity.Current.NetworkAccess = network; }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

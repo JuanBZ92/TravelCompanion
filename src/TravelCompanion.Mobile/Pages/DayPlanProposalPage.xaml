@@ -3,24 +3,27 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:pages="clr-namespace:TravelCompanion.Mobile.Pages"
  xmlns:vm="clr-namespace:TravelCompanion.Mobile.ViewModels" xmlns:services="clr-namespace:TravelCompanion.Mobile.Services" x:Class="TravelCompanion.Mobile.Pages.DayPlanProposalPage"
  x:Name="ProposalRoot" x:DataType="vm:DayPlannerViewModel" Shell.NavBarIsVisible="False" Shell.TabBarIsVisible="False"
- BackgroundColor="{StaticResource Mist}" SafeAreaEdges="All">
- <Grid Padding="24,8,24,16" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
-  <Grid ColumnDefinitions="48,*,48" ColumnSpacing="8">
-    <ImageButton Source="planner_back.svg" Clicked="OnBackClicked" Style="{StaticResource EditorialIconButton}" SemanticProperties.Description="{Binding BackLabel}"/>
-    <Label Grid.Column="1" Text="{Binding ResultTitle}" Style="{StaticResource EditorialHeading}" FontSize="25" VerticalTextAlignment="Center"/>
-    <ImageButton Grid.Column="2" Source="itinerary_menu.svg" Clicked="OnMenuClicked" Style="{StaticResource EditorialIconButton}"
-        SemanticProperties.Description="{Binding [UxMoreActions], Source={x:Static services:LocalizationResourceManager.Instance}}" IsEnabled="{Binding IsNotBusy}"/>
-  </Grid>
+ BackgroundColor="{StaticResource KyotoLeaf}" SafeAreaEdges="All">
+ <Grid Padding="26,14,26,16" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
+  <VerticalStackLayout Spacing="20">
+   <pages:KyotoMasthead />
+   <Grid ColumnDefinitions="*,48">
+    <Label Text="{Binding ResultTitle}" Style="{StaticResource KyotoTitle}" FontSize="31" CharacterSpacing="-0.85" VerticalOptions="Center"/>
+    <ImageButton Grid.Column="1" Source="kyoto_close.png" Clicked="OnBackClicked" Style="{StaticResource KyotoHeadingIcon}"
+                 VerticalOptions="Center" SemanticProperties.Description="{Binding CloseLabel}"/>
+   </Grid>
+  </VerticalStackLayout>
   <Label x:Name="PlannerError" Grid.Row="1" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" TextColor="#9A493F" FontSize="14" LineBreakMode="WordWrap"/>
   <CollectionView Grid.Row="2" ItemsSource="{Binding Days}" IsGrouped="True" SelectionMode="None">
    <CollectionView.Header>
-    <VerticalStackLayout Padding="0,4,0,8" Spacing="10">
-     <Label Text="{Binding Destination}" FontSize="14" TextColor="{StaticResource EditorialAccentText}"/>
-     <Label Text="{Binding ResultSummary}" FontSize="13" TextColor="{StaticResource Muted}" LineBreakMode="WordWrap"/>
-     <Label Text="{Binding ResultIntro}" Style="{StaticResource EditorialBody}"/>
-     <Label Text="{Binding ResultExistingPlansSummary}" IsVisible="{Binding HasResultExistingPlansSummary}" FontSize="13" TextColor="{StaticResource EditorialMuted}" LineBreakMode="WordWrap"/>
-     <Label Text="{Binding UnavailableDays}" IsVisible="{Binding HasUnavailableDays}" FontSize="13" TextColor="{StaticResource Muted}"/>
-     <Label Text="{Binding SelectionNotice}" FontSize="13" TextColor="{StaticResource Muted}">
+    <VerticalStackLayout Spacing="10">
+     <Grid ColumnDefinitions="*,48">
+      <Label Text="{Binding ResultSummary}" Style="{StaticResource KyotoBody}" VerticalOptions="Center"/>
+      <ImageButton Grid.Column="1" Source="kyoto_menu.png" Clicked="OnMenuClicked" Style="{StaticResource KyotoHeadingIcon}"
+        SemanticProperties.Description="{Binding [UxMoreActions], Source={x:Static services:LocalizationResourceManager.Instance}}" IsEnabled="{Binding IsNotBusy}"/>
+     </Grid>
+     <Label Text="{Binding EmptyProposalMessage}" IsVisible="{Binding ShowEmptyProposal}" Style="{StaticResource KyotoBody}"/>
+     <Label Text="{Binding SelectionNotice}" IsVisible="{Binding ShowSelectionNotice}" FontSize="14" TextColor="{StaticResource KyotoSepia}">
       <Label.Triggers>
        <DataTrigger TargetType="Label" Binding="{Binding ShowComparison}" Value="True">
         <Setter Property="IsVisible" Value="False"/>
@@ -29,17 +32,17 @@
      </Label>
      <Label Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}" TextColor="#49634D" FontSize="14"/>
      <VerticalStackLayout IsVisible="{Binding ShowComparison}" Spacing="12">
-      <Label Text="{Binding CompareLabel}" FontFamily="serif" FontSize="24" TextColor="{StaticResource Ink}" SemanticProperties.HeadingLevel="Level2"/>
-      <Border Style="{StaticResource EditorialCard}">
+      <Label Text="{Binding CompareLabel}" FontFamily="serif" FontSize="24" TextColor="{StaticResource KyotoInk}" SemanticProperties.HeadingLevel="Level2"/>
+      <Border BackgroundColor="{StaticResource KyotoPaper}" StrokeThickness="0" StrokeShape="RoundRectangle 12" Padding="14">
        <VerticalStackLayout Spacing="10">
-        <Label Text="{Binding PreviousOptionLabel}" FontSize="16" TextColor="{StaticResource Ink}"/>
-        <Label Text="{Binding PreviousPreview}" Style="{StaticResource EditorialBody}"/>
+        <Label Text="{Binding PreviousOptionLabel}" FontSize="16" TextColor="{StaticResource KyotoInk}"/>
+        <Label Text="{Binding PreviousPreview}" Style="{StaticResource KyotoBody}"/>
        </VerticalStackLayout>
       </Border>
-      <Border Style="{StaticResource EditorialCard}">
+      <Border BackgroundColor="{StaticResource KyotoPaper}" StrokeThickness="0" StrokeShape="RoundRectangle 12" Padding="14">
        <VerticalStackLayout Spacing="10">
-        <Label Text="{Binding CurrentOptionLabel}" FontSize="16" TextColor="{StaticResource Ink}"/>
-        <Label Text="{Binding CurrentPreview}" Style="{StaticResource EditorialBody}"/>
+        <Label Text="{Binding CurrentOptionLabel}" FontSize="16" TextColor="{StaticResource KyotoInk}"/>
+        <Label Text="{Binding CurrentPreview}" Style="{StaticResource KyotoBody}"/>
        </VerticalStackLayout>
       </Border>
      </VerticalStackLayout>
@@ -47,42 +50,54 @@
    </CollectionView.Header>
    <CollectionView.GroupHeaderTemplate>
     <DataTemplate x:DataType="vm:PlannerDayGroup">
-     <VerticalStackLayout Padding="0,20,0,12" Spacing="5">
-      <Grid ColumnDefinitions="*,48">
-       <VerticalStackLayout Spacing="4">
-        <Label Text="{Binding Title}" FontFamily="serif" FontSize="22" TextColor="{StaticResource Ink}" SemanticProperties.HeadingLevel="Level2"/>
-        <Label Text="{Binding Cities}" FontSize="13" TextColor="{StaticResource EditorialAccentText}"/>
+     <VerticalStackLayout IsVisible="{Binding HasContent}" Padding="0,10,0,8" Spacing="5">
+      <VerticalStackLayout IsVisible="{Binding ShowDate}" Spacing="4">
+       <Label Text="{Binding Title}" FontFamily="serif" FontSize="22" TextColor="{StaticResource KyotoInk}" SemanticProperties.HeadingLevel="Level2"/>
+       <Label Text="{Binding Cities}" FontSize="14" TextColor="{StaticResource KyotoCocoa}"/>
+      </VerticalStackLayout>
+      <Border IsVisible="{Binding HasExistingPlans}" BackgroundColor="{StaticResource KyotoPaper}"
+              StrokeThickness="0" StrokeShape="RoundRectangle 12" Padding="16,12" Margin="0,6,0,10">
+       <VerticalStackLayout Spacing="6">
+        <Label Text="{Binding [KyotoAlreadyPlanned], Source={x:Static services:LocalizationResourceManager.Instance}}"
+               Style="{StaticResource KyotoCaption}" FontFamily="OpenSansSemibold"/>
+        <Label Text="{Binding ExistingPlans}" Style="{StaticResource KyotoBody}"/>
        </VerticalStackLayout>
-       <ImageButton Grid.Column="1" Source="planner_select.svg" Command="{Binding BindingContext.SelectDayCommand, Source={x:Reference ProposalRoot}}" CommandParameter="{Binding .}" Style="{StaticResource EditorialIconButton}" SemanticProperties.Description="{Binding SelectLabel}" IsEnabled="{Binding BindingContext.CanSelect, Source={x:Reference ProposalRoot}}"/>
+      </Border>
+      <Grid ColumnDefinitions="*,48">
+       <Grid.Triggers>
+        <DataTrigger TargetType="Grid" Binding="{Binding IsEmpty}" Value="True"><Setter Property="IsVisible" Value="False"/></DataTrigger>
+       </Grid.Triggers>
+       <Label Text="{Binding [KyotoChooseIdeas], Source={x:Static services:LocalizationResourceManager.Instance}}"
+              FontFamily="serif" FontSize="21" VerticalOptions="Center" TextColor="{StaticResource KyotoInk}"/>
+       <ImageButton Grid.Column="1" Source="planner_select.svg" Command="{Binding BindingContext.SelectDayCommand, Source={x:Reference ProposalRoot}}" CommandParameter="{Binding .}" Style="{StaticResource KyotoIcon}" SemanticProperties.Description="{Binding SelectLabel}" IsEnabled="{Binding BindingContext.CanSelect, Source={x:Reference ProposalRoot}}"/>
       </Grid>
-      <Label Text="{Binding EmptyMessage}" FontSize="12" TextColor="{StaticResource Muted}"/>
      </VerticalStackLayout>
     </DataTemplate>
    </CollectionView.GroupHeaderTemplate>
    <CollectionView.ItemTemplate>
     <DataTemplate x:DataType="vm:PlannerStopRow">
-     <Border Style="{StaticResource EditorialCard}" Padding="12" Margin="0,0,0,10">
-      <Grid ColumnDefinitions="48,*,48" ColumnSpacing="8">
-       <CheckBox IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanSelectRow}" MinimumHeightRequest="48" MinimumWidthRequest="48" SemanticProperties.Description="{Binding SelectDescription}" VerticalOptions="Start">
+     <VerticalStackLayout Spacing="10" Margin="0,0,0,12">
+      <BoxView Color="{StaticResource KyotoLine}" HeightRequest="1"/>
+      <Grid ColumnDefinitions="*,48" RowDefinitions="Auto,Auto" ColumnSpacing="8">
+       <CheckBox Grid.Column="1" Color="{StaticResource KyotoCedar}" IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanSelectRow}" MinimumHeightRequest="48" MinimumWidthRequest="48" SemanticProperties.Description="{Binding SelectDescription}" VerticalOptions="Start">
         <CheckBox.Triggers>
          <DataTrigger TargetType="CheckBox" Binding="{Binding BindingContext.CanSelect, Source={x:Reference ProposalRoot}}" Value="False">
           <Setter Property="IsEnabled" Value="False"/>
          </DataTrigger>
         </CheckBox.Triggers>
        </CheckBox>
-       <VerticalStackLayout Grid.Column="1" Spacing="6">
-        <Label Text="{Binding Moment}" FontSize="11" TextColor="{StaticResource EditorialAccentText}"/>
-        <Label Text="{Binding Title}" FontFamily="serif" FontSize="21" TextColor="{StaticResource Ink}"/>
-        <Label Text="{Binding Place}" IsVisible="{Binding HasPlace}" FontSize="13" TextColor="{StaticResource EditorialMuted}" LineBreakMode="WordWrap"/>
-        <Label Text="{Binding Reason}" FontSize="13" TextColor="{StaticResource Muted}"/>
-        <Label Text="{Binding Warnings}" IsVisible="{Binding HasWarnings}" FontSize="12" TextColor="#9A693F"/>
-        <Label Text="{Binding SavedLabel}" IsVisible="{Binding IsSaved}" TextColor="#49634D" FontSize="12"/>
-        <Label Text="{Binding ReplacingLabel}" IsVisible="{Binding IsReplacing}" TextColor="{StaticResource EditorialMuted}" FontSize="12"/>
-        <Label Text="{Binding ReplacementNotice}" IsVisible="{Binding HasReplacementNotice}" TextColor="{StaticResource EditorialMuted}" FontSize="12" LineBreakMode="WordWrap"/>
+       <VerticalStackLayout Spacing="6">
+        <Label Text="{Binding Moment}" FontSize="14" TextColor="{StaticResource KyotoCocoa}"/>
+        <Label Text="{Binding Title}" FontFamily="serif" FontSize="21" TextColor="{StaticResource KyotoInk}"/>
+        <Label Text="{Binding Place}" IsVisible="{Binding HasPlace}" FontSize="14" TextColor="{StaticResource KyotoSepia}" LineBreakMode="WordWrap"/>
+        <Label Text="{Binding Warnings}" IsVisible="{Binding HasWarnings}" FontSize="14" TextColor="#9A693F"/>
+        <Label Text="{Binding SavedLabel}" IsVisible="{Binding IsSaved}" TextColor="#49634D" FontSize="14"/>
+        <Label Text="{Binding ReplacingLabel}" IsVisible="{Binding IsReplacing}" TextColor="{StaticResource KyotoSepia}" FontSize="14"/>
+        <Label Text="{Binding ReplacementNotice}" IsVisible="{Binding HasReplacementNotice}" TextColor="{StaticResource KyotoSepia}" FontSize="14" LineBreakMode="WordWrap"/>
        </VerticalStackLayout>
-       <VerticalStackLayout Grid.Column="2" Spacing="6" VerticalOptions="Start">
+       <HorizontalStackLayout Grid.Row="1" Grid.ColumnSpan="2" Spacing="8" HorizontalOptions="End">
         <ImageButton Source="action_info.svg" Command="{Binding BindingContext.OpenStopCommand, Source={x:Reference ProposalRoot}}"
-         CommandParameter="{Binding .}" Style="{StaticResource EditorialIconButton}" SemanticProperties.Description="{Binding OpenDescription}"/>
+         CommandParameter="{Binding .}" Style="{StaticResource KyotoIcon}" SemanticProperties.Description="{Binding OpenDescription}"/>
         <Grid WidthRequest="48" HeightRequest="48">
          <Grid.Triggers>
           <DataTrigger TargetType="Grid" Binding="{Binding IsSaved}" Value="True">
@@ -91,7 +106,7 @@
          </Grid.Triggers>
          <ImageButton Source="action_alternative.svg"
           Command="{Binding BindingContext.ReplaceStopCommand, Source={x:Reference ProposalRoot}}" CommandParameter="{Binding .}"
-          IsEnabled="{Binding CanReplaceRow}" Style="{StaticResource EditorialIconButton}"
+          IsEnabled="{Binding CanReplaceRow}" Style="{StaticResource KyotoIcon}"
           SemanticProperties.Description="{Binding ReplaceDescription}">
           <ImageButton.Triggers>
            <DataTrigger TargetType="ImageButton" Binding="{Binding IsReplacing}" Value="True">
@@ -105,32 +120,33 @@
          <ActivityIndicator IsRunning="{Binding IsReplacing}" IsVisible="{Binding IsReplacing}"
           WidthRequest="24" HeightRequest="24" Color="{StaticResource Gold}"/>
         </Grid>
-       </VerticalStackLayout>
+       </HorizontalStackLayout>
       </Grid>
-     </Border>
+     </VerticalStackLayout>
     </DataTemplate>
    </CollectionView.ItemTemplate>
   </CollectionView>
   <VerticalStackLayout Grid.Row="3" Spacing="8">
-   <Label Text="{Binding ApplyBlockedReason}" IsVisible="{Binding HasApplyBlockedReason}" TextColor="{StaticResource EditorialMuted}" FontSize="13" LineBreakMode="WordWrap"/>
+   <Label Text="{Binding ApplyBlockedReason}" IsVisible="{Binding HasApplyBlockedReason}" TextColor="{StaticResource KyotoSepia}" FontSize="14" LineBreakMode="WordWrap"/>
    <VerticalStackLayout IsVisible="{Binding ShowComparison}" Spacing="8">
     <Button Text="{Binding ChoosePreviousLabel}" Command="{Binding ChoosePreviousCommand}"
-            IsEnabled="{Binding CanCompare}" Style="{StaticResource EditorialPrimaryButton}"
+            IsEnabled="{Binding CanCompare}" Style="{StaticResource KyotoPrimary}"
             MinimumHeightRequest="48" MinimumWidthRequest="48"/>
     <Button Text="{Binding KeepCurrentLabel}" Command="{Binding KeepCurrentCommand}"
-            IsEnabled="{Binding CanCompare}" Style="{StaticResource EditorialSecondaryButton}"
+            IsEnabled="{Binding CanCompare}" Style="{StaticResource KyotoSecondary}"
             MinimumHeightRequest="48" MinimumWidthRequest="48"/>
    </VerticalStackLayout>
-   <Button LineBreakMode="WordWrap" Text="{Binding RecoverProposalLabel}" Command="{Binding RecoverProposalCommand}" IsVisible="{Binding CanRecoverProposal}" Style="{StaticResource EditorialSecondaryButton}"/>
+   <Button LineBreakMode="WordWrap" Text="{Binding RecoverProposalLabel}" Command="{Binding RecoverProposalCommand}" IsVisible="{Binding CanRecoverProposal}" Style="{StaticResource KyotoSecondary}"/>
    <Button Text="{Binding RetryLabel}" Command="{Binding RefreshOptionsCommand}" IsVisible="{Binding ShowRetry}" IsEnabled="{Binding IsNotBusy}"
-           Style="{StaticResource EditorialSecondaryButton}" MinimumHeightRequest="48" MinimumWidthRequest="48"/>
+           Style="{StaticResource KyotoSecondary}" MinimumHeightRequest="48" MinimumWidthRequest="48"/>
    <Grid ColumnDefinitions="24,*,Auto" ColumnSpacing="8" IsVisible="{Binding IsBusy}">
     <ActivityIndicator IsRunning="{Binding IsBusy}" WidthRequest="24"/>
-    <Label Grid.Column="1" Text="{Binding BusyMessage}" FontSize="13" TextColor="{StaticResource Muted}" VerticalTextAlignment="Center" LineBreakMode="WordWrap"/>
-    <Button LineBreakMode="WordWrap" Grid.Column="2" Text="{Binding CancelLabel}" Command="{Binding CancelCommand}" Style="{StaticResource EditorialSecondaryButton}" FontSize="13" Padding="8,10"/>
+    <Label Grid.Column="1" Text="{Binding BusyMessage}" FontSize="14" TextColor="{StaticResource KyotoSepia}" VerticalTextAlignment="Center" LineBreakMode="WordWrap"/>
+    <Button LineBreakMode="WordWrap" Grid.Column="2" Text="{Binding CancelLabel}" IsVisible="{Binding CanCancelOperation}" Command="{Binding CancelCommand}" Style="{StaticResource KyotoSecondary}" FontSize="14" Padding="8,10"/>
    </Grid>
-   <Button LineBreakMode="WordWrap" Text="{Binding ApplyLabel}" Command="{Binding ApplyCommand}" IsEnabled="{Binding CanApply}" IsVisible="{Binding ShowApply}" Style="{StaticResource EditorialPrimaryButton}"/>
-   <Button LineBreakMode="WordWrap" Text="{Binding ViewTripLabel}" Command="{Binding ViewTripCommand}" IsEnabled="{Binding IsNotBusy}" IsVisible="{Binding ShowOpenTrip}" Style="{StaticResource EditorialPrimaryButton}"/>
+   <Button LineBreakMode="WordWrap" Text="{Binding ApplyLabel}" Command="{Binding ApplyCommand}" IsEnabled="{Binding CanApply}" IsVisible="{Binding ShowApply}" Style="{StaticResource KyotoPrimary}"/>
+   <Button LineBreakMode="WordWrap" Text="{Binding NewProposalLabel}" Clicked="OnBackClicked" IsEnabled="{Binding IsNotBusy}" IsVisible="{Binding ShowNewProposal}" Style="{StaticResource KyotoPrimary}"/>
+   <Button LineBreakMode="WordWrap" Text="{Binding ViewTripLabel}" Command="{Binding ViewTripCommand}" IsEnabled="{Binding IsNotBusy}" IsVisible="{Binding ShowOpenTrip}" Style="{StaticResource KyotoPrimary}"/>
   </VerticalStackLayout>
  </Grid>
 </pages:TripScopedPage>

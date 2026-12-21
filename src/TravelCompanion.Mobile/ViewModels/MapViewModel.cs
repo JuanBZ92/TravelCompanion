@@ -8,25 +8,32 @@ using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Mobile.ViewModels;
 
+public sealed record MapFilterOption(string Key, string Label, bool IsSelected);
+
 public sealed partial class MapViewModel(
     AuthSessionService sessionService,
     MobileBootstrapStore bootstrapStore,
     PendingItineraryActionStore pendingStore,
     TravelCompanionApiClient apiClient,
+    FavoritesService favorites,
     ILogger<MapViewModel> logger) : ViewModelBase, ISessionStateResettable
 {
     private const int PageSize = 10;
+    private const string FavoritesKey = "favorites";
     private const decimal TokyoStationLatitude = 35.681236m;
     private const decimal TokyoStationLongitude = 139.767125m;
     private readonly List<RecommendationDto> _allNearbyRecommendations = [];
-    private readonly List<RecommendationDto> _mapRecommendations = [];
     private readonly List<CatalogSearchEntry> _catalogSearchIndex = [];
-    private string? _temporaryMapRecommendationKey;
+    private IReadOnlySet<Guid> _favoriteIds = new HashSet<Guid>();
+    private string _city = string.Empty;
+    private string _category = string.Empty;
     private UserEntitlementsDto? _entitlements;
     private UserEntitlementsDto? _sourceEntitlements;
     private MobileBootstrapDto? _appliedBootstrap;
     private DateTimeOffset _lastAutomaticRefresh;
     private string? _loadedMapScope;
+    private bool _couldSearchGoogle;
+    private bool _couldEdit;
     private RecommendationDto? _selectedRecommendation;
     private int _currentPage = 1;
     private int _totalPages = 1;
@@ -35,11 +42,11 @@ public sealed partial class MapViewModel(
     private IReadOnlyList<RecommendationDto> _visibleNearbyRecommendations = [];
     private string _searchText = string.Empty;
     private string? _activeSearchQuery;
-    private IReadOnlyList<RecommendationDto> _searchResults = [];
     private readonly Dictionary<string, IReadOnlyList<RecommendationDto>> _externalSearchCache = new(StringComparer.Ordinal);
     private CancellationTokenSource? _searchCancellation;
     private CancellationTokenSource? _detailCancellation;
     private readonly Dictionary<string, RecommendationDto> _detailCache = new(StringComparer.Ordinal);
+    private readonly HashSet<Guid> _unavailableIds = [];
     private static string Text(string key) => LocalizationResourceManager.Instance[key];
 
     public string SearchText
@@ -48,7 +55,7 @@ public sealed partial class MapViewModel(
         set { if (SetProperty(ref _searchText, value)) CancelSearch(); }
     }
     public bool CanSearchGoogle => sessionService.HasSession && sessionService.HasKnownValidAccess
-        && _loadedMapScope == MapScope && sessionService.CanSearchGooglePlaces;
+        && !sessionService.IsFreeMapPreview && _loadedMapScope == MapScope && sessionService.CanSearchGooglePlaces;
 
     public IReadOnlyList<RecommendationDto> VisibleNearbyRecommendations
     {
@@ -61,17 +68,21 @@ public sealed partial class MapViewModel(
         get => _selectedRecommendation;
         private set
         {
-            if (_selectedRecommendation?.SelectionKey != value?.SelectionKey) CancelDetails();
+            var changedPlace = _selectedRecommendation?.SelectionKey != value?.SelectionKey;
+            if (changedPlace) CancelDetails();
             if (SetProperty(ref _selectedRecommendation, value))
             {
                 OnPropertyChanged(nameof(HasSelectedRecommendation));
                 OnPropertyChanged(nameof(ShowRecommendationBrowser));
+                OnPropertyChanged(nameof(SelectedRecommendationDescription));
                 OnPropertyChanged(nameof(ShowSelectedRecommendationDescription));
                 OnPropertyChanged(nameof(SelectedRecommendationPosition));
                 OnPropertyChanged(nameof(SelectedRecommendationMeta));
                 OnPropertyChanged(nameof(SelectedRecommendationType));
+                OnPropertyChanged(nameof(ShowOpenDetail));
+                OnPropertyChanged(nameof(IsSelectedFavorite));
                 OnPropertyChanged(nameof(CanBrowseSelectedRecommendations));
-                if (value is not null && value.Id != Guid.Empty && _detailCancellation is null
+                if (changedPlace && value is not null && value.Id != Guid.Empty && _detailCancellation is null
                     && !_detailCache.ContainsKey(value.SelectionKey) && sessionService.HasKnownValidAccess
                     && IsUnlocked(value) && Connectivity.Current.NetworkAccess == NetworkAccess.Internet)
                     _ = LoadSelectedRecommendationDetailAsync(value);
@@ -79,26 +90,30 @@ public sealed partial class MapViewModel(
         }
     }
 
-    public IReadOnlyList<RecommendationDto> MapRecommendations => _mapRecommendations;
+    public IReadOnlyList<RecommendationDto> MapRecommendations { get; private set; } = [];
+    public IReadOnlyList<MapFilterOption> CityFilters { get; private set; } = [];
+    public IReadOnlyList<MapFilterOption> CategoryFilters { get; private set; } = [];
+    public bool ShowFavoriteHint => _category == FavoritesKey;
+    public string? FavoriteHint => ShowFavoriteHint ? Text("KyotoMapFavoriteHint") : null;
+    public bool ShowOpenDetail => SelectedRecommendation is { Id: var id } && id != Guid.Empty;
+    public bool IsSelectedFavorite => SelectedRecommendation is { } place && _favoriteIds.Contains(place.Id);
 
     public bool HasSelectedRecommendation => SelectedRecommendation is not null;
     public bool ShowRecommendationBrowser => !HasSelectedRecommendation;
     public bool IsSelectedRecommendationLoading
     {
         get => _isSelectedRecommendationLoading;
-        private set
-        {
-            if (SetProperty(ref _isSelectedRecommendationLoading, value))
-            {
-                OnPropertyChanged(nameof(ShowSelectedRecommendationDescription));
-            }
-        }
+        private set => SetProperty(ref _isSelectedRecommendationLoading, value);
     }
 
-    public bool ShowSelectedRecommendationDescription => HasSelectedRecommendation;
-    public bool CanBrowseSelectedRecommendations => HasSelectedRecommendation && VisibleNearbyRecommendations.Count > 1;
+    public string SelectedRecommendationDescription => MapPlaceText.Description(SelectedRecommendation, SelectedRecommendationType);
+    public bool ShowSelectedRecommendationDescription => SelectedRecommendationDescription.Length > 0;
+    public bool CanBrowseSelectedRecommendations => HasSelectedRecommendation && MapRecommendations.Count > 1;
     public string SelectedRecommendationType =>
-        SelectedRecommendation?.RefinedType ?? SelectedRecommendation?.Category ?? string.Empty;
+        SelectedRecommendation is { } place
+            ? MapPlaceText.CategoryKey(place.RefinedType) is { } key ? Text(key)
+                : place.RefinedType ?? CategoryLabel(place.Category)
+            : string.Empty;
     public string SelectedRecommendationMeta
     {
         get
@@ -108,16 +123,16 @@ public sealed partial class MapViewModel(
                 return string.Empty;
             }
 
-            var values = new List<string> { SelectedRecommendation.RefinedType ?? SelectedRecommendation.Category };
-            if (!string.IsNullOrWhiteSpace(SelectedRecommendation.Neighborhood))
+            var values = new List<string> { SelectedRecommendationType };
+            if (SelectedRecommendation.SuggestedDurationMinutes > 0)
+                values.Add(string.Format(Text("AssistantFreeTimeMinutes"), SelectedRecommendation.SuggestedDurationMinutes));
+            var neighborhood = SelectedRecommendation.Neighborhood;
+            if (CatalogCity(SelectedRecommendation) is { } city)
             {
-                values.Add(SelectedRecommendation.Neighborhood);
+                var parts = neighborhood.Split(',', StringSplitOptions.TrimEntries);
+                neighborhood = parts.Length == 3 ? parts[1] : CityLabel(city);
             }
-
-            if (SelectedRecommendation.DistanceKm.HasValue)
-            {
-                values.Add($"{SelectedRecommendation.DistanceKm.Value:F1} km");
-            }
+            if (!string.IsNullOrWhiteSpace(neighborhood)) values.Add(neighborhood);
 
             return string.Join(" · ", values);
         }
@@ -133,7 +148,7 @@ public sealed partial class MapViewModel(
             }
 
             var index = FindSelectedRecommendationIndex();
-            return index < 0 ? string.Empty : $"{index + 1} / {VisibleNearbyRecommendations.Count}";
+            return index < 0 ? string.Empty : $"{index + 1} / {MapRecommendations.Count}";
         }
     }
 
@@ -180,11 +195,121 @@ public sealed partial class MapViewModel(
     public bool CanGoNext => CurrentPage < TotalPages;
     public bool HasNearbyRecommendations => TotalItems > 0;
     public bool ShowInitialLoading => IsBusy && !HasNearbyRecommendations;
-    public bool ShowEmptyState => HasLoaded && !IsBusy && !HasNearbyRecommendations;
+    private bool _canRetrySearch;
+    public bool CanRetrySearch
+    {
+        get => _canRetrySearch;
+        private set
+        {
+            if (!SetProperty(ref _canRetrySearch, value)) return;
+            OnPropertyChanged(nameof(ShowEmptyState));
+            OnPropertyChanged(nameof(ShowOfflineSearch));
+        }
+    }
+    public bool ShowOfflineSearch => CanRetrySearch && Connectivity.Current.NetworkAccess != NetworkAccess.Internet;
+    public bool ShowEmptyState => HasLoaded && !IsBusy && !HasError && !HasNearbyRecommendations
+        && !CanRetrySearch && _searchCancellation is null;
     public bool CanAddToItinerary => sessionService.CanEditItinerary;
     public string PageSummary => TotalItems == 0
         ? Text("MapNoPlaces")
         : string.Format(Text(TotalItems == 1 ? "MapPageSinglePlace" : "MapPageSummary"), CurrentPage, TotalPages, TotalItems);
+
+    // DestinationId scopes the entire Japan catalog. The current mobile DTO has
+    // no CitySlug. Only YukuPlaceMapping's structured location starts with a city.
+    private static string? CatalogCity(RecommendationDto place)
+    {
+        if (place.Id == Guid.Empty || !string.Equals(place.Provider, "YUKU", StringComparison.OrdinalIgnoreCase))
+            return null;
+        var parts = place.Neighborhood.Split(',', StringSplitOptions.TrimEntries);
+        return parts.Length is 2 or 3 && parts[0].Length > 0 && parts[^1].Equals("Japan", StringComparison.OrdinalIgnoreCase)
+            ? parts[0] : null;
+    }
+
+    private static string CityLabel(string city) => city switch
+    {
+        "Kyoto" => Text("KyotoMapCityKyoto"),
+        "Tokyo" => Text("KyotoMapCityTokyo"),
+        _ => city
+    };
+
+    private static string CategoryLabel(string category) =>
+        category.Equals("Hotel", StringComparison.OrdinalIgnoreCase)
+            ? Text("KyotoMapHotels")
+            : MapPlaceText.CategoryKey(category) is { } key ? Text(key) : category;
+
+    private void UpdateFilters()
+    {
+        var cities = _catalogSearchIndex.Select(entry => entry.City).OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(CityLabel).ToArray();
+        var categories = _catalogSearchIndex.Select(entry => entry.Item.Category)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(CategoryLabel).ToArray();
+        if (!cities.Contains(_city)) _city = string.Empty;
+        if (_category != FavoritesKey && !categories.Contains(_category)) _category = string.Empty;
+
+        MapFilterOption[] cityFilters =
+        [
+            new("", Text("KyotoMapAllCities"), _city.Length == 0),
+            .. cities.Select(city => new MapFilterOption(city, CityLabel(city), _city == city))
+        ];
+        if (!CityFilters.SequenceEqual(cityFilters))
+        {
+            CityFilters = cityFilters;
+            OnPropertyChanged(nameof(CityFilters));
+        }
+        MapFilterOption[] categoryFilters =
+        [
+            new("", Text("KyotoMapAll"), _category.Length == 0),
+            .. categories.Select(category => new MapFilterOption(category, CategoryLabel(category), _category == category)),
+            new(FavoritesKey, Text("KyotoMapFavorites"), ShowFavoriteHint)
+        ];
+        if (!CategoryFilters.SequenceEqual(categoryFilters))
+        {
+            CategoryFilters = categoryFilters;
+            OnPropertyChanged(nameof(CategoryFilters));
+            OnPropertyChanged(nameof(FavoriteHint));
+            OnPropertyChanged(nameof(ShowFavoriteHint));
+        }
+    }
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task SelectCityAsync(MapFilterOption? option) => SelectFilterAsync(option, city: true);
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task SelectCategoryAsync(MapFilterOption? option) => SelectFilterAsync(option, city: false);
+
+    private Task SelectFilterAsync(MapFilterOption? option, bool city)
+    {
+        CheckAccess(DateTimeOffset.UtcNow);
+        var options = city ? CityFilters : CategoryFilters;
+        if (option is null || !options.Any(item => item.Key == option.Key)) return Task.CompletedTask;
+        var current = city ? _city : _category;
+        var next = current == option.Key ? "" : option.Key;
+        if (current == next) return Task.CompletedTask;
+        ResetSelection();
+        if (city) _city = next; else _category = next;
+        _favoriteIds = favorites.KnownIds();
+        UpdateFilters();
+        return SearchAsync();
+    }
+
+    // A detail page can toggle a favorite while the same bootstrap is retained.
+    private void RefreshFavorites()
+    {
+        var known = favorites.KnownIds();
+        if (_favoriteIds.SetEquals(known)) return;
+        _favoriteIds = known;
+        if (ShowFavoriteHint) ApplyLocalResults(CurrentPage, preserveSelection: true);
+        if (SelectedRecommendation is { } selected)
+            SelectedRecommendation = WithKnownFavorite(selected);
+        OnPropertyChanged(nameof(IsSelectedFavorite));
+    }
+
+    private RecommendationDto WithKnownFavorite(RecommendationDto place)
+    {
+        var saved = _favoriteIds.Contains(place.Id);
+        return saved || place.IsFavorite.HasValue ? place with { IsFavorite = saved } : place;
+    }
 
     public void ResetForNewSession()
     {
@@ -192,9 +317,16 @@ public sealed partial class MapViewModel(
         _lastAutomaticRefresh = default;
         ResetLoadState();
         _allNearbyRecommendations.Clear();
-        _mapRecommendations.Clear();
         _catalogSearchIndex.Clear();
-        _temporaryMapRecommendationKey = null;
+        MapRecommendations = [];
+        _category = _city = string.Empty;
+        _favoriteIds = new HashSet<Guid>();
+        CityFilters = [];
+        CategoryFilters = [];
+        OnPropertyChanged(nameof(CityFilters));
+        OnPropertyChanged(nameof(CategoryFilters));
+        OnPropertyChanged(nameof(ShowFavoriteHint));
+        OnPropertyChanged(nameof(FavoriteHint));
         VisibleNearbyRecommendations = [];
         _entitlements = null;
         _sourceEntitlements = null;
@@ -204,11 +336,12 @@ public sealed partial class MapViewModel(
         TotalPages = 1;
         TotalItems = 0;
         SearchText = string.Empty;
+        CanRetrySearch = false;
         _activeSearchQuery = null;
-        _searchResults = [];
         CancelSearch();
         _externalSearchCache.Clear();
         CancelDetails(); _detailCache.Clear();
+        _unavailableIds.Clear();
         OnPropertyChanged(nameof(MapRecommendations));
         OnPropertyChanged(nameof(CanAddToItinerary));
     }
@@ -220,7 +353,7 @@ public sealed partial class MapViewModel(
         return LoadAsync(ct => LoadNearbyRecommendationsLocalFirstAsync(ct));
     }
 
-    private string MapScope => $"{sessionService.CurrentUserId}-{sessionService.CurrentTripId}-{sessionService.AccessMode}-{sessionService.ExperienceMode}-{System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName}";
+    private string MapScope => $"{sessionService.ContextVersion}-{sessionService.CurrentUserId}-{sessionService.CurrentTripId}-{sessionService.AccessMode}-{sessionService.ExperienceMode}-{System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName}";
 
     public Task EnsureLoadedAsync()
     {
@@ -236,6 +369,8 @@ public sealed partial class MapViewModel(
             sessionService.Clear();
             return LoadAsync(ct => LoadNearbyRecommendationsLocalFirstAsync(ct));
         }
+        CheckAccess(DateTimeOffset.UtcNow);
+        RefreshFavorites();
         if (HasLoaded && sessionService.HasSession && sessionService.HasKnownValidAccess
             && bootstrapStore.HasFreshSnapshot()) return ApplyCachedSnapshotAsync();
         if (HasLoaded && DateTimeOffset.UtcNow - _lastAutomaticRefresh < TimeSpan.FromMinutes(5))
@@ -256,32 +391,13 @@ public sealed partial class MapViewModel(
             return Task.CompletedTask;
         }
 
-        var browseRecommendations = _activeSearchQuery is null
-            ? _allNearbyRecommendations
-            : _searchResults;
-        var mapIndex = browseRecommendations
-            .Select((item, index) => new { item.SelectionKey, Index = index })
-            .FirstOrDefault(item => item.SelectionKey == recommendation.SelectionKey)?.Index ?? -1;
+        var mapIndex = FindIndex(recommendation.SelectionKey);
         if (mapIndex < 0) return Task.CompletedTask;
-
+        recommendation = MapRecommendations[mapIndex];
         var targetPage = mapIndex / PageSize + 1;
-        if (targetPage != CurrentPage)
-        {
-            if (_activeSearchQuery is null)
-            {
-                CurrentPage = targetPage;
-                ApplyCurrentPage();
-            }
-            else
-            {
-                ApplySearchPage(targetPage);
-            }
-        }
-
-        SetTemporaryMapRecommendation(recommendation);
-        IsSelectedRecommendationLoading = false;
-        SelectedRecommendation = _detailCache.GetValueOrDefault(recommendation.SelectionKey) is { } detail
-            ? detail with { DistanceKm = recommendation.DistanceKm } : recommendation;
+        if (targetPage != CurrentPage) ApplyPage(targetPage);
+        SelectedRecommendation = WithKnownFavorite(_detailCache.GetValueOrDefault(recommendation.SelectionKey)
+            ?? recommendation);
         return Task.CompletedTask;
     }
 
@@ -301,7 +417,6 @@ public sealed partial class MapViewModel(
     {
         SelectedRecommendation = null;
         IsSelectedRecommendationLoading = false;
-        SetTemporaryMapRecommendation(null);
     }
 
     [RelayCommand]
@@ -311,11 +426,27 @@ public sealed partial class MapViewModel(
     private Task SelectNextRecommendationAsync() => SelectAdjacentRecommendationAsync(1);
 
     [RelayCommand]
+    private async Task OpenDetailAsync()
+    {
+        CheckAccess(DateTimeOffset.UtcNow);
+        if (SelectedRecommendation is not { } place || !ShowOpenDetail || !IsUnlocked(place)) return;
+        await Shell.Current.GoToAsync(nameof(RecommendationDetailPage),
+            new ShellNavigationQueryParameters { ["Recommendation"] = place });
+    }
+
+    [RelayCommand]
     private async Task AddToItineraryAsync(RecommendationDto? recommendation)
     {
-        if (recommendation is null || !IsUnlocked(recommendation)) return;
+        if (recommendation is null || !IsCurrentMapPlace(recommendation)) return;
         await RouteToItineraryAsync(recommendation);
     }
+
+    // A queued command can still carry the previous profile's DTO, even in the same city.
+    private bool IsCurrentMapPlace(RecommendationDto place) =>
+        IsUnlocked(place) && FindIndex(place.SelectionKey) >= 0
+        && (ReferenceEquals(place, SelectedRecommendation)
+            || MapRecommendations.Any(current => ReferenceEquals(current, place))
+            || _appliedBootstrap?.Recommendations.Any(current => ReferenceEquals(current, place)) == true);
 
     // The Free map never loads this ViewModel's paid catalog or its grants.
     // Its preview authorizes only a recommendation that is free without grants.
@@ -353,13 +484,14 @@ public sealed partial class MapViewModel(
     [RelayCommand]
     private async Task OpenInGoogleMapsAsync(RecommendationDto? recommendation)
     {
-        if (recommendation is null || !IsUnlocked(recommendation))
+        if (recommendation is null || !IsCurrentMapPlace(recommendation))
         {
             return;
         }
 
+        var version = sessionService.ContextVersion;
         var opened = await GoogleMapsLauncher.OpenAsync(recommendation);
-        if (!opened)
+        if (!opened && version == sessionService.ContextVersion && IsCurrentMapPlace(recommendation))
         {
             StatusMessage = Text("MapOpenFailed");
         }
@@ -370,42 +502,44 @@ public sealed partial class MapViewModel(
     {
         CheckAccess(DateTimeOffset.UtcNow);
         CancelSearch();
-        if (string.IsNullOrWhiteSpace(SearchText))
+        CanRetrySearch = false;
+        var searchQuery = SearchText?.Trim() ?? string.Empty;
+        if (_appliedBootstrap is null)
         {
-            _activeSearchQuery = null;
-            _searchResults = [];
-            ApplyCurrentPage();
+            StatusMessage = searchQuery.Length == 0 ? null : Text("MapSearchFailed");
             return;
         }
-
-        var searchQuery = SearchText.Trim();
-        _activeSearchQuery = searchQuery;
-        _searchResults = SearchCatalog(searchQuery);
+        _activeSearchQuery = searchQuery.Length == 0 ? null : searchQuery;
         StatusMessage = null;
-        ApplySearchPage(1);
-
-        if (_searchResults.Count > 0) return;
+        ApplyLocalResults(1, preserveSelection: false);
+        if (_activeSearchQuery is null || MapRecommendations.Count > 0) return;
         if (_appliedBootstrap?.CatalogAvailable != true)
         {
             StatusMessage = Text("MapSearchFailed");
             return;
         }
-        if (!CanSearchGoogle || searchQuery.Length is < 3 or > 200)
+        if (ShowFavoriteHint || !CanSearchGoogle || searchQuery.Length is < 3 or > 200)
         {
             StatusMessage = Text("MapSearchEmpty");
             return;
         }
 
-        var searchKey = $"google:{sessionService.ContextVersion}:{sessionService.CurrentUserId}:{sessionService.CurrentTripId}:{System.Globalization.CultureInfo.CurrentUICulture.Name}:{searchQuery}";
+        var searchKey = $"google:{MapScope}:{_city}:{_category}:{searchQuery}";
         if (_externalSearchCache.TryGetValue(searchKey, out var cachedResults))
         {
-            _searchResults = cachedResults.Where(IsUnlocked).ToArray();
-            ApplySearchPage(1);
+            ApplyResults(cachedResults.Where(IsUnlocked).ToArray(), 1, preserveSelection: false);
             return;
         }
 
+        if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet)
+        {
+            CanRetrySearch = true;
+            StatusMessage = Text("KyotoMapOfflineHelp");
+            return;
+        }
         var operation = new CancellationTokenSource();
         _searchCancellation = operation;
+        OnPropertyChanged(nameof(ShowEmptyState));
         var contextVersion = sessionService.ContextVersion;
         bool Current() => !operation.IsCancellationRequested && ReferenceEquals(_searchCancellation, operation)
             && sessionService.ContextVersion == contextVersion && CanSearchGoogle
@@ -416,7 +550,7 @@ public sealed partial class MapViewModel(
             if (string.IsNullOrWhiteSpace(token) || !Current()) return;
             var result = await apiClient.SearchPlacesResultAsync(
                 token,
-                new PlaceSearchRequest(searchQuery, IncludeGoogle: true),
+                new PlaceSearchRequest(searchQuery, City: _city.Length == 0 ? null : _city, IncludeGoogle: true),
                 operation.Token);
             if (!Current()) return;
             if (result.IsUnauthorized)
@@ -427,17 +561,19 @@ public sealed partial class MapViewModel(
             }
             if (result.Value is not { } results)
             {
+                CanRetrySearch = true;
                 StatusMessage = Text("MapGoogleUnavailable");
                 return;
             }
-            _searchResults = results.Where(IsUnlocked).DistinctBy(place => place.SelectionKey).ToArray();
-            if (_searchResults.Count > 0 && _searchResults.All(place => place.Id == Guid.Empty))
+            var matches = results.Where(place => IsUnlocked(place) && MatchesFilters(place, CatalogCity(place)))
+                .DistinctBy(place => place.SelectionKey).ToArray();
+            if (matches.Length > 0 && matches.All(place => place.Id == Guid.Empty))
             {
                 if (_externalSearchCache.Count >= 20) _externalSearchCache.Remove(_externalSearchCache.Keys.First());
-                _externalSearchCache[searchKey] = _searchResults;
+                _externalSearchCache[searchKey] = matches;
             }
-            StatusMessage = _searchResults.Count == 0 ? Text("MapSearchEmpty") : null;
-            ApplySearchPage(1);
+            StatusMessage = matches.Length == 0 ? Text("MapSearchEmpty") : null;
+            ApplyResults(matches, 1, preserveSelection: false);
         }
         catch (OperationCanceledException)
         {
@@ -446,13 +582,18 @@ public sealed partial class MapViewModel(
         catch (Exception exception)
         {
             logger.LogWarning("Map place search failed ({Reason}).", exception.GetType().Name);
-            if (Current()) StatusMessage = Text("MapSearchFailed");
+            if (Current())
+            {
+                CanRetrySearch = true;
+                StatusMessage = Text("MapSearchFailed");
+            }
         }
         finally
         {
             if (ReferenceEquals(_searchCancellation, operation))
             {
                 _searchCancellation = null;
+                OnPropertyChanged(nameof(ShowEmptyState));
             }
             operation.Dispose();
         }
@@ -462,69 +603,82 @@ public sealed partial class MapViewModel(
     {
         var operation = Interlocked.Exchange(ref _searchCancellation, null);
         operation?.Cancel();
+        if (operation is not null) OnPropertyChanged(nameof(ShowEmptyState));
     }
 
-    private IReadOnlyList<RecommendationDto> SearchCatalog(string query)
+    private bool MatchesFilters(RecommendationDto place, string? city)
     {
-        var score = CatalogSearch.CreateNormalizedFieldScorer(query);
-        return _catalogSearchIndex
-            .Select(entry => new
+        if (_city.Length != 0 && !string.Equals(_city, city, StringComparison.OrdinalIgnoreCase))
+        {
+            // Search results from Google expose a formatted address rather than
+            // the YUKU location format. Don't label an unknown city as a match.
+            if (place.Id != Guid.Empty || !place.Neighborhood.Split(',', StringSplitOptions.TrimEntries)
+                    .Contains(_city, StringComparer.OrdinalIgnoreCase)) return false;
+        }
+        return ShowFavoriteHint ? _favoriteIds.Contains(place.Id)
+            : _category.Length == 0 || _category.Equals(place.Category, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void ApplyLocalResults(int page, bool preserveSelection)
+    {
+        var filtered = _catalogSearchIndex.Where(entry => MatchesFilters(entry.Item, entry.City));
+        if (_activeSearchQuery is null)
+        {
+            ApplyResults(filtered.Select(entry => entry.Item).ToArray(), page, preserveSelection);
+            return;
+        }
+
+        var score = CatalogSearch.CreateNormalizedFieldScorer(_activeSearchQuery);
+        var results = filtered.Select(entry => new
             {
                 entry.Item,
-                Score = score(
-                    entry.NormalizedTitle,
-                    entry.NormalizedMetadata,
-                    entry.NormalizedDescription)
+                Score = score(entry.NormalizedTitle, entry.NormalizedMetadata, entry.NormalizedDescription)
             })
             .Where(candidate => candidate.Score > 0)
             .OrderByDescending(candidate => candidate.Score)
             .ThenBy(candidate => candidate.Item.Title)
             .Select(candidate => candidate.Item)
-            .ToList();
+            .ToArray();
+        ApplyResults(results, page, preserveSelection);
     }
 
-    private void ApplySearchPage(int page)
+    // Pins, the paginated list and both preview arrows share this exact set.
+    private void ApplyResults(IReadOnlyList<RecommendationDto> results, int page, bool preserveSelection)
     {
-        SetTemporaryMapRecommendation(null);
-        SelectedRecommendation = null;
-        TotalItems = _searchResults.Count;
+        var previous = preserveSelection ? SelectedRecommendation?.SelectionKey : null;
+        MapRecommendations = results;
+        var index = FindIndex(previous);
+        if (index < 0) ResetSelection();
+        ApplyPage(index < 0 ? page : index / PageSize + 1);
+        if (index >= 0)
+            SelectedRecommendation = WithKnownFavorite(_detailCache.GetValueOrDefault(previous!) ?? results[index]);
+        OnPropertyChanged(nameof(MapRecommendations));
+    }
+
+    private void ApplyPage(int page)
+    {
+        TotalItems = MapRecommendations.Count;
         TotalPages = Math.Max(1, (int)Math.Ceiling(TotalItems / (double)PageSize));
         CurrentPage = Math.Clamp(page, 1, TotalPages);
-        VisibleNearbyRecommendations = _searchResults
-            .Skip((CurrentPage - 1) * PageSize)
-            .Take(PageSize)
-            .ToList();
+        VisibleNearbyRecommendations = MapRecommendations.Skip((CurrentPage - 1) * PageSize).Take(PageSize).ToArray();
         OnPropertyChanged(nameof(CanBrowseSelectedRecommendations));
         OnPropertyChanged(nameof(SelectedRecommendationPosition));
     }
 
-
     [RelayCommand]
     private void PreviousPage()
     {
-        if (!CanGoPrevious)
-        {
-            return;
-        }
-
-        SelectedRecommendation = null;
-        if (_activeSearchQuery is not null) { ApplySearchPage(CurrentPage - 1); return; }
-        CurrentPage--;
-        ApplyCurrentPage();
+        if (!CanGoPrevious) return;
+        ResetSelection();
+        ApplyPage(CurrentPage - 1);
     }
 
     [RelayCommand]
     private void NextPage()
     {
-        if (!CanGoNext)
-        {
-            return;
-        }
-
-        SelectedRecommendation = null;
-        if (_activeSearchQuery is not null) { ApplySearchPage(CurrentPage + 1); return; }
-        CurrentPage++;
-        ApplyCurrentPage();
+        if (!CanGoNext) return;
+        ResetSelection();
+        ApplyPage(CurrentPage + 1);
     }
 
     private async Task LoadNearbyRecommendationsLocalFirstAsync(CancellationToken cancellationToken = default)
@@ -578,6 +732,7 @@ public sealed partial class MapViewModel(
             if (result.Status == ApiCallStatus.Forbidden) CheckAccess(DateTimeOffset.UtcNow);
             if (result.Value is { } bootstrap)
             {
+                if (bootstrap.CatalogAvailable) _unavailableIds.Clear();
                 ApplyBootstrap(bootstrap, resetPage);
                 if (!usableContentLogged)
                 {
@@ -607,13 +762,22 @@ public sealed partial class MapViewModel(
 
     private void ApplyBootstrap(MobileBootstrapDto bootstrap, bool resetPage)
     {
+        if (!sessionService.HasSession || !sessionService.HasKnownValidAccess || _loadedMapScope != MapScope
+            || bootstrap.Entitlements.UserId != sessionService.CurrentUserId
+            || bootstrap.Schedule is { } trip && trip.TripId != sessionService.CurrentTripId)
+        {
+            ResetForNewSession();
+            return;
+        }
         bootstrap = CatalogAccess.Project(sessionService, bootstrap, DateTimeOffset.UtcNow);
+        RefreshCapabilities();
         if (ReferenceEquals(_appliedBootstrap, bootstrap)) return;
         _appliedBootstrap = bootstrap;
         _entitlements = bootstrap.Entitlements;
         _sourceEntitlements = bootstrapStore.CurrentEntitlements;
         var recommendations = (bootstrap.Recommendations ?? [])
-            .Where(place => CatalogAccess.Allows(_entitlements, place))
+            .Where(place => place.DestinationId == bootstrap.Destination.Id && !_unavailableIds.Contains(place.Id)
+                && CatalogAccess.Allows(_entitlements, place))
             .Select(recommendation => recommendation with
             {
                 DistanceKm = CalculateDistanceKm(
@@ -626,7 +790,6 @@ public sealed partial class MapViewModel(
             .ThenBy(recommendation => recommendation.Title)
             .ToList();
 
-        _searchResults = _searchResults.Where(place => CatalogAccess.Allows(_entitlements, place)).ToArray();
         ApplyRecommendations(recommendations, resetPage);
     }
 
@@ -640,6 +803,7 @@ public sealed partial class MapViewModel(
             ResetForNewSession();
             return;
         }
+        RefreshCapabilities();
         var latest = bootstrapStore.CurrentEntitlements;
         if (latest is not null && !ReferenceEquals(_sourceEntitlements, latest))
             loaded = loaded with { Entitlements = latest };
@@ -653,6 +817,25 @@ public sealed partial class MapViewModel(
         ApplyBootstrap(CatalogAccess.Project(sessionService, loaded, now), resetPage: true);
     }
 
+    private void RefreshCapabilities()
+    {
+        var edit = CanAddToItinerary;
+        if (_couldEdit != edit)
+        {
+            _couldEdit = edit;
+            OnPropertyChanged(nameof(CanAddToItinerary));
+        }
+        var search = CanSearchGoogle;
+        if (_couldSearchGoogle == search) return;
+        _couldSearchGoogle = search;
+        OnPropertyChanged(nameof(CanSearchGoogle));
+        if (search) return;
+        CancelSearch();
+        _externalSearchCache.Clear();
+        if (MapRecommendations.Any(place => place.Id == Guid.Empty))
+            ApplyLocalResults(1, preserveSelection: false);
+    }
+
     private async Task ApplyCachedSnapshotAsync()
     {
         var version = sessionService.ContextVersion;
@@ -663,19 +846,12 @@ public sealed partial class MapViewModel(
     private void ApplyRecommendations(IReadOnlyList<RecommendationDto> recommendations, bool resetPage)
     {
         if (!resetPage && MapContentComparison.SameCatalog(_allNearbyRecommendations, recommendations)) return;
+        CancelSearch();
         CancelDetails();
         _detailCache.Clear();
-        var selectedKey = SelectedRecommendation?.SelectionKey;
+        _externalSearchCache.Clear();
         _allNearbyRecommendations.Clear();
         _allNearbyRecommendations.AddRange(recommendations);
-        _mapRecommendations.Clear();
-        _mapRecommendations.AddRange(recommendations);
-        _temporaryMapRecommendationKey = null;
-        if (SelectedRecommendation is { Id: var selectedId } selected && selectedId == Guid.Empty)
-        {
-            _mapRecommendations.Add(selected);
-            _temporaryMapRecommendationKey = selected.SelectionKey;
-        }
         var oldSearch = new Dictionary<string, CatalogSearchEntry>(StringComparer.Ordinal);
         foreach (var entry in _catalogSearchIndex) oldSearch.TryAdd(entry.Item.SelectionKey, entry);
         _catalogSearchIndex.Clear();
@@ -684,90 +860,22 @@ public sealed partial class MapViewModel(
             if (oldSearch.TryGetValue(recommendation.SelectionKey, out var existing)
                 && MapContentComparison.SameSearchInputs(existing.Item, recommendation))
                 _catalogSearchIndex.Add(existing with { Item = recommendation });
-            else _catalogSearchIndex.Add(new(recommendation,
+            else _catalogSearchIndex.Add(new(recommendation, CatalogCity(recommendation),
                 CatalogSearch.Normalize(recommendation.Title),
                 CatalogSearch.Normalize($"{recommendation.Neighborhood} {recommendation.Category} {recommendation.RefinedType} {string.Join(' ', recommendation.Tags)}"),
                 CatalogSearch.Normalize(recommendation.Description)));
         }
-        OnPropertyChanged(nameof(MapRecommendations));
-        if (resetPage)
-        {
-            CurrentPage = 1;
-        }
-
-        if (_activeSearchQuery is null)
-        {
-            TotalItems = _allNearbyRecommendations.Count;
-            TotalPages = Math.Max(1, (int)Math.Ceiling(TotalItems / (double)PageSize));
-            ApplyCurrentPage();
-        }
-        else
-        {
-            ApplySearchPage(resetPage ? 1 : CurrentPage);
-        }
-        SelectedRecommendation = selectedKey is null
-            ? null
-            : VisibleNearbyRecommendations.FirstOrDefault(item => item.SelectionKey == selectedKey);
+        UpdateFilters();
+        ApplyLocalResults(resetPage ? 1 : CurrentPage, preserveSelection: true);
     }
 
-    private void ApplyCurrentPage()
+    private Task SelectAdjacentRecommendationAsync(int offset)
     {
-        TotalItems = _allNearbyRecommendations.Count;
-        TotalPages = Math.Max(1, (int)Math.Ceiling(TotalItems / (double)PageSize));
-        if (CurrentPage > TotalPages)
-        {
-            CurrentPage = TotalPages;
-        }
-
-        VisibleNearbyRecommendations = _allNearbyRecommendations
-            .Skip((CurrentPage - 1) * PageSize)
-            .Take(PageSize)
-            .ToList();
-        OnPropertyChanged(nameof(CanBrowseSelectedRecommendations));
-        OnPropertyChanged(nameof(SelectedRecommendationPosition));
-    }
-
-    private void SetTemporaryMapRecommendation(RecommendationDto? recommendation)
-    {
-        var changed = false;
-        if (_temporaryMapRecommendationKey is not null)
-        {
-            changed = _mapRecommendations.RemoveAll(item =>
-                string.Equals(item.SelectionKey, _temporaryMapRecommendationKey, StringComparison.Ordinal)) > 0;
-            _temporaryMapRecommendationKey = null;
-        }
-
-        if (recommendation is { Id: var id } && id == Guid.Empty
-            && _mapRecommendations.All(item => item.SelectionKey != recommendation.SelectionKey))
-        {
-            _mapRecommendations.Add(recommendation);
-            _temporaryMapRecommendationKey = recommendation.SelectionKey;
-            changed = true;
-        }
-
-        if (changed)
-        {
-            OnPropertyChanged(nameof(MapRecommendations));
-        }
-    }
-
-    private async Task SelectAdjacentRecommendationAsync(int offset)
-    {
-        if (SelectedRecommendation is null || VisibleNearbyRecommendations.Count < 2)
-        {
-            return;
-        }
-
-        var currentIndex = FindSelectedRecommendationIndex();
-        if (currentIndex < 0)
-        {
-            await SelectRecommendationAsync(VisibleNearbyRecommendations[0]);
-            return;
-        }
-
-        var nextIndex = (currentIndex + offset + VisibleNearbyRecommendations.Count)
-            % VisibleNearbyRecommendations.Count;
-        await SelectRecommendationAsync(VisibleNearbyRecommendations[nextIndex]);
+        if (!CanBrowseSelectedRecommendations) return Task.CompletedTask;
+        var index = FindSelectedRecommendationIndex();
+        if (index < 0) return Task.CompletedTask;
+        var next = (index + offset + MapRecommendations.Count) % MapRecommendations.Count;
+        return SelectRecommendationAsync(MapRecommendations[next]);
     }
 
     private async Task LoadSelectedRecommendationDetailAsync(RecommendationDto recommendation)
@@ -788,17 +896,37 @@ public sealed partial class MapViewModel(
                 return;
             }
 
-            if (context != sessionService.ContextVersion || operation.IsCancellationRequested
-                || !sessionService.HasKnownValidAccess) return;
-            var detail = await apiClient.GetMobileRecommendationDetailAsync(token, recommendation.Id, operation.Token);
-            if (detail is null || SelectedRecommendation?.SelectionKey != recommendation.SelectionKey
-                || context != sessionService.ContextVersion || operation.IsCancellationRequested
-                || !sessionService.HasKnownValidAccess || !IsUnlocked(detail))
+            bool Current() => context == sessionService.ContextVersion && !operation.IsCancellationRequested
+                && SelectedRecommendation?.SelectionKey == recommendation.SelectionKey
+                && ReferenceEquals(_detailCancellation, operation) && IsUnlocked(recommendation);
+            if (!Current() || sessionService.CurrentUserId is not Guid userId) return;
+            var result = await apiClient.GetPlaceDetailResultAsync(token, recommendation.Id, operation.Token);
+            if (!Current()) return;
+            if (result.Status is ApiCallStatus.Unauthorized or ApiCallStatus.Forbidden)
             {
+                await CatalogAccess.RecordFailureAsync(sessionService, userId, sessionService.CurrentTripId,
+                    context, token, result.Status);
+                CheckAccess(DateTimeOffset.UtcNow);
+                if (!Current()) return;
+            }
+            if (result.Status is ApiCallStatus.NotFound or ApiCallStatus.Forbidden
+                || result.Value is { } denied && !IsUnlocked(denied))
+            {
+                _unavailableIds.Add(recommendation.Id);
+                ApplyRecommendations(_allNearbyRecommendations.Where(p => p.Id != recommendation.Id).ToArray(), false);
                 return;
             }
+            if (result.Value is not { } detail || detail.Id != recommendation.Id) return;
+            if (detail.IsFavorite is bool saved)
+            {
+                await favorites.ObserveAsync(userId, detail.Id, saved, context, operation.Token);
+                if (!Current()) return;
+                RefreshFavorites();
+                if (!Current()) return;
+            }
+            detail = detail with { DistanceKm = recommendation.DistanceKm };
             _detailCache[recommendation.SelectionKey] = detail;
-            SelectedRecommendation = detail with { DistanceKm = recommendation.DistanceKm };
+            SelectedRecommendation = WithKnownFavorite(detail);
         }
         catch
         {
@@ -814,21 +942,13 @@ public sealed partial class MapViewModel(
         }
     }
 
-    private int FindSelectedRecommendationIndex()
+    private int FindSelectedRecommendationIndex() => FindIndex(SelectedRecommendation?.SelectionKey);
+
+    private int FindIndex(string? key)
     {
-        if (SelectedRecommendation is null)
-        {
-            return -1;
-        }
-
-        for (var index = 0; index < VisibleNearbyRecommendations.Count; index++)
-        {
-            if (VisibleNearbyRecommendations[index].SelectionKey == SelectedRecommendation.SelectionKey)
-            {
-                return index;
-            }
-        }
-
+        if (key is null) return -1;
+        for (var index = 0; index < MapRecommendations.Count; index++)
+            if (MapRecommendations[index].SelectionKey == key) return index;
         return -1;
     }
 
@@ -837,6 +957,8 @@ public sealed partial class MapViewModel(
         var current = bootstrapStore.CurrentEntitlements;
         var grants = ReferenceEquals(current, _sourceEntitlements) ? _entitlements : current;
         return sessionService.HasSession && sessionService.HasKnownValidAccess && _loadedMapScope == MapScope
+            && (recommendation.Id != Guid.Empty || CanSearchGoogle)
+            && _appliedBootstrap?.Destination.Id == recommendation.DestinationId && !_unavailableIds.Contains(recommendation.Id)
             && CatalogAccess.Allows(CatalogAccess.Active(sessionService, grants, DateTimeOffset.UtcNow), recommendation);
     }
 
@@ -879,6 +1001,7 @@ public sealed partial class MapViewModel(
 
     private sealed record CatalogSearchEntry(
         RecommendationDto Item,
+        string? City,
         string NormalizedTitle,
         string NormalizedMetadata,
         string NormalizedDescription);

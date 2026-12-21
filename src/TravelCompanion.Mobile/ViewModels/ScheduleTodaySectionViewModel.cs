@@ -107,9 +107,8 @@ public sealed class ScheduleTodaySectionViewModel(
     public bool HasContent => HasLocations || HasReservations;
     public bool IsEmpty => !HasContent;
     public bool ShowDescription => HasContent && HasDescription;
-    public string EmptyTitle => LocalizationResourceManager.Instance["TodayEmptyTitle"];
-    public string EmptySubtitle => LocalizationResourceManager.Instance["TodayEmptySubtitle"];
-    public string EmptyHint => LocalizationResourceManager.Instance["TodayEmptyHint"];
+    public bool IsReadOnlyEmpty => IsEmpty && !CanAddItem;
+    public string EmptyTitle => LocalizationResourceManager.Instance[CanAddItem ? "KyotoAddPlan" : "TodayEmptyTitle"];
     public string Description => NormalizeDescription(
         periodLabel,
         description,

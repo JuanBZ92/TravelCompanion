@@ -23,6 +23,8 @@ internal static class FreeMapPinIcons
         {
             var resource = style.ImageName switch
             {
+                "kyoto_pin" => Resource.Drawable.kyoto_pin,
+                "kyoto_pin_selected" => Resource.Drawable.kyoto_pin_selected,
                 "pin_free" => Resource.Drawable.pin_free,
                 "pin_free_selected" => Resource.Drawable.pin_free_selected,
                 "pin_pass_selected" => Resource.Drawable.pin_pass_selected,

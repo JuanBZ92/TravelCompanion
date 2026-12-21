@@ -13,10 +13,12 @@ public sealed class TravelCompanionApiClient
     public Task<ApiCallResult<IReadOnlyList<RecommendationDto>>> SearchPlacesResultAsync(
         string token, PlaceSearchRequest request, CancellationToken ct) => SearchPlaces(request);
     public Task<TravelDocsDto?> GetTravelDocsAsync(string token) => throw new NotSupportedException();
-    public Task<RecommendationDto?> GetMobileRecommendationDetailAsync(string token, Guid id, CancellationToken ct = default) =>
-        Task.FromResult<RecommendationDto?>(null);
-    public Task<ApiCallResult<RecommendationDto>> GetPlaceDetailResultAsync(string token, Guid id) =>
-        Task.FromResult(ApiCallResult<RecommendationDto>.TransientFailure());
+    public Func<Guid, CancellationToken, Task<ApiCallResult<RecommendationDto>>> PlaceDetail { get; set; }
+        = (_, _) => Task.FromResult(ApiCallResult<RecommendationDto>.TransientFailure());
+    public async Task<RecommendationDto?> GetMobileRecommendationDetailAsync(string token, Guid id, CancellationToken ct = default) =>
+        (await GetPlaceDetailResultAsync(token, id, ct)).Value;
+    public Task<ApiCallResult<RecommendationDto>> GetPlaceDetailResultAsync(string token, Guid id, CancellationToken ct = default) =>
+        PlaceDetail(id, ct);
     public Func<string, CancellationToken, Task<AuthSessionDto?>> Login { get; set; } =
         (_, _) => throw new NotSupportedException();
     public Task<AuthSessionDto?> LoginWithPinAsync(string pin, CancellationToken ct = default) => Login(pin, ct);

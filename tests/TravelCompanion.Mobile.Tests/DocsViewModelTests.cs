@@ -9,6 +9,58 @@ namespace TravelCompanion.Mobile.Tests;
 [Collection("Free map session")]
 public sealed class DocsViewModelTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Foreign_trip_documents_from_cache_or_network_never_replace_personal_files(bool offline)
+    {
+        await using var f = await Fixture.CreateAsync();
+        var personal = await f.AddPersonalAsync();
+        var foreign = f.Docs(included: true) with { TripId = Guid.NewGuid() };
+        if (offline)
+        {
+            await f.Cache.SaveAsync(f.CacheKey, foreign);
+            Connectivity.Current.NetworkAccess = NetworkAccess.None;
+        }
+        f.Api.FetchDocuments = _ => Task.FromResult(ApiCallResult<TravelDocsDto>.Success(foreign));
+        var writes = f.Cache.Writes;
+
+        await f.ViewModel.LoadCommand.ExecuteAsync(null);
+
+        Assert.True(f.ViewModel.HasError);
+        Assert.Empty(f.IncludedRows());
+        Assert.Equal(personal.Title, Assert.Single(f.PersonalRows()).Title);
+        Assert.Equal(writes, f.Cache.Writes);
+        Assert.Equal(offline ? 0 : 1, f.Api.DocumentRequests);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Revocation_disables_existing_document_commands_before_removing_the_section(bool changeTrip)
+    {
+        await using var f = await Fixture.CreateAsync();
+        var personal = await f.AddPersonalAsync();
+        await f.SeedIncludedCacheAsync();
+        Connectivity.Current.NetworkAccess = NetworkAccess.None;
+        await f.ViewModel.LoadCommand.ExecuteAsync(null);
+        var row = Assert.Single(f.IncludedRows());
+        Assert.True(row.OpenCommand.CanExecute(null));
+        Assert.True(row.DownloadCommand.CanExecute(null));
+
+        if (changeTrip) await f.Sessions.SaveAsync(f.Session with { TripId = Guid.NewGuid() });
+        else f.Sessions.ApplyCapabilities(new(true, false, false, false, false));
+        Assert.False(row.OpenCommand.CanExecute(null));
+        Assert.False(row.DownloadCommand.CanExecute(null));
+        f.ViewModel.CheckDocumentAccess();
+
+        Assert.Empty(f.IncludedRows());
+        Assert.Empty(f.ViewModel.OtherDocuments);
+        Assert.Empty(f.ViewModel.FlightPassenger);
+        if (changeTrip) Assert.Empty(f.PersonalRows());
+        else Assert.Equal(personal.Title, Assert.Single(f.PersonalRows()).Title);
+    }
+
     [Fact]
     public async Task Successful_empty_response_shows_empty_only_after_loading_finishes()
     {

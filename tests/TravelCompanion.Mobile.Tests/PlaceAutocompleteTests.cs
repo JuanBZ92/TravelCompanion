@@ -21,6 +21,123 @@ public sealed class PlaceAutocompleteTests
     private static BuilderSetupViewModel Hotels(ItineraryEditorFixture f) => new(f.Api, f.Session, new(), f.Bootstrap,
         new(), new(f.Api, f.Session, new(), new(), NullLogger<BuilderTripStore>.Instance), new());
 
+    private static Task StartFreeAsync(ItineraryEditorFixture f) =>
+        f.Session.SaveAsync(new(f.Session.CurrentUserId!.Value, "preview@example.test", "Preview", false, "free",
+            f.Setup.TripId, AccessMode: SessionAccessMode.FreeMapPreview, ExperienceMode: ExperienceMode.SelfServiceBuilder,
+            Capabilities: new(false, true, true, false, false, false),
+            TrialAccess: new(true, TrialAccessState.Editing, null, null, 2, 0, "EUR", null)
+                { FreePolicy = FreeAccessPolicy.PersistentFree }));
+
+    [Fact]
+    public async Task Free_editor_uses_only_free_unbundled_places_from_the_cached_destination()
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        await StartFreeAsync(f);
+        var place = Museum();
+        Cache(f, place);
+        f.Bootstrap.Value = f.Bootstrap.Value! with
+        {
+            Recommendations = [
+                place with { Id = Guid.NewGuid(), DestinationId = Guid.NewGuid() },
+                place with { Id = Guid.NewGuid(), AccessLevel = ContentAccessLevel.Subscription },
+                place with { Id = Guid.NewGuid(), PackageIds = [Guid.NewGuid()] },
+                place
+            ]
+        };
+        var requests = 0;
+        f.Api.Autocomplete = (_, _, _) => { requests++; throw new InvalidOperationException(); };
+        await f.Editor.InitializeManualAsync(Transfer, "afternoon");
+        f.Editor.LocationName = "Sakura";
+        await f.Editor.SearchPlaceSuggestionsAsync();
+        Assert.Equal(place.Id, Assert.Single(f.Editor.PlaceSuggestions).RecommendationId);
+        f.Editor.LocationName = "Unlisted";
+        await f.Editor.SearchPlaceSuggestionsAsync();
+        Assert.Empty(f.Editor.PlaceSuggestions);
+        Assert.Equal(LocalizationResourceManager.Instance["MapSearchEmpty"], f.Editor.PlaceSearchMessage);
+        Assert.Equal(0, requests);
+    }
+
+    [Fact]
+    public async Task Free_visit_requires_a_selected_result_even_after_changing_the_place()
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        await StartFreeAsync(f);
+        var place = Museum();
+        Cache(f, place);
+        await f.Editor.InitializeManualAsync(Transfer, "afternoon");
+        Assert.False(f.Editor.AllowsManualPlace);
+        Assert.False(f.Editor.ShowTitleSection);
+        Assert.Equal(LocalizationResourceManager.Instance["ItemFindFreePlace"], f.Editor.PlacePlaceholder);
+        f.Editor.LocationName = "Sakura";
+        await f.Editor.SearchPlaceSuggestionsAsync();
+        await f.Editor.SelectPlaceAsync(Assert.Single(f.Editor.PlaceSuggestions));
+        Assert.True(f.Editor.ShowTitleSection);
+        Assert.Equal(place.Title, f.Editor.TitleText);
+        f.Editor.ChangePlaceCommand.Execute(null);
+        f.Editor.LocationName = "Other";
+        await f.Editor.SaveCommand.ExecuteAsync(null);
+        Assert.Empty(f.Writes);
+        Assert.False(f.Editor.ShowTitleSection);
+        Assert.Equal(LocalizationResourceManager.Instance["ItemChooseFreePlace"], f.Editor.PlaceSearchMessage);
+    }
+
+    [Fact]
+    public async Task Free_editor_does_not_offer_stale_matches_when_the_catalog_is_unavailable()
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        await StartFreeAsync(f);
+        Cache(f, Museum());
+        f.Bootstrap.Value = f.Bootstrap.Value! with { CatalogAvailable = false };
+        var requests = 0;
+        f.Api.Autocomplete = (_, _, _) => { requests++; throw new InvalidOperationException(); };
+        await f.Editor.InitializeManualAsync(Transfer, "afternoon");
+        f.Editor.LocationName = "Sakura";
+        await f.Editor.SearchPlaceSuggestionsAsync();
+        Assert.Empty(f.Editor.PlaceSuggestions);
+        Assert.Equal(LocalizationResourceManager.Instance["MapSearchFailed"], f.Editor.PlaceSearchMessage);
+        Assert.Equal(0, requests);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Free_editor_without_cache_discards_external_or_malformed_suggestions_before_selection(bool includeCatalog)
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        await StartFreeAsync(f);
+        var place = Museum();
+        var results = new List<PlaceSuggestionDto>
+        {
+            new("external", "Sakura Google", "Tokyo"),
+            new("external-with-id", "Sakura Google", "Tokyo", "Google", Guid.NewGuid()),
+            new("yuku:unknown", "Sakura", "Tokyo", "YUKU"),
+            new($"yuku:{Guid.Empty:N}", "Sakura", "Tokyo", "YUKU", Guid.Empty),
+            new($"yuku:{place.Id:N}", "Sakura", "Tokyo", "YUKU", Guid.NewGuid())
+        };
+        if (includeCatalog)
+            results.Add(new($"yuku:{place.Id:N}", place.Title, place.Neighborhood, "YUKU", place.Id));
+        f.Api.Autocomplete = (_, _, _) => Task.FromResult<IReadOnlyList<PlaceSuggestionDto>>(results);
+        var details = 0;
+        f.Api.PlaceDetails = (_, _, _) => { details++; throw new InvalidOperationException(); };
+        await f.Editor.InitializeManualAsync(Transfer, "afternoon");
+        f.Editor.LocationName = "Sakura";
+        await f.Editor.SearchPlaceSuggestionsAsync();
+        if (includeCatalog)
+        {
+            var selection = Assert.Single(f.Editor.PlaceSuggestions);
+            Assert.Equal(place.Id, selection.RecommendationId);
+            await f.Editor.SelectPlaceAsync(selection);
+            await f.Editor.SaveCommand.ExecuteAsync(null);
+            Assert.Equal(place.Id, Assert.Single(f.Writes).Request.RecommendationId);
+        }
+        else
+        {
+            Assert.Empty(f.Editor.PlaceSuggestions);
+            Assert.Equal(LocalizationResourceManager.Instance["MapSearchEmpty"], f.Editor.PlaceSearchMessage);
+        }
+        Assert.Equal(0, details);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -33,7 +150,7 @@ public sealed class PlaceAutocompleteTests
         var requests = 0;
         f.Api.SearchPlaces = _ => { requests++; throw new InvalidOperationException(); };
         f.Api.Autocomplete = (_, _, _) => { requests++; throw new InvalidOperationException(); };
-        var map = new MapViewModel(f.Session, f.Bootstrap, new(), f.Api, NullLogger<MapViewModel>.Instance);
+        var map = new MapViewModel(f.Session, f.Bootstrap, new(), f.Api, new(f.Session, f.Api), NullLogger<MapViewModel>.Instance);
         await map.EnsureLoadedAsync();
         map.SearchText = "Unlisted";
         await map.SearchCommand.ExecuteAsync(null);
@@ -57,7 +174,7 @@ public sealed class PlaceAutocompleteTests
         using var f = await ItineraryEditorFixture.CreateAsync();
         var place = Museum();
         Cache(f, place);
-        var map = new MapViewModel(f.Session, f.Bootstrap, new(), f.Api, NullLogger<MapViewModel>.Instance);
+        var map = new MapViewModel(f.Session, f.Bootstrap, new(), f.Api, new(f.Session, f.Api), NullLogger<MapViewModel>.Instance);
         await map.EnsureLoadedAsync();
         var requests = 0;
         var external = place with { Id = Guid.Empty, Title = "Ramen Nube", Provider = "Google", ProviderPlaceId = "external" };
@@ -144,7 +261,7 @@ public sealed class PlaceAutocompleteTests
         var calls = 0;
         f.Api.SearchPlaces = _ => { calls++; throw new InvalidOperationException(); };
         f.Api.Autocomplete = (_, _, _) => { calls++; throw new InvalidOperationException(); };
-        var map = new MapViewModel(f.Session, f.Bootstrap, new(), f.Api, NullLogger<MapViewModel>.Instance);
+        var map = new MapViewModel(f.Session, f.Bootstrap, new(), f.Api, new(f.Session, f.Api), NullLogger<MapViewModel>.Instance);
         await map.EnsureLoadedAsync();
         map.SearchText = "Unlisted";
         await map.SearchCommand.ExecuteAsync(null);

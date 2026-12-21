@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
 using TravelCompanion.Mobile.Pages;
 using TravelCompanion.Mobile.Services;
+using TravelCompanion.Shared;
 using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Mobile.ViewModels;
@@ -36,10 +37,39 @@ public sealed partial class TripPreparationViewModel(
     internal Task LegacyImportCompletion => legacyImport ?? Task.CompletedTask;
     private CancellationTokenSource? legacyImportCancellation;
     public string Title => Text("PreparationTitle");
+    public string FolderTitle => Text("KyotoFolderTitle");
+    public string FolderDocumentsAction => Text("KyotoFolderAllDocuments");
+    private TripScheduleDto? schedule;
+    public string FolderSubtitle => schedule is null ? "" : FormatTripSubtitle(schedule, Destination);
+
+    internal static string FormatTripSubtitle(TripScheduleDto schedule, string destination)
+    {
+        var cities = schedule.Items.OrderBy(item => item.Date).ThenBy(item => item.StartsAt)
+            .SelectMany(item => new[] { item.City, item.TransferDestinationCity })
+            .Where(city => !string.IsNullOrWhiteSpace(city)).Distinct(StringComparer.OrdinalIgnoreCase).Take(3).ToList();
+        var place = cities.Count switch
+        {
+            1 => cities[0],
+            2 => string.Format(Text("KyotoFolderCities"), cities[0], cities[1]),
+            _ => destination
+        };
+        var culture = LocalizationResourceManager.Instance.CurrentCulture;
+        var start = schedule.StartsOn;
+        var end = schedule.EndsOn;
+        var format = start == end ? "KyotoFolderDate"
+            : start.Year == end.Year && start.Month == end.Month ? "KyotoFolderDateRange" : "KyotoFolderFullDates";
+        var dates = string.Format(culture, Text(format), start, end);
+        return string.IsNullOrWhiteSpace(place) ? dates : $"{place}   ·   {dates}";
+    }
     private string destination = "";
     public string Destination { get => destination; private set => SetProperty(ref destination, value); }
     public string Introduction => Text("PreparationIntro");
-    public string OfflineScope => Text("OfflineScope");
+    public string OfflineScope => Text("KyotoFolderScope");
+    private string offlineHeading = "";
+    public string OfflineHeading { get => offlineHeading; private set => SetProperty(ref offlineHeading, value); }
+    public bool CanPrepareOffline => IsCurrent && sessions.HasKnownValidAccess && !sessions.IsFreeMapPreview;
+    private bool hadCuratedDocuments = sessions.HasCuratedDocs;
+    private bool couldPrepareOffline = sessions.HasKnownValidAccess && !sessions.IsFreeMapPreview;
     public string LocalNotice => Text("LocalDocumentsNotice");
     public string BackDescription => Text("PaywallBack");
     public string ReviewAction => Text("ReviewTrip");
@@ -64,6 +94,23 @@ public sealed partial class TripPreparationViewModel(
 
     public void CancelLegacyImport() => legacyImportCancellation?.Cancel();
 
+    internal void CheckOfflineAccess()
+    {
+        if (!IsCurrent) return;
+        if (couldPrepareOffline != CanPrepareOffline)
+        {
+            couldPrepareOffline = CanPrepareOffline;
+            OnPropertyChanged(nameof(CanPrepareOffline));
+        }
+        if (hadCuratedDocuments == sessions.HasCuratedDocs) return;
+        // A pending download can contain a document title. Hide it immediately, even during a picker.
+        OfflineStatus = "";
+        OfflineHeading = Text("KyotoFolderOffline");
+        if (IsBusy) return;
+        hadCuratedDocuments = sessions.HasCuratedDocs;
+        _ = LoadPreparationCommand.ExecuteAsync(null);
+    }
+
     private async Task TrackPreparationAsync(string name, string source)
     {
         if (!IsCurrent) return;
@@ -77,8 +124,12 @@ public sealed partial class TripPreparationViewModel(
         if (!IsCurrent || trip is null)
         {
             Items.Clear();
+            schedule = null;
+            Destination = "";
+            OnPropertyChanged(nameof(FolderSubtitle));
             Summary = Text("PreparationNoSchedule");
             OfflineStatus = "";
+            OfflineHeading = "";
             return;
         }
         var cachedLegacy = await cache.GetAsync<List<TripPreparationItemDto>>(CacheKey, cancellationToken: ct);
@@ -91,24 +142,31 @@ public sealed partial class TripPreparationViewModel(
         legacyImported = state.LegacyImported;
         var localDocuments = (await documents.ListAsync(ct)).Where(item => item.SourceUrl is null).ToList();
         if (!IsCurrent) return;
-        Apply(state, localDocuments);
-
         var saved = await bootstrap.GetCachedAsync(cancellationToken: ct);
         if (!IsCurrent) return;
-        Destination = saved?.Value.Schedule?.DestinationName ?? "";
-        var manifest = await offline.GetAsync(ct);
+        schedule = saved?.Value.Schedule is { } current && current.TripId == trip ? current : null;
+        Destination = schedule?.DestinationName ?? "";
+        OnPropertyChanged(nameof(FolderSubtitle));
+        Apply(state, localDocuments);
         var versions = await syncState.GetCachedStateAsync(ct);
         if (!IsCurrent) return;
-        var progress = TripPreparationProgress.Create(trip.Value, saved?.Value.Schedule, manifest, versions?.CatalogVersion,
+        var manifest = await offline.GetAsync(ct);
+        if (!IsCurrent) return;
+        hadCuratedDocuments = sessions.HasCuratedDocs;
+        var progress = TripPreparationProgress.Create(trip.Value, schedule, manifest, versions?.CatalogVersion,
             sessions.HasCuratedDocs ? versions?.DocumentsVersion : null);
         Summary = string.Format(Text("PreparationOrganizerSummary"), Items.Count(item => item.IsOrganized), Items.Count);
         var status = downloadFailed && progress.OfflineStatusKey != "OfflineIncomplete"
             ? Text("OfflineIncomplete")
-            : TripPreparationProgress.DescribeOffline(trip.Value, saved?.Value.Schedule, manifest,
+            : TripPreparationProgress.DescribeOffline(trip.Value, schedule, manifest,
                 versions?.CatalogVersion, sessions.HasCuratedDocs ? versions?.DocumentsVersion : null);
-        OfflineStatus = status + "\n"
-            + string.Format(Text("PreparationResources"), progress.DownloadedResources, progress.DownloadableResources);
+        OfflineHeading = Text(!downloadFailed && progress.OfflineStatusKey == "OfflineReady"
+            ? "KyotoFolderAvailable" : "KyotoFolderOffline");
+        OfflineStatus = progress.DownloadableResources == 0 ? status
+            : status + "\n" + string.Format(Text("PreparationResources"), progress.DownloadedResources, progress.DownloadableResources);
         CanSave = IsCurrent;
+        couldPrepareOffline = CanPrepareOffline;
+        OnPropertyChanged(nameof(CanPrepareOffline));
     }
 
     private async Task ImportLegacyAsync(CancellationToken ct)
@@ -154,13 +212,32 @@ public sealed partial class TripPreparationViewModel(
         {
             var manual = state.Categories.Single(item => item.Key == definition.Key);
             var count = TripPreparationOrganizationPolicy.DocumentCount(definition.Category, localDocuments);
-            Items.Add(new PreparationRow(definition, manual, count, AttachItemCommand, ViewDocumentsCommand, MoreItemCommand));
+            var preview = count == 1
+                ? localDocuments.First(doc => doc.Category == definition.Category).Title
+                : count == 0 && manual.ManualState == PreparationManualState.Pending
+                    ? AgendaPreview(definition.Category) : null;
+            Items.Add(new PreparationRow(definition, manual, count, AttachItemCommand, ViewDocumentsCommand, MoreItemCommand)
+                { Preview = preview });
         }
     }
 
+    private string? AgendaPreview(LocalDocumentCategory category) => schedule?.Items
+        .Where(item => category switch
+        {
+            LocalDocumentCategory.Transport => item.Type == ReservationType.Flight || !string.IsNullOrWhiteSpace(item.TransferDestinationCity),
+            LocalDocumentCategory.Accommodation => item.Type == ReservationType.Lodging,
+            LocalDocumentCategory.Reservations => item.Type == ReservationType.Event && item.IsConfirmedReservation
+                && string.IsNullOrWhiteSpace(item.TransferDestinationCity),
+            _ => false
+        })
+        .OrderBy(item => item.Date).ThenBy(item => item.StartsAt).FirstOrDefault()?.Title;
+
     [RelayCommand]
-    private Task AttachItemAsync(PreparationRow? row) => LoadAsync(async ct =>
+    private Task AttachItemAsync(PreparationRow? row) => LoadAsync(ct => AttachAsync(row, ct));
+
+    private async Task AttachAsync(PreparationRow? row, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         if (row is null || !CanSave || !IsCurrent) return;
         LocalTripDocument? saved;
         try
@@ -178,7 +255,7 @@ public sealed partial class TripPreparationViewModel(
         SemanticScreenReader.Default.Announce(StatusMessage);
         await RefreshAsync(ct);
         _ = TrackPreparationAsync("trip_preparation_updated", "document_added");
-    });
+    }
 
     [RelayCommand]
     private Task ViewDocumentsAsync(PreparationRow? row) => IsCurrent && row is not null
@@ -192,12 +269,15 @@ public sealed partial class TripPreparationViewModel(
         var notNeeded = Text("PreparationNotNeeded");
         var pending = Text("PreparationPending");
         var selected = await Shell.Current.DisplayActionSheetAsync(row.Label, Text("CommonCancel"), null,
-            outside, notNeeded, pending);
+            outside, notNeeded, pending, row.AddAction, row.ViewDocumentsAction);
+        if (!IsCurrent) return;
+        ct.ThrowIfCancellationRequested();
+        if (selected == row.AddAction) { await AttachAsync(row, ct); return; }
+        if (selected == row.ViewDocumentsAction) { await ViewDocumentsAsync(row); return; }
         var state = selected == outside ? PreparationManualState.OutsideApp
             : selected == notNeeded ? PreparationManualState.NotNeeded
             : selected == pending ? PreparationManualState.Pending : (PreparationManualState?)null;
-        if (!state.HasValue || !IsCurrent) return;
-        ct.ThrowIfCancellationRequested();
+        if (!state.HasValue) return;
         await organizer.SetManualStateAsync(row.Key, state.Value, ct);
         await RefreshAsync(ct);
         _ = TrackPreparationAsync("trip_preparation_updated", "manual_state");
@@ -210,6 +290,7 @@ public sealed partial class TripPreparationViewModel(
     {
         if (!IsCurrent) return;
         if (sessions.IsFreeMapPreview) { await PaywallNavigation.OpenAsync(PaywallEntryPoint.Offline); return; }
+        if (!CanPrepareOffline) return;
         var failed = false;
         try { await offline.PrepareAsync(ct); }
         catch (Exception error) when (!ct.IsCancellationRequested && IsConnectionError(error)) { failed = true; }
@@ -231,6 +312,25 @@ public sealed record PreparationRow(
     public string Key => Definition.Key;
     public LocalDocumentCategory Category => Definition.Category;
     public string Label => TripPreparationViewModel.Text("Preparation_" + Key);
+    public string FolderLabel => TripPreparationViewModel.Text(Category == LocalDocumentCategory.Reservations
+        ? "KyotoFolderReservations" : "DocumentCategory_" + Category);
+    public string FolderIcon => Category switch
+    {
+        LocalDocumentCategory.Transport => "kyoto_folder_transport.png",
+        LocalDocumentCategory.Accommodation => "kyoto_folder_hotel.png",
+        LocalDocumentCategory.Reservations => "kyoto_folder_reservations.png",
+        _ => "kyoto_folder_docs.png"
+    };
+    public string? Preview { get; init; }
+    public bool ShowAdd => Category == LocalDocumentCategory.TravelDocuments && !IsOrganized;
+    public string FolderDetail => ShowAdd ? TripPreparationViewModel.Text("KyotoFolderAddFile")
+        : string.IsNullOrWhiteSpace(Preview) ? StateText : Preview;
+    public IAsyncRelayCommand<PreparationRow> RowCommand => ShowAdd ? MoreCommand : ViewCommand;
+    public string RowDescription => ShowAdd ? MenuDescription : string.IsNullOrWhiteSpace(Preview)
+        ? ViewDescription : $"{FolderLabel}. {FolderDetail}. {StateText}. {ViewDocumentsAction}";
+    public IAsyncRelayCommand<PreparationRow> IconCommand => ShowAdd ? AttachCommand : MoreCommand;
+    public string IconDescription => ShowAdd ? CardDescription : MenuDescription;
+    public string IconSource => ShowAdd ? "kyoto_folder_add.png" : "kyoto_folder_options.png";
     public string Description => TripPreparationViewModel.Text("PreparationDescription_" + Definition.ResourceSuffix);
     public string AddAction => TripPreparationViewModel.Text("PreparationAdd_" + Definition.ResourceSuffix);
     public string CountText => DocumentCount == 1

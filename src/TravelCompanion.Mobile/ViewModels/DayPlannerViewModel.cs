@@ -38,9 +38,11 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
     [ObservableProperty] private DateTime minimumDate = DateTime.Today;
     [ObservableProperty] private DateTime maximumDate = DateTime.Today;
     [ObservableProperty] private string destination = "";
-    [ObservableProperty] private string rangeSummary = "";
-    [ObservableProperty] private string quota = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasRangeSummary))] private string rangeSummary = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasQuota))] private string quota = "";
     [ObservableProperty] private string busyMessage = "";
+    [ObservableProperty] private string busyHeading = "";
+    [ObservableProperty] private bool canCancelOperation;
     [ObservableProperty] private bool showPreferences;
     [ObservableProperty] private int paceIndex = 1;
     [ObservableProperty] private int budgetIndex = 1;
@@ -51,7 +53,8 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
     public ObservableCollection<PlannerInterestOption> Interests { get; } = [];
     public ObservableCollection<PlannerDayGroup> Days { get; } = [];
     public string Title => Text("PlannerTitle");
-    public string Intro => Text("PlannerIntro");
+    public bool HasRangeSummary => RangeSummary.Length != 0;
+    public bool HasQuota => Quota.Length != 0;
     public string DateLabel => Text("PlannerStartDate");
     public string DurationLabel => Text("PlannerDuration");
     public string DurationPassHint => Text("PlannerDurationPassHint");
@@ -68,20 +71,20 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
     public string ReviewLabel => Text("PlannerReview");
     public string ContinueLabel => Text("PlannerContinue");
     public string ViewTripLabel => Text("PlannerViewTrip");
-    public string ResultTitle => Text("PlannerResult");
-    public string ResultIntro => proposal?.Message ?? Text("PlannerResultIntro");
+    public string ResultTitle => proposal?.Days is [{ Cities: [var city] } day] && !string.IsNullOrWhiteSpace(city)
+        ? string.Format(Text("KyotoProposalDay"), day.Date.ToString("dddd"), city)
+        : Text("PlannerResult");
+    private bool NoIdeas => HasProposal && Days.All(day => day.IsEmpty);
+    public bool ShowEmptyProposal => NoIdeas && !ShowComparison;
+    public string EmptyProposalMessage => !ShowEmptyProposal ? ""
+        : string.IsNullOrWhiteSpace(proposal?.Message) ? Text("PlannerEmptyDay") : proposal.Message;
+    public bool ShowNewProposal => ShowEmptyProposal && !Stale && CanGenerate;
     public string RangeCities => string.Join(" · ", ConfiguredCities().Select(city => city.Trim()).Where(city => city.Length > 0)
         .Distinct(StringComparer.OrdinalIgnoreCase));
     public bool HasRangeCities => !string.IsNullOrWhiteSpace(RangeCities);
-    public bool HasExistingPlansSummary => schedule is not null;
+    public bool HasExistingPlansSummary => ExistingPlansSummary.Length != 0;
     public string ExistingPlansSummary => FormatExistingPlansSummary(DateOnly.FromDateTime(SelectedDate),
         DateOnly.FromDateTime(SelectedDate).AddDays(dayCount - 1));
-    public bool HasResultExistingPlansSummary => schedule is not null && proposal?.Days.Count > 0;
-    public string ResultExistingPlansSummary => proposal?.Days.Count > 0
-        ? FormatExistingPlansSummary(proposal.Days.Min(day => day.Date), proposal.Days.Max(day => day.Date)) : "";
-    public string UnavailableDays => proposal is null ? "" : string.Join("\n", proposal.Days
-        .Where(day => day.Stops.Count == 0).Select(day => $"{day.Date:d MMM}: {Text("PlannerEmptyDay")}"));
-    public bool HasUnavailableDays => !string.IsNullOrWhiteSpace(UnavailableDays);
     public string NewProposalLabel => Text("PlannerAnother");
     public string DiscardLabel => Text("PlannerDiscard");
     public bool CanDiscard => current && IsNotBusy && HasProposal && pendingApplication is null && pendingReplacement is null
@@ -100,11 +103,12 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         : !CanPlan ? Text("PlannerAccessRequired")
         : Stale ? Text("PlannerStaleHelp")
         : pendingReplacement is not null ? Text("PlannerReplacementPending")
-        : SelectedCount == 0 && !ShowOpenTrip ? Text("PlannerSelectToApply") : "";
+        : SelectedCount == 0 && !ShowOpenTrip && !NoIdeas ? Text("PlannerSelectToApply") : "";
     public bool HasApplyBlockedReason => !string.IsNullOrWhiteSpace(ApplyBlockedReason);
     public bool CanRecoverProposal => current && sessions.CanEditItinerary && !ShowComparison && Stale && Online && IsNotBusy && pendingApplication is null && pendingReplacement is null;
     public string RecoverProposalLabel => Text("PlannerRecoverProposal");
-    public string BackLabel => Text("PaywallBack");
+    public string CloseLabel => Text("AssistantClose");
+    public bool ShowSelectionNotice => pendingApplication is not null || pendingReplacement is not null;
     public string SelectionNotice => pendingApplication is not null ? Text("PlannerPendingSave")
         : pendingReplacement is not null ? Text("PlannerReplacementPending") : Text("PlannerSelectionHelp");
     public string PreferencesSummary
@@ -124,12 +128,25 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
     public bool CanSelect => !ShowComparison && IsNotBusy && CanPlan && pendingApplication is null && pendingReplacement is null;
     public bool ShowRetry => HasError || !CanPlan || !Online;
     public bool ShowOpenTrip => !ShowComparison && SelectedCount == 0 && Days.SelectMany(day => day).Any(stop => stop.IsSaved);
-    public bool ShowApply => !ShowComparison && !ShowOpenTrip;
+    public bool ShowApply => !ShowComparison && !ShowOpenTrip && !NoIdeas;
     public int SelectedCount => Days.SelectMany(day => day).Count(stop => stop.IsSelected && !stop.IsSaved);
     public string ApplyLabel => SelectedCount == 1 ? Text("PlannerAddOneIdea") : string.Format(Text("PlannerAddIdeas"), SelectedCount);
-    public string ResultSummary => proposal is null || proposal.Days.Count == 0 ? ""
-        : proposal.Days.Count == 1 ? proposal.Days[0].Date.ToString("dddd d MMMM")
-        : $"{proposal.Days[0].Date:d MMM} — {proposal.Days[^1].Date:d MMM}";
+    public string ResultSummary
+    {
+        get
+        {
+            if (proposal is null || proposal.Days.Count == 0) return "";
+            if (proposal.Days.Count > 1) return $"{proposal.Days[0].Date:d MMM} — {proposal.Days[^1].Date:d MMM}";
+            var day = proposal.Days[0];
+            var date = day.Date.ToString(Text("KyotoProposalDate"));
+            return day.Stops.Count switch
+            {
+                0 => date,
+                1 => string.Format(Text("KyotoProposalOne"), date),
+                _ => string.Format(Text("KyotoProposalMany"), date, day.Stops.Count)
+            };
+        }
+    }
     // The isolated Android review build reaches the local API via adb reverse even without Internet.
     // Only a successful options request for this trip establishes reachability, never a cached draft.
     private bool localApiReachable;
@@ -186,6 +203,7 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         var token = await sessions.GetTokenAsync();
         if (token is null || !current) return;
         var fresh = await client.OptionsAsync(token, ct);
+        ct.ThrowIfCancellationRequested();
         if (!current) return;
         if (fresh.TripId != trip)
         {
@@ -227,15 +245,16 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
     private string FormatExistingPlansSummary(DateOnly start, DateOnly end) => schedule is null ? ""
         : ExistingRangeItems(start, end).Select(item => item.Id).Distinct().Count() switch
     {
-        0 => Text("PlannerNoExistingPlans"),
+        0 => "",
         1 => Text("PlannerExistingPlan"),
         var count => string.Format(Text("PlannerExistingPlans"), count)
     };
     private void NotifyRangeContext()
     {
+        foreach (var group in Days)
+            group.UpdateExistingPlans(ExistingRangeItems(group.Date, group.Date));
         OnPropertyChanged(nameof(RangeCities)); OnPropertyChanged(nameof(HasRangeCities));
         OnPropertyChanged(nameof(ExistingPlansSummary)); OnPropertyChanged(nameof(HasExistingPlansSummary));
-        OnPropertyChanged(nameof(ResultExistingPlansSummary)); OnPropertyChanged(nameof(HasResultExistingPlansSummary));
     }
     private void ApplyOptions(DayPlanOptionsDto value, DateOnly? date, bool useProfile, bool fromCache = false)
     {
@@ -249,8 +268,7 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         if (useProfile) ApplyPreferences(new(value.Profile.TravelPace, value.Profile.BudgetLevel, value.Profile.Interests));
         initializing = false;
         HasOptions = !fromCache;
-        Quota = value.TrialAccess is { IsTrial: true } access
-            ? string.Format(Text("PlannerFreeUses"), access.DayImprovementsRemaining) : Text("PlannerPassUses");
+        UpdateQuota();
         if (!value.Enabled || !sessions.CanEditItinerary) StatusMessage = Text("PlannerReadOnly");
         UpdateRange(); NotifyActions();
     }
@@ -280,14 +298,16 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         if (!Durations.Any(item => item.Count == dayCount && item.Available)) dayCount = 1;
         foreach (var duration in Durations) duration.IsSelected = duration.Count == dayCount;
         var end = SelectedDate.AddDays(dayCount - 1);
-        RangeSummary = dayCount == 1 ? SelectedDate.ToString("ddd d MMM") : $"{SelectedDate:d MMM} — {end:d MMM}";
+        RangeSummary = dayCount == 1 ? "" : $"{SelectedDate:d MMM} — {end:d MMM}";
         NotifyRangeContext();
     }
     [RelayCommand] private void TogglePreferences() => ShowPreferences = !ShowPreferences;
     [RelayCommand] private async Task SelectDurationAsync(PlannerDurationOption? duration)
     {
-        if (duration is null || IsBusy || !duration.WithinTrip) return;
+        if (duration is null || IsBusy || !duration.WithinTrip || !Durations.Contains(duration)) return;
         if (!duration.Available) { await PaywallNavigation.OpenAsync(PaywallEntryPoint.Today); return; }
+        // A second tap after a lost response must retry the same generation.
+        if (duration.Count == dayCount) return;
         dayCount = duration.Count; request = null; UpdateRange();
     }
     [RelayCommand] private Task RefreshOptionsAsync() => RunAsync(ct =>
@@ -309,11 +329,14 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         if (token is null || !CanPlan) return;
         var old = CaptureAlternative();
         var response = await client.GenerateAsync(token, request, ct);
+        ct.ThrowIfCancellationRequested();
         if (!CanPlan || response.TripId != trip || response.OperationId != request.OperationId) return;
         previousAlternative = old is not null && SameRange(old.Proposal, response)
             && !SameIdeas(old.Proposal, response) ? old : null;
         ShowComparison = false;
-        pendingApplication = null; Stale = false;
+        pendingApplication = null;
+        // A replay can recover the original proposal after the itinerary has changed.
+        Stale = response.BasedOnRevision < Math.Max(options.Revision, schedule?.Revision ?? 0);
         proposalRequest = request; seenRecommendations.Clear();
         if (previousAlternative is not null) seenRecommendations.UnionWith(previousAlternative.SeenRecommendationIds);
         ApplyProposal(response, response.Days.SelectMany(day => day.Stops).Select(stop => stop.Id).ToArray());
@@ -333,9 +356,10 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         RememberRecommendations(response);
         Days.Clear();
         foreach (var day in response.Days)
-            Days.Add(new(day, selected, SelectionChanged));
-        HasProposal = true; OnPropertyChanged(nameof(ResultSummary)); OnPropertyChanged(nameof(ResultIntro));
-        OnPropertyChanged(nameof(UnavailableDays)); OnPropertyChanged(nameof(HasUnavailableDays)); NotifyRangeContext(); NotifySelection();
+            Days.Add(new(day, selected, SelectionChanged, showDate: response.Days.Count > 1 || day.Cities.Count != 1));
+        HasProposal = true;
+        OnPropertyChanged(nameof(ResultTitle)); OnPropertyChanged(nameof(ResultSummary));
+        NotifyRangeContext(); NotifySelection();
         NotifyComparison();
     }
     private DayPlannerAlternative? CaptureAlternative() => proposal is null ? null : new(proposal, proposalRequest,
@@ -436,6 +460,7 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         var token = await sessions.GetTokenAsync();
         if (token is null || !CanPlan) return;
         var result = await client.ApplyAsync(token, pendingApplication, ct);
+        CanCancelOperation = false;
         if (!CanPlan || result.TripId != trip) return;
         if (!result.Applied) { ErrorMessage = result.Message; return; }
         // A replay can return an earlier receipt than the options or schedule we just read.
@@ -479,7 +504,10 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         SemanticScreenReader.Default.Announce(StatusMessage);
         _ = RefreshRemindersAsync();
     }, "PlannerSaving");
-    [RelayCommand] private void Cancel() => operation?.Cancel();
+    [RelayCommand] private void Cancel()
+    {
+        if (CanCancelOperation) operation?.Cancel();
+    }
     [RelayCommand] private async Task DiscardAsync()
     {
         if (!CanDiscard || user is not { } userId || trip is not { } tripId) return;
@@ -523,7 +551,15 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         operation?.Dispose(); operation = new CancellationTokenSource();
         try
         {
-            IsBusy = true; ErrorMessage = null; StatusMessage = null; BusyMessage = Text(message);
+            // Confirmed writes must still reconcile the receipt after leaving the page.
+            CanCancelOperation = message != "PlannerDiscard";
+            var generating = message == "PlannerGenerating";
+            BusyHeading = generating ? Text(dayCount == 1 ? "KyotoPlannerPreparing" : "KyotoPlannerPreparingMany") : "";
+            BusyMessage = !generating ? Text(message) : HasRangeCities
+                ? string.Format(Text("KyotoPlannerBusy"), RangeCities) : Text("KyotoPlannerBusyGeneric");
+            IsBusy = true;
+            ErrorMessage = null;
+            StatusMessage = null;
             await action(operation.Token);
         }
         catch (DayPlanApiException error)
@@ -577,16 +613,20 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
             if (current) ErrorMessage = error is System.Security.Cryptography.CryptographicException
                 ? Text("PlannerLocalSaveFailed") : Text("PlannerConnectionError");
         }
-        finally { IsBusy = false; NotifyAccessState(); }
+        finally { CanCancelOperation = false; IsBusy = false; NotifyAccessState(); }
     }
     private void NotifySelection()
     {
+        OnPropertyChanged(nameof(SelectedCount));
         OnPropertyChanged(nameof(ApplyLabel)); OnPropertyChanged(nameof(ShowOpenTrip)); OnPropertyChanged(nameof(ShowApply)); NotifyActions();
     }
     private void NotifyActions()
     {
         OnPropertyChanged(nameof(CanGenerate)); OnPropertyChanged(nameof(CanApply));
         OnPropertyChanged(nameof(CanSelect)); OnPropertyChanged(nameof(SelectionNotice));
+        OnPropertyChanged(nameof(ShowSelectionNotice));
+        OnPropertyChanged(nameof(ShowEmptyProposal)); OnPropertyChanged(nameof(EmptyProposalMessage));
+        OnPropertyChanged(nameof(ShowNewProposal));
         OnPropertyChanged(nameof(ShowApply)); OnPropertyChanged(nameof(ShowOpenTrip));
         OnPropertyChanged(nameof(ShowRetry));
         OnPropertyChanged(nameof(ApplyBlockedReason)); OnPropertyChanged(nameof(HasApplyBlockedReason));
@@ -603,7 +643,7 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         }
     }
     private void UpdateQuota() => Quota = options?.TrialAccess is { IsTrial: true } access
-        ? string.Format(Text("PlannerFreeUses"), access.DayImprovementsRemaining) : Text("PlannerPassUses");
+        ? string.Format(Text("PlannerFreeUses"), access.DayImprovementsRemaining) : "";
     private async Task RefreshRemindersAsync()
     {
         try { if (current) await api.NotifyItineraryChangedAsync(); }
@@ -625,9 +665,7 @@ public sealed partial class PlannerDurationOption(int count, string label, bool 
         : PlainAccessibilityLabel;
     private string PlainAccessibilityLabel => string.IsNullOrWhiteSpace(Hint) ? Label : $"{Label}. {Hint}";
     [ObservableProperty] private bool isSelected = selected;
-    public Color Background => IsSelected ? Color.FromArgb("#3D3329") : Color.FromArgb("#FFFCF8");
-    public Color Foreground => IsSelected ? Colors.White : Color.FromArgb("#302920");
-    partial void OnIsSelectedChanged(bool value) { OnPropertyChanged(nameof(Background)); OnPropertyChanged(nameof(Foreground)); OnPropertyChanged(nameof(AccessibilityLabel)); }
+    partial void OnIsSelectedChanged(bool value) => OnPropertyChanged(nameof(AccessibilityLabel));
 }
 public sealed partial class PlannerInterestOption(string key, string label, bool selected, Action changed) : ObservableObject
 {
@@ -638,17 +676,36 @@ public sealed partial class PlannerInterestOption(string key, string label, bool
 }
 public sealed class PlannerDayGroup : ObservableCollection<PlannerStopRow>
 {
+    public DateOnly Date { get; }
+    public string ExistingPlans { get; private set; } = "";
+    public bool HasExistingPlans => ExistingPlans.Length != 0;
+
+    internal void UpdateExistingPlans(IEnumerable<ScheduleItemDto> items)
+    {
+        var lines = items.DistinctBy(item => item.Id)
+            .OrderBy(item => item.Date).ThenBy(item => item.StartsAt)
+            .Select(item => item.HasExactTime && item.Date == Date
+                ? $"{item.StartsAt:HH:mm}   {item.Title}"
+                : item.Title);
+        var summary = string.Join("\n", lines);
+        if (ExistingPlans == summary) return;
+        ExistingPlans = summary;
+        OnPropertyChanged(new(nameof(ExistingPlans)));
+        OnPropertyChanged(new(nameof(HasExistingPlans)));
+        OnPropertyChanged(new(nameof(HasContent)));
+    }
+
     public string Title { get; }
     public string Cities { get; }
-    public string EmptyMessage { get; }
     public bool IsEmpty => Count == 0;
+    public bool HasContent => !IsEmpty || HasExistingPlans;
     public string SelectLabel => DayPlannerViewModel.Text("PlannerSelectDay");
-    public PlannerDayGroup(DayPlanDayDto day, IReadOnlyList<Guid> selected, Action changed)
+    public bool ShowDate { get; }
+    public PlannerDayGroup(DayPlanDayDto day, IReadOnlyList<Guid> selected, Action changed, bool showDate = true)
     {
+        ShowDate = showDate;
+        Date = day.Date;
         Title = day.Date.ToString("dddd d MMMM"); Cities = string.Join(" · ", day.Cities);
-        EmptyMessage = day.Stops.Count == 0 ? DayPlannerViewModel.Text("PlannerEmptyDay")
-            : day.MissingMoments.Count == 0 ? "" : string.Format(DayPlannerViewModel.Text("PlannerPartialDay"),
-                string.Join(" · ", day.MissingMoments.Distinct().Select(TripDayOverview.PeriodLabel)));
         foreach (var stop in day.Stops) Add(new(stop, selected.Contains(stop.Id), changed, Cities));
     }
 }
@@ -661,7 +718,6 @@ public sealed partial class PlannerStopRow(DayPlanStopDto value, bool selected, 
     public bool HasPlace => !string.IsNullOrWhiteSpace(Place);
     public string Moment => DayPlannerViewModel.Text("AssistantProposal" + (Value.PeriodKey switch
     { "morning" => "Morning", "midday" => "Midday", "afternoon" => "Afternoon", "night" => "Night", _ => "Flexible" }));
-    public string Reason => Value.Card.WhyItFits.FirstOrDefault() ?? "";
     public string Warnings => string.Join("\n", Value.Card.Warnings);
     public bool HasWarnings => Value.Card.Warnings.Count > 0;
     public string OpenDescription => string.Format(DayPlannerViewModel.Text("PlannerOpenIdea"), Title);

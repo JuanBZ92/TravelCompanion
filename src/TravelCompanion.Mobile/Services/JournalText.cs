@@ -8,11 +8,22 @@ public static class JournalText
         ? Format("JournalDateTitle", memory.Date.ToString("M")) : memory.Title;
     public static string DisplayTitle(JournalMemory memory) => !string.IsNullOrWhiteSpace(memory.Title)
         ? memory.Title : !string.IsNullOrWhiteSpace(memory.City) ? memory.City : Title(memory);
+    public static string DayHeading(DateOnly date, string? city = null, bool includeYear = false)
+    {
+        var culture = System.Globalization.CultureInfo.CurrentUICulture;
+        var text = date.ToString(Get("KyotoJournalDayFormat") + (includeYear ? " yyyy" : ""), culture);
+        text = char.ToUpper(text[0], culture) + text[1..];
+        return string.IsNullOrWhiteSpace(city) ? text : $"{text}   ·   {city}";
+    }
     public static string Memories(int count) => Format(count == 1 ? "JournalOneMemory" : "JournalManyMemories", count);
     public static string Photos(int count) => Format(count == 1 ? "JournalOnePhoto" : "JournalManyPhotos", count);
 
     public static bool HasPendingChanges(JournalMemory memory) => memory.Pending is not null
         || memory.FreePending is not null || memory.DeletePending is not null;
+
+    public static bool ShowSavedOffline(JournalMemory memory, JournalSynchronizationState state, bool editing) =>
+        !editing && state == JournalSynchronizationState.Offline && !memory.IsDraft
+        && !memory.HasConflict && !memory.Deleted && HasPendingChanges(memory);
 
     public static string SynchronizationStatus(JournalMemory memory, JournalSynchronizationState state)
     {

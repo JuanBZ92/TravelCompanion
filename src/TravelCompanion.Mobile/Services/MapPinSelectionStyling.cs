@@ -1,5 +1,4 @@
 #if ANDROID
-using Android.Gms.Maps.Model;
 using Microsoft.Maui.Maps.Handlers;
 using TravelCompanion.Mobile.Controls;
 using TravelCompanion.Mobile.Platforms.Android;
@@ -31,18 +30,12 @@ public static class MapPinSelectionStyling
                     return;
                 }
 
-                if (recommendationPin.BindingContext is FreeMapMarkerDto marker)
-                {
-                    FreeMapPinIcons.Apply(handler.PlatformView, FreeMapPinStyle.For(marker.Access, recommendationPin.IsSelected),
-                        recommendationPin.ClusterCount, recommendationPin.BadgeBelowAnchor);
-                    return;
-                }
-
-                const float selectedPinGoldHue = 43f;
-                var hue = recommendationPin.IsSelected
-                    ? selectedPinGoldHue
-                    : BitmapDescriptorFactory.HueRed;
-                handler.PlatformView.SetIcon(BitmapDescriptorFactory.DefaultMarker(hue));
+                // The paid map only receives places that passed catalog authorization.
+                var style = recommendationPin.BindingContext is FreeMapMarkerDto marker
+                    ? FreeMapPinStyle.For(marker.Access, recommendationPin.IsSelected)
+                    : FreeMapPinStyle.ForCatalog(recommendationPin.IsSelected);
+                FreeMapPinIcons.Apply(handler.PlatformView, style,
+                    recommendationPin.ClusterCount, recommendationPin.BadgeBelowAnchor);
             });
 #endif
     }

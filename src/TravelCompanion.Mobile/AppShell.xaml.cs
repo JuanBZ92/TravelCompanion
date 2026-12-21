@@ -73,7 +73,7 @@ public partial class AppShell : Shell
     {
         _freeSetupPending = sessionService.IsFreeMapPreview && sessionService.RequiresTripSetup
             && sessionService.CurrentTripId is null;
-        ApplyFreeAppearance(sessionService.HasSession && sessionService.IsFreeMapPreview);
+        ApplyAccessTab(sessionService.HasSession && sessionService.IsFreeMapPreview);
         if (!sessionService.HasSession)
         {
             _tabHistory.Clear();
@@ -99,29 +99,13 @@ public partial class AppShell : Shell
         inactive.IsVisible = false;
     }
 
-    private void ApplyFreeAppearance(bool free)
+    private void ApplyAccessTab(bool free)
     {
         if (_freeTabs == free) return;
         _freeTabs = free;
         _tabHistory.Clear();
-        // Android can retain the previous bar's colors when an attached property
-        // is cleared. Restore both light and dark values for paid sessions.
-        SetTabColor(TabBarBackgroundColorProperty, "KyotoLeaf", "AccentSoft", "NightSurface");
-        SetTabColor(TabBarForegroundColorProperty, "KyotoTabActive", "Accent", "PrimaryDark");
-        SetTabColor(TabBarTitleColorProperty, "KyotoTabActive", "Accent", "Paper");
-        SetTabColor(TabBarUnselectedColorProperty, "KyotoTabInactive", "Muted", "NightMuted");
-        ScheduleTab.Icon = free ? "kyoto_trip.png" : "tab_trip.svg";
-        MapTab.Icon = free ? "kyoto_map.png" : "tab_map.svg";
-        AssistantTab.Icon = free ? "kyoto_assistant.png" : "tab_ideas.svg";
-        JournalTab.Icon = free ? "kyoto_diary.png" : "tab_journal.svg";
-        AccessTab.Icon = free ? "kyoto_pass.png" : "tab_account.svg";
+        AccessTab.Icon = free ? "kyoto_pass.png" : "kyoto_account.png";
         ApplyLocalizedTitles();
-
-        void SetTabColor(BindableProperty property, string key, string light, string dark)
-        {
-            var resources = Application.Current!.Resources;
-            MainTabs.SetAppThemeColor(property, (Color)resources[free ? key : light], (Color)resources[free ? key : dark]);
-        }
     }
 
     private static void SetSectionVisible(ShellContent content, bool visible) =>
@@ -241,11 +225,11 @@ public partial class AppShell : Shell
         BiometricUnlockTab.Title = resources["TabBiometricUnlock"];
         ChangePasswordTab.Title = resources["TabChangePassword"];
         MapTab.Title = resources["TabMap"];
-        ScheduleTab.Title = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "es" ? "Viaje" : "Trip";
+        ScheduleTab.Title = resources["KyotoTrip"];
         AssistantTab.Title = _pendingMutationCount > 0
             ? $"{resources["TabAssistant"]} ({_pendingMutationCount})"
             : resources["TabAssistant"];
         AccessTab.Title = _freeTabs ? resources["PaywallPageTitle"] : resources["TabAccount"];
-        JournalTab.Title = _freeTabs ? resources["KyotoDiary"] : "Journal";
+        JournalTab.Title = resources["KyotoDiary"];
     }
 }

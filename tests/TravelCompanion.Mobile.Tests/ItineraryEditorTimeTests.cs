@@ -188,6 +188,93 @@ public sealed class ItineraryEditorTimeTests
     }
 
     [Theory]
+    [InlineData("es", "Editar traslado", "Tren de prueba", "Avisarme antes de salir")]
+    [InlineData("en-US", "Edit transfer", "Test bus", "Remind me before departure")]
+    public async Task Transfer_keeps_the_traveler_title_and_real_cities_without_inventing_station_names(
+        string culture, string expectedTitle, string vehicleTitle, string reminder)
+    {
+        var resources = LocalizationResourceManager.Instance;
+        var previous = resources.CurrentCulture.Name;
+        try
+        {
+            resources.SetCulture(culture);
+            using var fixture = await ItineraryEditorFixture.CreateAsync();
+            var editor = fixture.Editor;
+            await editor.InitializeManualAsync(TravelDay, "morning");
+            editor.TitleText = vehicleTitle;
+            editor.IsTransfer = true;
+            editor.Time = new(10, 15, 0);
+            editor.ArrivalTime = new(10, 45, 0);
+            Assert.Equal("Tokyo", editor.TransferOrigin);
+            Assert.Equal("Kyoto", editor.TransferDestination);
+            Assert.False(editor.ShowPlaceArea);
+            editor.ToggleTransferPlaceCommand.Execute(null);
+            Assert.True(editor.ShowPlaceArea);
+            editor.ToggleTransferPlaceCommand.Execute(null);
+            Assert.True(editor.CanChooseReminder);
+            Assert.Equal(reminder, editor.ReminderQuestion);
+            editor.ReminderEnabled = true;
+            await editor.SaveCommand.ExecuteAsync(null);
+            var request = Assert.Single(fixture.Writes).Request;
+            Assert.Equal(vehicleTitle, request.Title);
+            Assert.Equal("Tokyo", request.City);
+            Assert.Equal("Kyoto", request.TransferDestinationCity);
+            Assert.True(string.IsNullOrEmpty(request.LocationName));
+            Assert.True(string.IsNullOrEmpty(request.Address));
+            Assert.Equal(30, request.DurationMinutes);
+            Assert.Equal("Asia/Tokyo", request.TimeZoneId);
+            Assert.True(request.ReminderEnabled);
+            var restored = fixture.NewEditor();
+            await restored.InitializeExistingAsync(Assert.IsType<ScheduleItemDto>(fixture.Saved));
+            Assert.Equal(expectedTitle, restored.EditorTitle);
+            Assert.Equal(vehicleTitle, restored.TitleText);
+            Assert.Equal("Tokyo", restored.TransferOrigin);
+            Assert.Equal("Kyoto", restored.TransferDestination);
+            Assert.True(restored.ReminderEnabled);
+            restored.ArrivalTime = new(10, 0, 0);
+            Assert.False(restored.CanChooseReminder);
+            Assert.Empty(restored.ReminderPreview);
+            await restored.CancelCommand.ExecuteAsync(null);
+            Assert.Single(fixture.Writes);
+        }
+        finally { resources.SetCulture(previous); }
+    }
+
+    [Fact]
+    public async Task Moving_the_transfer_rebuilds_both_city_labels_and_never_previews_an_invalid_day()
+    {
+        using var fixture = await ItineraryEditorFixture.CreateAsync();
+        var segments = fixture.Setup.Segments;
+        var next = TravelDay.AddDays(2);
+        fixture.Setup = fixture.Setup with
+        {
+            Segments = [segments[0], segments[1] with { EndsOn = next }, new("Osaka", next, next.AddDays(1))]
+        };
+        var editor = fixture.Editor;
+        await editor.InitializeManualAsync(TravelDay, "morning");
+        editor.TitleText = "Trip QA";
+        editor.IsTransfer = true;
+        editor.ReminderEnabled = true;
+        Assert.Equal("Tokyo", editor.TransferOrigin);
+        Assert.Equal("Kyoto", editor.TransferDestination);
+        editor.Date = editor.Date.AddDays(1);
+        Assert.True(editor.TransferDayInvalid);
+        Assert.Empty(editor.TransferOrigin);
+        Assert.Empty(editor.TransferDestination);
+        Assert.False(editor.CanChooseReminder);
+        Assert.Empty(editor.ReminderPreview);
+        editor.Date = next.ToDateTime(TimeOnly.MinValue);
+        Assert.Equal("Kyoto", editor.TransferOrigin);
+        Assert.Equal("Osaka", editor.TransferDestination);
+        Assert.True(editor.CanChooseReminder);
+        await editor.SaveCommand.ExecuteAsync(null);
+        var transfer = Assert.Single(fixture.Writes).Request;
+        Assert.Equal(next, transfer.Date);
+        Assert.Equal("Kyoto", transfer.City);
+        Assert.Equal("Osaka", transfer.TransferDestinationCity);
+    }
+
+    [Theory]
     [InlineData("Europe/Paris", "Europe/Paris")]
     [InlineData(null, "Asia/Tokyo")]
     public async Task Editing_uses_stored_zone_or_trip_zone_for_legacy_items(string? stored, string expected)

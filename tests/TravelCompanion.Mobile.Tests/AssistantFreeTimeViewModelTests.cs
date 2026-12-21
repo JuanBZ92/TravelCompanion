@@ -17,6 +17,29 @@ public sealed class AssistantFreeTimeViewModelTests
         new(session.TripId!.Value, "Traveler", "Japan", Day, Day.AddDays(5), []) { TimeZoneId = "Asia/Tokyo" }),
         DateTimeOffset.UtcNow);
 
+    [Fact]
+    public async Task Assistant_search_ignores_another_travelers_preferences_and_rechecks_access_before_submission()
+    {
+        var sessions = new AuthSessionService();
+        try
+        {
+            var session = Session();
+            await sessions.SaveAsync(session);
+            var vm = new TravelChatViewModel(sessions, new());
+            var profile = new TravelPreferenceProfileDto(session.UserId, [], [], "medium", "balanced",
+                ["culture"], [], false, 15, true, [], null);
+            vm.SetPreferenceProfile(profile with { UserId = Guid.NewGuid() });
+            Assert.Equal(LocalizationResourceManager.Instance["ExpressSurpriseRandomHelp"], vm.FreeTimeSurpriseHelp);
+            vm.SetPreferenceProfile(profile);
+            Assert.Equal(LocalizationResourceManager.Instance["ExpressSurpriseHelp"], vm.FreeTimeSurpriseHelp);
+            Assert.True(vm.CanSubmitQuickSearch);
+            sessions.ExpireIfCurrent(sessions.ContextVersion);
+            Assert.False(vm.CanSubmitQuickSearch);
+            Assert.Equal(LocalizationResourceManager.Instance["ExpressSurpriseRandomHelp"], vm.FreeTimeSurpriseHelp);
+        }
+        finally { sessions.Clear(); }
+    }
+
     [Theory]
     [InlineData("date")]
     [InlineData("account")]

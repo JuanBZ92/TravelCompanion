@@ -23,7 +23,8 @@ public sealed class ItineraryEditorLocalizationTests
             Assert.Equal(spanish ? "Agregar al itinerario" : "Add to itinerary", editor.EditorTitle);
             Assert.Equal(spanish ? "Agregar" : "Add", editor.SaveButtonText);
             Assert.Equal(spanish ? "Nuevo plan" : "New plan", editor.HeaderTitle);
-            Assert.Equal(spanish ? "Agrega una idea personal" : "Add a personal idea", editor.Subtitle);
+            Assert.Equal(spanish ? "Lugar (opcional)" : "Place (optional)", editor.PlacePlaceholder);
+            Assert.True(editor.ShowTitleSection);
             string[] labels = spanish ? ["Mañana", "Mediodía", "Tarde", "Noche"] : ["Morning", "Midday", "Afternoon", "Evening"];
             Assert.Equal(labels, editor.Periods);
             Assert.Equal(labels[1], editor.SelectedPeriod);
@@ -45,7 +46,8 @@ public sealed class ItineraryEditorLocalizationTests
             Assert.Equal(spanish ? "Editar evento" : "Edit event", reopened.EditorTitle);
             Assert.Equal(spanish ? "Guardar cambios" : "Save changes", reopened.SaveButtonText);
             Assert.Equal("Tokyo QA", reopened.HeaderTitle);
-            Assert.StartsWith(spanish ? "Modifica" : "Update", reopened.Subtitle);
+            Assert.Equal(editor.PlacePlaceholder, reopened.PlacePlaceholder);
+            Assert.True(reopened.AllowsManualPlace);
 
             fixture.Api.SaveItinerary = (_, _) => Task.FromResult<ItineraryItemMutationResponse?>(null);
             await reopened.SaveCommand.ExecuteAsync(null);

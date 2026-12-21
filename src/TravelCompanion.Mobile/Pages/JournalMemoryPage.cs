@@ -8,13 +8,16 @@ internal static class JournalUi
     public static Color Ink => EditorialUi.Ink;
     public static Color Muted => EditorialUi.Muted;
     public static Color Paper => EditorialUi.Paper;
-    public static Label Text(string text, double size = 15, bool heading = false) => new()
-    { Text = text, FontSize = size, FontFamily = heading ? "serif" : null,
-        TextColor = heading ? Ink : Muted, LineHeight = 1.2 };
+    public static Label Text(string text, double size = 15, bool heading = false)
+    {
+        var label = EditorialUi.Text(text, size);
+        if (heading) { label.FontFamily = "serif"; label.TextColor = Ink; label.LineHeight = 1.05; }
+        return label;
+    }
     public static Button Action(string key, Func<Task> action, bool primary = false)
     {
-        var button = new Button { Text = JournalText.Get(key), MinimumHeightRequest = 48, CornerRadius = 8,
-            BackgroundColor = primary ? Ink : Colors.Transparent, TextColor = primary ? Colors.White : Ink };
+        var button = new Button { Text = JournalText.Get(key),
+            Style = (Style)Application.Current!.Resources[primary ? "KyotoPrimary" : "KyotoTextAction"] };
         button.Clicked += async (_, _) => { if (!button.IsEnabled) return; button.IsEnabled = false;
             try { await action(); } catch (OperationCanceledException) { }
             catch (Exception) { await Shell.Current.DisplayAlertAsync(JournalText.Get("JournalHeading"), JournalText.Get("JournalFailure"), JournalText.Get("JournalOk")); }
@@ -23,7 +26,7 @@ internal static class JournalUi
     }
     public static ImageButton Icon(string source, string label, Func<Task> action)
     {
-        var button = new ImageButton { Source = source, Padding = 12, WidthRequest = 48, HeightRequest = 48, BackgroundColor = Colors.Transparent };
+        var button = new ImageButton { Source = source, Style = (Style)Application.Current!.Resources["KyotoIcon"] };
         SemanticProperties.SetDescription(button, label);
         button.Clicked += async (_, _) => { if (!button.IsEnabled) return; button.IsEnabled = false;
             try { await action(); } catch (OperationCanceledException) { }
@@ -85,7 +88,7 @@ public sealed class JournalActivityPickerPage : JournalScopedPage
         header.Add(JournalUi.Text(selectedDate is { } day
             ? JournalText.Format("JournalActivitiesOnDate", day.ToString("d MMMM yyyy"))
             : JournalText.Get("JournalChooseActivity"), 26, true));
-        header.Add(JournalUi.Icon("action_close.svg", JournalText.Get("JournalClose"), () => Navigation.PopModalAsync()), 1);
+        header.Add(JournalUi.Icon("kyoto_close.png", JournalText.Get("JournalClose"), () => Navigation.PopModalAsync()), 1);
         var grid = new Grid { Padding = 24, RowSpacing = 16, RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star)] };
         grid.Add(header); grid.Add(search, 0, 1); grid.Add(list, 0, 2); Content = grid;
     }
@@ -101,8 +104,11 @@ public sealed class JournalMemoryPage : JournalScopedPage
     private readonly Entry place;
     private readonly DatePicker date;
     private readonly VerticalStackLayout photos = new() { Spacing = 12 };
-    private readonly Label status = JournalUi.Text("", 12);
+    private readonly Label status = JournalUi.Text("", 14);
     private readonly Label counter = JournalUi.Text("", 12);
+    private readonly Button addPhotos;
+    private readonly Button save;
+    private readonly VerticalStackLayout savedOffline;
     private readonly Button retrySynchronization;
     private readonly Button conflictAction;
     private readonly List<JournalMemory> confirmations = [];
@@ -123,67 +129,127 @@ public sealed class JournalMemoryPage : JournalScopedPage
             && (memory.Pending is not null || memory.FreePending is not null))
             confirmations.Add(memory); // The pending payload is already visible to this editor.
         BackgroundColor = JournalUi.Paper; SafeAreaEdges = SafeAreaEdges.All;
-        title = new Entry { Text = memory.Title, Placeholder = JournalText.Get("JournalTitleOptional"), MaxLength = 120, FontFamily = "serif", FontSize = 26, TextColor = JournalUi.Ink, IsVisible = memory.IsFree };
-        place = new Entry { Text = memory.City, Placeholder = JournalText.Get("JournalPlaceOptional"), MaxLength = 200, TextColor = JournalUi.Ink, IsVisible = memory.IsFree };
+        title = new Entry { Text = memory.Title, Placeholder = JournalText.Get("JournalTitleOptional"), MaxLength = 120,
+            FontFamily = "serif", FontSize = 30, TextColor = JournalUi.Ink, PlaceholderColor = JournalUi.Muted,
+            MinimumHeightRequest = 48, BackgroundColor = Colors.Transparent };
+        place = new Entry { Text = memory.City, Placeholder = JournalText.Get("JournalPlaceOptional"), MaxLength = 200,
+            TextColor = JournalUi.Ink, PlaceholderColor = JournalUi.Muted, FontFamily = "OpenSansRegular",
+            FontSize = 16, MinimumHeightRequest = 48, BackgroundColor = Colors.Transparent };
         date = new DatePicker { MinimumDate = new DateTime(1900, 1, 1), MaximumDate = new DateTime(2100, 12, 31),
-            Date = memory.Date.ToDateTime(TimeOnly.MinValue), Format = "d MMMM yyyy", IsEnabled = memory.IsFree, MinimumHeightRequest = 48, TextColor = JournalUi.Ink };
+            Date = memory.Date.ToDateTime(TimeOnly.MinValue), Format = JournalText.Get("KyotoJournalDayFormat"),
+            FontSize = 14, FontFamily = "OpenSansSemibold", BackgroundColor = Colors.Transparent,
+            IsEnabled = memory.IsFree, MinimumHeightRequest = 48, TextColor = JournalUi.Muted };
         editor = new Editor { Text = draft?.Text ?? memory.Text, Placeholder = JournalText.Get("JournalPrompt"), MaxLength = 2000,
-            AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 200, FontSize = 18, TextColor = JournalUi.Ink, BackgroundColor = Colors.Transparent };
+            AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 222, FontFamily = "OpenSansRegular", FontSize = 18,
+            TextColor = JournalUi.Ink, PlaceholderColor = JournalUi.Muted, BackgroundColor = Colors.Transparent };
 #if ANDROID
-        // The native underline cuts across the paper cards on Android.
-        foreach (var field in new Microsoft.Maui.Controls.View[] { title, place, editor })
+        // Keep native inputs on the same paper as the adjacent text.
+        foreach (var field in new Microsoft.Maui.Controls.View[] { title, place, editor, date })
             field.HandlerChanged += (_, _) => {
                 if (field.Handler?.PlatformView is Android.Widget.EditText native)
                     native.BackgroundTintList = Android.Content.Res.ColorStateList.ValueOf(Android.Graphics.Color.Transparent);
             };
 #endif
         SemanticProperties.SetDescription(date, JournalText.Get("JournalDate"));
-        var header = new Grid { Padding = new Thickness(22, 8), ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)] };
-        var heading = JournalUi.Text(JournalText.Get("JournalWrite"), 22, true);
-        heading.VerticalOptions = LayoutOptions.Center;
-        header.Add(heading);
-        header.Add(JournalUi.Icon("action_delete.svg", JournalText.Get("JournalDiscardDraft"), DiscardAsync), 1);
-        header.Add(JournalUi.Icon("action_close.svg", JournalText.Get("JournalClose"), CloseAsync), 2);
-        var body = new VerticalStackLayout { Padding = new Thickness(22, 18, 22, 28), Spacing = 18 };
-        var dateField = new VerticalStackLayout { Spacing = 4, Children = { JournalUi.Text(JournalText.Get("JournalDate"), 12), date } };
-        body.Add(dateField);
+        SemanticProperties.SetHint(place, JournalText.Get("JournalPlaceOptional"));
+        SemanticProperties.SetHint(title, JournalText.Get("JournalTitleOptional"));
+        var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], Margin = new Thickness(0, 13, 0, 0) };
+        if (memory.IsFree) header.Add(title);
+        else header.Add(EditorialUi.Heading(JournalText.Title(memory), 30));
+        var close = JournalUi.Icon("kyoto_close.png", JournalText.Get("JournalClose"), CloseAsync);
+        close.Style = (Style)Application.Current!.Resources["KyotoHeadingIcon"];
+        header.Add(close, 1);
+        var body = new VerticalStackLayout { Padding = new Thickness(26, 14, 26, 18), Spacing = 12 };
+        body.Add(new KyotoMasthead());
+        body.Add(header);
+        var day = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
         if (memory.IsFree)
         {
-            body.Add(new Border { BackgroundColor = Color.FromArgb("#FFFCF8"), Stroke = Color.FromArgb("#E5DDD3"),
-                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = new CornerRadius(12) },
-                Padding = new Thickness(14, 6), Content = new VerticalStackLayout { Spacing = 2, Children = { title, place } } });
-            body.Add(JournalUi.Text(JournalText.Get("JournalActivityDraftNotice"), 12));
+            day.Add(date);
+            var change = JournalUi.Action("KyotoJournalChange", () =>
+            {
+                if (!busy && !closing && store.IsCurrent(scope)) date.IsOpen = true;
+                return Task.CompletedTask;
+            });
+            change.TextColor = EditorialUi.Accent;
+            change.FontSize = 14;
+            SemanticProperties.SetDescription(change, $"{change.Text} · {JournalText.Get("JournalDate")}");
+            day.Add(change, 1);
         }
-        if (!memory.IsFree) body.Add(JournalUi.Text(JournalText.Title(memory), 28, true));
-        body.Add(new Border { BackgroundColor = Color.FromArgb("#FFFCF8"), Stroke = Color.FromArgb("#E5DDD3"),
-            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = new CornerRadius(12) },
-            Padding = new Thickness(18, 12), Content = editor });
-        body.Add(counter); body.Add(photos);
-        body.Add(JournalUi.Text(JournalText.Get("JournalStorageNotice"), 12));
-        var tools = new Grid { ColumnSpacing = 8,
-            ColumnDefinitions = memory.IsFree
-                ? [new(GridLength.Star), new(GridLength.Star), new(GridLength.Star)]
-                : [new(GridLength.Star), new(GridLength.Star)] };
-        tools.Add(JournalUi.Tool("journal_photo.svg", "JournalAddPhotos", AddPhotosAsync), 0);
-        if (memory.IsFree) tools.Add(JournalUi.Tool("journal_search.svg", "JournalFindDayActivity", FindDayActivityAsync), 1);
-        tools.Add(JournalUi.Tool("action_saved.svg", "JournalSave", SaveAsync, true), memory.IsFree ? 2 : 1);
+        else day.Add(JournalUi.Text(JournalText.DayHeading(memory.Date), 14));
+        body.Add(day);
+        body.Add(new BoxView { HeightRequest = 1, Color = EditorialUi.Line });
+        if (memory.IsFree || !string.IsNullOrWhiteSpace(memory.City))
+        {
+            var location = new Grid { ColumnDefinitions = [new(new GridLength(24)), new(GridLength.Star), new(GridLength.Auto)],
+                ColumnSpacing = 10, MinimumHeightRequest = 48, Margin = new Thickness(0, 0, -10, 0) };
+            location.Add(new Image { Source = "kyoto_direction.png", Aspect = Aspect.AspectFit, WidthRequest = 24, HeightRequest = 24 });
+            if (memory.IsFree)
+            {
+                location.Add(place, 1);
+                var choose = JournalUi.Icon("kyoto_more.png", JournalText.Get("JournalFindDayActivity"), FindDayActivityAsync);
+                choose.Padding = 16.5;
+                location.Add(choose, 2);
+            }
+            else
+            {
+                var city = JournalUi.Text(memory.City, 16);
+                city.VerticalOptions = LayoutOptions.Center;
+                location.Add(city, 1);
+            }
+            body.Add(location);
+            body.Add(new BoxView { HeightRequest = 1, Color = EditorialUi.Line });
+        }
+        editor.Margin = new Thickness(0, 24, 0, 12);
+        body.Add(editor);
+        body.Add(counter);
+        body.Add(photos);
+        addPhotos = JournalUi.Action("KyotoJournalAddPhotos", AddPhotosAsync);
+        addPhotos.Style = (Style)Application.Current!.Resources["KyotoSecondary"];
+        addPhotos.MinimumHeightRequest = 56;
+        addPhotos.ImageSource = "kyoto_journal_photo.png";
+        addPhotos.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Left, 14);
+        body.Add(addPhotos);
+        var local = store.GetSynchronizationState(scope) == JournalSynchronizationState.LocalOnly;
+        var storage = JournalUi.Text(JournalText.Get(local ? "KyotoJournalLocalNotice" : "KyotoJournalPhotoNotice"), 14);
+        storage.HorizontalTextAlignment = TextAlignment.Center;
+        body.Add(storage);
         retrySynchronization = JournalUi.Action("JournalSyncRetry", RetrySynchronizationAsync);
         retrySynchronization.IsVisible = false;
-        retrySynchronization.LineBreakMode = LineBreakMode.WordWrap;
-        SemanticProperties.SetDescription(retrySynchronization, JournalText.Get("JournalSyncRetry"));
         conflictAction = JournalUi.Action("JournalCompare", ResolveAsync);
-        var footer = new VerticalStackLayout { Padding = new Thickness(22, 8, 22, 16), Spacing = 8,
-            Children = { status, retrySynchronization, tools } };
-        footer.BackgroundColor = Color.FromArgb("#FFFCF8");
-        var grid = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)] };
-        grid.Add(header); grid.Add(new ScrollView { Content = body }, 0, 1); grid.Add(footer, 0, 2); Content = grid;
+        save = JournalUi.Action("KyotoJournalSave", SaveAsync, true);
+        savedOffline = new VerticalStackLayout { Spacing = 16, IsVisible = false, Children =
+        {
+            EditorialUi.Heading(JournalText.Get("KyotoJournalSaved"), 22, SemanticHeadingLevel.Level2),
+            JournalUi.Text(JournalText.Get("KyotoJournalSyncLater"), 16),
+            JournalUi.Action("KyotoJournalBack", ReturnToJournalAsync)
+        } };
+        status.FontFamily = "OpenSansSemibold";
+        status.HorizontalTextAlignment = TextAlignment.Center;
+        var footer = new VerticalStackLayout { Padding = new Thickness(26, 8, 26, 22), Spacing = 14,
+            Children = { status, retrySynchronization, save, savedOffline } };
+        var grid = new Grid { RowDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
+        grid.Add(new ScrollView { Content = body }); grid.Add(footer, 0, 1); Content = grid;
+        // Wait for the encrypted draft before accepting keystrokes or photo attachments.
+        SetEditorEnabled(false);
         editor.TextChanged += (_, _) => Changed(); title.TextChanged += (_, _) => Changed(); place.TextChanged += (_, _) => Changed();
         date.DateSelected += (_, _) => Changed(); UpdateCounter();
     }
-    private void UpdateCounter() => counter.Text = JournalText.Format("JournalCharacterCount", editor.Text?.Length ?? 0);
+    private void UpdateCounter()
+    {
+        var length = editor.Text?.Length ?? 0;
+        counter.Text = JournalText.Format("JournalCharacterCount", length);
+        counter.IsVisible = length >= editor.MaxLength - 200;
+    }
+
+    private void SetEditorEnabled(bool enabled)
+    {
+        title.IsEnabled = place.IsEnabled = date.IsEnabled = enabled && memory.IsFree;
+        editor.IsEnabled = save.IsEnabled = addPhotos.IsEnabled = enabled;
+    }
     private async Task FindDayActivityAsync()
     {
-        if (busy || !store.IsCurrent(scope)) return;
+        if (busy || closing || !initialized || !store.IsCurrent(scope)) return;
         busy = true; date.IsEnabled = false;
         try
         {
@@ -207,7 +273,8 @@ public sealed class JournalMemoryPage : JournalScopedPage
     }
     private void Changed()
     {
-        UpdateCounter(); if (suppress) return; dirty = hasDraftChanges = true; editVersion++;
+        UpdateCounter(); if (!initialized || suppress) return; dirty = hasDraftChanges = true; editVersion++;
+        SetOfflineConfirmation(false);
         retrySynchronization.IsVisible = false;
         debounce?.Cancel(); debounce = new(); autosave = AutoSaveAsync(debounce.Token);
     }
@@ -233,6 +300,7 @@ public sealed class JournalMemoryPage : JournalScopedPage
         {
             if (!dirty || !store.IsCurrent(scope)) return;
             hasDraftChanges = true;
+            SetOfflineConfirmation(false);
             retrySynchronization.IsVisible = false;
             status.Text = JournalText.Get("JournalSaving");
             var version = editVersion; var snapshot = Snapshot(); var text = editor.Text ?? "";
@@ -240,7 +308,7 @@ public sealed class JournalMemoryPage : JournalScopedPage
             if (version == editVersion)
             {
                 dirty = false;
-                status.Text = JournalText.Get("JournalDraftSaved");
+                status.Text = JournalText.Get("KyotoJournalDraftSaved");
             }
         }
         finally { persistGate.Release(); }
@@ -263,9 +331,10 @@ public sealed class JournalMemoryPage : JournalScopedPage
                         && (draft.Memory.Pending is not null || draft.Memory.FreePending is not null))
                         confirmations.Add(draft.Memory); // Draft.Text itself is never treated as confirmed.
                     suppress = true; memory = draft.Memory; editor.Text = draft.Text; title.Text = memory.Title; place.Text = memory.City;
-                    date.Date = memory.Date.ToDateTime(TimeOnly.MinValue); suppress = false; status.Text = JournalText.Get("JournalDraftSaved");
+                    date.Date = memory.Date.ToDateTime(TimeOnly.MinValue); suppress = false; status.Text = JournalText.Get("KyotoJournalDraftSaved");
                 } else status.Text = memory.Status;
                 initialized = true;
+                SetEditorEnabled(true);
             }
             await RefreshSynchronizationAsync();
             if (!visible || !store.IsCurrent(scope)) return;
@@ -293,7 +362,10 @@ public sealed class JournalMemoryPage : JournalScopedPage
     private async Task RenderPhotosAsync()
     {
         photos.Clear();
+        addPhotos.IsVisible = memory.Images.Length < 10;
         if (memory.HasConflict) photos.Add(conflictAction);
+        photos.IsVisible = memory.HasConflict || memory.Images.Length > 0;
+        if (memory.Images.Length == 0) return;
         photos.Add(JournalUi.Text(JournalText.Format("JournalPhotosLimit", memory.Images.Length), 12));
         var gallery = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap,
             AlignItems = Microsoft.Maui.Layouts.FlexAlignItems.Start,
@@ -339,20 +411,22 @@ public sealed class JournalMemoryPage : JournalScopedPage
     }
     private async Task AddPhotosAsync()
     {
-        if (busy || memory.Images.Length >= 10) return; busy = true;
+        if (busy || closing || !initialized || !store.IsCurrent(scope) || memory.Images.Length >= 10) return; busy = true;
         try {
             debounce?.Cancel(); await autosave; await PersistAsync();
+            if (!store.IsCurrent(scope)) return;
             var files = await MediaPicker.Default.PickPhotosAsync(JournalMedia.PickerOptions(10 - memory.Images.Length));
             if (files.Count == 0 || !store.IsCurrent(scope)) return;
             memory = await store.AddDraftPhotosAsync(scope, Snapshot(), editor.Text ?? "", files);
+            SetOfflineConfirmation(false);
             dirty = true; await PersistAsync(); await RenderPhotosAsync();
         } finally { FinishBusy(); }
     }
     private async Task SaveAsync()
     {
-        if (busy || closing || !store.IsCurrent(scope)) return;
+        if (busy || closing || !initialized || !store.IsCurrent(scope)) return;
         busy = true; retrySynchronization.IsEnabled = false;
-        editor.IsEnabled = false; title.IsEnabled = false; place.IsEnabled = false; date.IsEnabled = false;
+        SetEditorEnabled(false);
         var committed = false;
         try
         {
@@ -382,8 +456,7 @@ public sealed class JournalMemoryPage : JournalScopedPage
         {
             // The local confirmation remains valid even when draft cleanup fails.
             if (committed && store.IsCurrent(scope)) RequestSynchronization();
-            editor.IsEnabled = true; title.IsEnabled = memory.IsFree;
-            place.IsEnabled = memory.IsFree; date.IsEnabled = memory.IsFree;
+            SetEditorEnabled(true);
             FinishBusy(refresh: !committed);
             if (committed) UpdateSynchronizationStatus();
             if (visible && store.IsCurrent(scope) && committed) await RefreshSynchronizationAsync();
@@ -461,10 +534,35 @@ public sealed class JournalMemoryPage : JournalScopedPage
         var state = store.GetSynchronizationState(scope);
         if (memory.HasConflict || !hasDraftChanges && !dirty && !busy)
             status.Text = JournalText.SynchronizationStatus(memory, state);
+        SetOfflineConfirmation(JournalText.ShowSavedOffline(memory, state, hasDraftChanges || dirty));
         retrySynchronization.IsVisible = !hasDraftChanges && JournalText.ShouldRetrySynchronization(memory, state);
         retrySynchronization.IsEnabled = !busy && !closing;
         if (memory.HasConflict && !photos.Children.Contains(conflictAction)) photos.Children.Insert(0, conflictAction);
         if (!memory.HasConflict) photos.Children.Remove(conflictAction);
+        photos.IsVisible = memory.HasConflict || memory.Images.Length > 0;
+    }
+
+    private void SetOfflineConfirmation(bool show)
+    {
+        savedOffline.IsVisible = show;
+        status.IsVisible = !show;
+        save.IsVisible = !show;
+    }
+
+    private async Task ReturnToJournalAsync()
+    {
+        if (busy || closing || hasDraftChanges || dirty || !store.IsCurrent(scope)) return;
+        closing = true;
+        try
+        {
+            var navigation = Navigation;
+            if (navigation.ModalStack.LastOrDefault() == this) await navigation.PopModalAsync(false);
+            while (store.IsCurrent(scope) && navigation.ModalStack.LastOrDefault() is JournalReadingPage or JournalActivityPickerPage or TripSearchPage)
+                await navigation.PopModalAsync(false);
+            if (store.IsCurrent(scope) && navigation.ModalStack.Count == 0 && Shell.Current.CurrentPage is not JournalPage)
+                await Shell.Current.GoToAsync("//main/journal");
+        }
+        finally { closing = false; }
     }
 
     private void SynchronizationChanged(object? sender, JournalScope changedScope)
@@ -531,9 +629,13 @@ public sealed class JournalMemoryPage : JournalScopedPage
     {
         if (busy || !store.IsCurrent(scope)) return;
         busy = true;
-        editor.IsEnabled = false; title.IsEnabled = false; place.IsEnabled = false; date.IsEnabled = false;
+        SetEditorEnabled(false);
         try
         {
+            debounce?.Cancel();
+            await autosave;
+            await PersistAsync();
+            var keepDraft = hasDraftChanges;
             var useLocal = false;
             if (memory.FreeConflict?.Deleted == true)
             {
@@ -544,7 +646,8 @@ public sealed class JournalMemoryPage : JournalScopedPage
             {
                 var keep = JournalText.Get(memory.DeletePending is null ? "JournalKeepMine" : "JournalDelete");
                 var remote = JournalText.Get("JournalUseRemote");
-                var choice = await DisplayActionSheetAsync($"{memory.Text}\n\n{memory.FreeConflict?.Notes ?? memory.Conflict?.Notes}",
+                var notice = keepDraft ? JournalText.Get("KyotoJournalConflictDraft") + "\n\n" : "";
+                var choice = await DisplayActionSheetAsync($"{notice}{memory.Text}\n\n{memory.FreeConflict?.Notes ?? memory.Conflict?.Notes}",
                     JournalText.Get("JournalCancel"), null, keep, remote);
                 if (choice != keep && choice != remote) return;
                 useLocal = choice == keep;
@@ -567,39 +670,62 @@ public sealed class JournalMemoryPage : JournalScopedPage
             confirmations.Clear();
             if (!memory.IsDraft && (memory.Pending is not null || memory.FreePending is not null))
                 confirmations.Add(memory);
-            suppress = true;
-            try
+            if (!keepDraft)
             {
-                editor.Text = memory.Text; title.Text = memory.Title; place.Text = memory.City;
-                date.Date = memory.Date.ToDateTime(TimeOnly.MinValue);
+                suppress = true;
+                try
+                {
+                    editor.Text = memory.Text; title.Text = memory.Title; place.Text = memory.City;
+                    date.Date = memory.Date.ToDateTime(TimeOnly.MinValue);
+                }
+                finally { suppress = false; }
             }
-            finally { suppress = false; }
             if (JournalText.HasPendingChanges(memory)) RequestSynchronization();
-            dirty = true; await PersistAsync();
-            hasDraftChanges = photoDraft; // Text is explicitly resolved; local photo edits remain a draft.
+            if (keepDraft || photoDraft)
+            {
+                dirty = true;
+                await PersistAsync();
+            }
             await RenderPhotosAsync();
         }
         finally
         {
-            editor.IsEnabled = true; title.IsEnabled = memory.IsFree;
-            place.IsEnabled = memory.IsFree; date.IsEnabled = memory.IsFree;
+            SetEditorEnabled(true);
             FinishBusy(refresh: false);
             UpdateSynchronizationStatus();
             if (visible && store.IsCurrent(scope)) await RefreshSynchronizationAsync();
         }
     }
-    private async Task DiscardAsync()
-    {
-        if (busy || !await DisplayAlertAsync(JournalText.Get("JournalDiscardDraft"),
-            JournalText.Get(memory.IsDraft ? "JournalDiscardNewQuestion" : "JournalDiscardQuestion"),
-            JournalText.Get("JournalDiscard"), JournalText.Get("JournalCancel"))) return;
-        debounce?.Cancel(); await autosave; await store.DiscardDraftAsync(scope, memory); dirty = false; closing = true; await Navigation.PopModalAsync();
-    }
     private async Task CloseAsync()
     {
-        if (closing || busy) return;
-        try { debounce?.Cancel(); await autosave; await PersistAsync(); closing = true; await Navigation.PopModalAsync(); }
-        catch (Exception) { closing = false; status.Text = JournalText.Get("JournalDraftFailed"); }
+        if (closing || busy || !store.IsCurrent(scope)) return;
+        closing = true;
+        try
+        {
+            debounce?.Cancel();
+            await autosave;
+            await PersistAsync();
+            if (!store.IsCurrent(scope)) return;
+            if (hasDraftChanges)
+            {
+                var discard = JournalText.Get("JournalDiscardDraft");
+                var keep = JournalText.Get("KyotoJournalKeepDraft");
+                var choice = await DisplayActionSheetAsync(JournalText.Get("KyotoJournalCloseDraft"),
+                    JournalText.Get("JournalCancel"), discard, keep);
+                if (choice == discard)
+                {
+                    if (!await DisplayAlertAsync(discard, JournalText.Get(memory.IsDraft ? "JournalDiscardNewQuestion" : "JournalDiscardQuestion"),
+                        JournalText.Get("JournalDiscard"), JournalText.Get("JournalCancel")) || !store.IsCurrent(scope)) return;
+                    await store.DiscardDraftAsync(scope, memory);
+                    dirty = hasDraftChanges = false;
+                }
+                else if (choice != keep) return;
+            }
+            if (store.IsCurrent(scope) && Navigation.ModalStack.LastOrDefault() == this) await Navigation.PopModalAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { status.Text = JournalText.Get("JournalDraftFailed"); }
+        finally { closing = false; }
     }
     protected override bool OnBackButtonPressed() { _ = CloseAsync(); return true; }
 }

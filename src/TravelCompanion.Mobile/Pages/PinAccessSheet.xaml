@@ -14,17 +14,17 @@
         <Border x:Name="Panel" BackgroundColor="{StaticResource KyotoLeaf}" StrokeThickness="0" StrokeShape="RoundRectangle 30,30,0,0"
                 VerticalOptions="End" HeightRequest="478" MaximumWidthRequest="480" Padding="0">
             <Grid RowDefinitions="Auto,*">
-                <Grid x:Name="SheetHeader" Padding="0,13,0,18">
-                    <BoxView Color="{StaticResource KyotoWalnut}" HeightRequest="4" WidthRequest="44" CornerRadius="2"
-                             HorizontalOptions="Center" VerticalOptions="Start" AutomationProperties.IsInAccessibleTree="False" />
-                    <ImageButton Style="{StaticResource KyotoIcon}" Source="kyoto_close.png" Margin="0,9,17,0"
-                                 HorizontalOptions="End" VerticalOptions="Start" Clicked="OnClose"
+                <Grid x:Name="SheetHeader" Padding="28,13,17,14" RowDefinitions="4,Auto" RowSpacing="34" ColumnDefinitions="*,48">
+                    <BoxView Grid.ColumnSpan="2" Margin="0,0,11,0" Color="{StaticResource KyotoWalnut}" HeightRequest="4"
+                             WidthRequest="44" CornerRadius="2" HorizontalOptions="Center" AutomationProperties.IsInAccessibleTree="False" />
+                    <Label x:Name="Heading" Grid.Row="1" Style="{StaticResource KyotoTitle}" VerticalOptions="Center"
+                           Text="{Binding [KyotoPinTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                    <ImageButton Grid.Row="1" Grid.Column="1" Style="{StaticResource KyotoIcon}" Source="kyoto_close.png"
+                                 VerticalOptions="Center" Clicked="OnClose"
                                  SemanticProperties.Description="{Binding [KyotoPinClose], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                 </Grid>
                 <ScrollView x:Name="SheetScroll" Grid.Row="1">
                     <VerticalStackLayout x:Name="SheetBody" VerticalOptions="Start" Padding="28,0,28,30" Spacing="12">
-                        <Label x:Name="Heading" Style="{StaticResource KyotoTitle}"
-                               Text="{Binding [KyotoPinTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                         <Label Style="{StaticResource KyotoBody}" Margin="0,8,0,12"
                                Text="{Binding [KyotoPinInstructions], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                         <Border BackgroundColor="{StaticResource KyotoPaper}" Stroke="{StaticResource KyotoCedar}"

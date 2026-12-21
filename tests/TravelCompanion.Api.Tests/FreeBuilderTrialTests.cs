@@ -89,12 +89,44 @@ public sealed partial class FreeBuilderTrialTests
         Assert.Equal("ChIJother", Assert.Single((await results.Content.ReadFromJsonAsync<List<RecommendationDto>>(JsonOptions))!).ProviderPlaceId);
     }
 
+    [Fact]
+    public async Task Free_place_autocomplete_only_offers_the_current_selection_and_keeps_hotel_lookup()
+    {
+        await using var factory = new TrialApiFactory();
+        var seed = await factory.SeedAsync();
+        var google = new CatalogGoogleResults();
+        using var app = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddSingleton<IGooglePlacesService>(google)));
+        using var client = app.CreateClient();
+        var login = await LoginAsync(client, "free-visit-autocomplete");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.Token);
+
+        async Task<List<PlaceSuggestionDto>> Search(string query, PlaceAutocompleteMode mode = PlaceAutocompleteMode.Place)
+        {
+            using var response = await client.PostAsJsonAsync("/api/mobile/places/autocomplete",
+                new PlaceAutocompleteRequest(query, "Tokyo", Guid.NewGuid().ToString(), "es", mode), JsonOptions);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<List<PlaceSuggestionDto>>(JsonOptions))!;
+        }
+
+        Assert.Equal(seed.InsideRecommendationId, Assert.Single(await Search("ramen")).RecommendationId);
+        Assert.Empty(await Search("outside"));
+        Assert.Empty(await Search("unlisted"));
+        Assert.Equal(0, google.AutocompleteCalls);
+        Assert.NotEmpty(await Search("unlisted", PlaceAutocompleteMode.Hotel));
+        Assert.Equal(1, google.AutocompleteCalls);
+    }
+
     private sealed class CatalogGoogleResults : IGooglePlacesService
     {
         private static readonly string[] Ids = ["ChIJhidden", "ChIJlocked", "ChIJother"];
+        public int AutocompleteCalls { get; private set; }
 
-        public Task<IReadOnlyList<PlaceSuggestionDto>> AutocompleteAsync(PlaceAutocompleteRequest request, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<PlaceSuggestionDto>>(Ids.Select(id => new PlaceSuggestionDto(id, "Match", "Tokyo")).ToList());
+        public Task<IReadOnlyList<PlaceSuggestionDto>> AutocompleteAsync(PlaceAutocompleteRequest request, CancellationToken ct)
+        {
+            AutocompleteCalls++;
+            return Task.FromResult<IReadOnlyList<PlaceSuggestionDto>>(Ids.Select(id => new PlaceSuggestionDto(id, "Match", "Tokyo")).ToList());
+        }
 
         public Task<RecommendationDto?> DetailsAsync(Guid destinationId, PlaceDetailsRequest request, CancellationToken ct) =>
             Task.FromResult<RecommendationDto?>(Result(request.PlaceId, destinationId));

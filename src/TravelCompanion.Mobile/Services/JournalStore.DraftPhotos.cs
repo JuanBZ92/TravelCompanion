@@ -7,6 +7,7 @@ public sealed partial class JournalStore
         string text, IEnumerable<FileResult> files)
     {
         CheckEntry(scope, memory);
+        ValidateContent(memory, text);
         var normalized = new List<JournalImageData>();
         foreach (var file in files.Take(10 - memory.Images.Length))
         {

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using TravelCompanion.Mobile.Services;
 using TravelCompanion.Mobile.ViewModels;
 using TravelCompanion.Shared.Dtos;
 
@@ -12,18 +13,87 @@ namespace TravelCompanion.Mobile.Pages;
 
 public partial class ScheduleItemDetailPage : TripScopedPage
 {
+    private bool _openingAction;
+
+    private bool Active(ScheduleItemDto item) =>
+        _isSubscribed && _viewModel.IsCurrent && ReferenceEquals(item, _viewModel.ScheduleItem);
+
+    private async void OnOptionsClicked(object? sender, EventArgs e)
+    {
+        if (_openingAction || _viewModel.ScheduleItem is not { } item || !Active(item)) return;
+        _openingAction = true;
+        try
+        {
+            var text = LocalizationResourceManager.Instance;
+            var edit = text["CommonEdit"];
+            var link = text["UxLinkDocument"];
+            var options = new List<string>();
+            if (_viewModel.CanEditItem && Navigation.ModalStack.Count == 0) options.Add(edit);
+            if (_viewModel.CanLinkDocument) options.Add(link);
+            if (options.Count == 0) return;
+            var choice = await DisplayActionSheetAsync(text["UxMoreActions"], text["CommonCancel"], null, options.ToArray());
+            if (!Active(item)) return;
+            if (choice == link && _viewModel.CanLinkDocument)
+                await _viewModel.LinkDocumentCommand.ExecuteAsync(null);
+            else if (choice == edit && _viewModel.CanEditItem && Navigation.ModalStack.Count == 0)
+                await Shell.Current.GoToAsync(nameof(ItineraryItemEditorPage),
+                    new ShellNavigationQueryParameters { ["ScheduleItem"] = item });
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception)
+        {
+            if (Active(item)) await DisplayAlertAsync("YUKU", EditorialUi.TextResource("TripSearchOpenFailed"), EditorialUi.TextResource("UxOk"));
+        }
+        finally { _openingAction = false; }
+    }
+
+    private async void OnRouteClicked(object? sender, EventArgs e)
+    {
+        if (_openingAction || _viewModel.ScheduleItem is not { } item || !Active(item) || !_viewModel.CanPlanRoute) return;
+        _openingAction = true;
+        try
+        {
+            var services = MauiProgram.Services;
+            var sessions = services.GetRequiredService<AuthSessionService>();
+            var route = await _viewModel.GetRouteContextAsync(services.GetRequiredService<BuilderTripStore>());
+            if (!Active(item) || !_viewModel.CanPlanRoute) return;
+            if (route is not { } context)
+            {
+                await DisplayAlertAsync("YUKU", EditorialUi.TextResource("RoutePlannerUnavailable"), EditorialUi.TextResource("UxOk"));
+                return;
+            }
+            await Navigation.PushModalAsync(new RoutePlannerPage(item, context.Hotel, context.Schedule.Items,
+                context.Schedule.TimeZoneId, sessions, services.GetRequiredService<TravelCompanionApiClient>(),
+                services.GetRequiredService<ILocationService>(),
+                () => _viewModel.IsCurrent && ReferenceEquals(_viewModel.ScheduleItem, item)));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception)
+        {
+            if (Active(item)) await DisplayAlertAsync("YUKU", EditorialUi.TextResource("RoutePlannerUnavailable"), EditorialUi.TextResource("UxOk"));
+        }
+        finally { _openingAction = false; }
+    }
+
     private async void OnExpenseClicked(object? sender, EventArgs e)
     {
-        if (_viewModel.ScheduleItem is not { } item) return;
+        if (_openingAction || _viewModel.ScheduleItem is not { } item || !Active(item)) return;
+        _openingAction = true;
         try
         {
             var store = MauiProgram.Services.GetRequiredService<Services.ExpenseStore>(); var scope = store.Scope();
             var book = await store.ReadAsync(scope);
+            if (!Active(item) || !store.IsCurrent(scope)) return;
             await Navigation.PushModalAsync(new ExpenseEditorPage(scope, book, activity: new ExpenseActivityDto(item.Id, item.Title, item.Date,
                 item.Type == Shared.ReservationType.Lodging ? ExpenseCategory.Accommodation : item.Type == Shared.ReservationType.Flight ? ExpenseCategory.Flights : ExpenseCategory.Other)));
         }
         catch (OperationCanceledException) { }
-        catch (Exception exception) { Services.ClientDiagnostics.Record("expense_open_failed", exception: exception); await DisplayAlertAsync("YUKU", EditorialUi.TextResource("UxExpenseOpenFailed"), EditorialUi.TextResource("UxOk")); }
+        catch (Exception exception)
+        {
+            ClientDiagnostics.Record("expense_open_failed", exception: exception);
+            if (Active(item)) await DisplayAlertAsync("YUKU", EditorialUi.TextResource("UxExpenseOpenFailed"), EditorialUi.TextResource("UxOk"));
+        }
+        finally { _openingAction = false; }
     }
     private readonly ScheduleItemDetailViewModel _viewModel;
     private CatalogAccessWatch? _accessWatch;
@@ -57,6 +127,8 @@ public partial class ScheduleItemDetailPage : TripScopedPage
 #endif
 #endif
     }
+
+    protected override void OnTripAccessChanged() => _viewModel.CheckEditorialAccess();
 
     protected override void OnAppearing()
     {
@@ -111,10 +183,9 @@ public partial class ScheduleItemDetailPage : TripScopedPage
 #if !WINDOWS
         var requestVersion = ++_mapRequestVersion;
         var item = _viewModel.ScheduleItem;
-        MapFallback.IsVisible = true;
-        _map.IsVisible = false;
+        MapContainer.IsVisible = false;
         _map.Pins.Clear();
-        if (item is null || !_viewModel.CanOpenMaps) return;
+        if (item is null || !Active(item) || !_viewModel.CanOpenMaps) return;
 
         try
         {
@@ -127,22 +198,20 @@ public partial class ScheduleItemDetailPage : TripScopedPage
             // Internal reviews must not send a traveler's address to a geocoder.
             await Task.CompletedTask;
 #endif
-            if (requestVersion != _mapRequestVersion || location is null)
+            if (requestVersion != _mapRequestVersion || location is null || !Active(item))
             {
                 return;
             }
 
             SemanticProperties.SetDescription(_map, _viewModel.MapDescription);
             _map.Pins.Add(CreatePin(item, location));
-            _map.IsVisible = true;
+            MapContainer.IsVisible = true;
             _map.MoveToRegion(MapSpan.FromCenterAndRadius(location, Distance.FromKilometers(1.2)));
-            MapFallback.IsVisible = false;
         }
         catch
         {
             if (requestVersion != _mapRequestVersion) return;
-            _map.IsVisible = false;
-            MapFallback.IsVisible = true;
+            MapContainer.IsVisible = false;
         }
 #else
         await Task.CompletedTask;
@@ -151,8 +220,14 @@ public partial class ScheduleItemDetailPage : TripScopedPage
 
     private async void OnBackClicked(object? sender, EventArgs e)
     {
-        if (Navigation.ModalStack.LastOrDefault() == this) await Navigation.PopModalAsync();
-        else await Shell.Current.GoToAsync("..");
+        if (_openingAction || !_isSubscribed) return;
+        _openingAction = true;
+        try
+        {
+            if (Navigation.ModalStack.LastOrDefault() == this) await Navigation.PopModalAsync();
+            else await Shell.Current.GoToAsync("..");
+        }
+        finally { _openingAction = false; }
     }
 
 #if !WINDOWS

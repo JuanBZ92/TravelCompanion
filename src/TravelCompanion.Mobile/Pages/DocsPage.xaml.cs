@@ -5,6 +5,7 @@ namespace TravelCompanion.Mobile.Pages;
 public partial class DocsPage : ContentPage, IQueryAttributable
 {
     private readonly ViewModels.DocsViewModel _viewModel;
+    private readonly CatalogAccessWatch accessWatch;
     private bool _openingSearch;
 
     private async void OnSearchClicked(object? sender, EventArgs e)
@@ -43,6 +44,8 @@ public partial class DocsPage : ContentPage, IQueryAttributable
     {
         InitializeComponent();
         BindingContext = _viewModel = viewModel;
+        accessWatch = new(this, _viewModel.CheckDocumentAccess);
+        _viewModel.CheckDocumentAccess();
         _viewModel.SetCategory(null);
     }
 
@@ -55,6 +58,7 @@ public partial class DocsPage : ContentPage, IQueryAttributable
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        accessWatch.Start();
         _viewModel.PropertyChanged -= OnDocumentStateChanged;
         _viewModel.PropertyChanged += OnDocumentStateChanged;
         if (_viewModel.HasError) EditorialUi.RevealError(DocumentError);
@@ -66,6 +70,7 @@ public partial class DocsPage : ContentPage, IQueryAttributable
 
     protected override void OnDisappearing()
     {
+        accessWatch.Stop();
         _viewModel.PropertyChanged -= OnDocumentStateChanged;
         _viewModel.CancelLoading();
         base.OnDisappearing();

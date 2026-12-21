@@ -43,6 +43,17 @@ public partial class ItineraryItemEditorPage : ContentPage, IQueryAttributable
         }
     }
 
+    private void OnChangePlaceClicked(object? sender, EventArgs e)
+    {
+        _viewModel.ChangePlaceCommand.Execute(null);
+        Dispatcher.Dispatch(() =>
+        {
+            if (!PlaceEntry.Focus()) return;
+            PlaceEntry.CursorPosition = 0;
+            PlaceEntry.SelectionLength = PlaceEntry.Text?.Length ?? 0;
+        });
+    }
+
     private async void OnPlaceTextChanged(object? sender, TextChangedEventArgs e)
     {
         if (sender is not Entry { IsFocused: true } || _selectingPlace) return;

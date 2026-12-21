@@ -10,6 +10,7 @@ internal sealed class MapZoomControls : VerticalStackLayout
 {
     private readonly MauiMap _map;
     private GoogleMap? _camera;
+    private int _bottomInset;
     private MapView? _waitingForLayout;
     public bool IsCameraReady { get; private set; }
     public event EventHandler? CameraReady;
@@ -43,6 +44,20 @@ internal sealed class MapZoomControls : VerticalStackLayout
     {
         if (_map.Handler?.PlatformView is MapView view)
             view.GetMapAsync(new Ready(this, view));
+    }
+
+    public void SetBottomInset(int inset)
+    {
+        if (inset == _bottomInset) return;
+        _bottomInset = inset;
+        Margin = new Thickness(8, 8, 8, 8 + inset);
+        if (_map.Handler?.PlatformView is MapView view) UpdatePadding(view);
+    }
+
+    private void UpdatePadding(MapView view)
+    {
+        var density = view.Resources?.DisplayMetrics?.Density ?? 1;
+        _camera?.SetPadding(0, 0, 0, (int)Math.Round(_bottomInset * density));
     }
 
     // OnMapReady can run while the native view is still hidden or has no bounds.
@@ -113,6 +128,7 @@ internal sealed class MapZoomControls : VerticalStackLayout
             // Each page already offers its own access-aware Maps action. The SDK toolbar overlaps zoom.
             googleMap.UiSettings.MapToolbarEnabled = false;
             controls._camera = googleMap;
+            controls.UpdatePadding(current);
             controls.IsVisible = controls._map.IsVisible;
             controls.CheckCameraBounds(current);
         }
