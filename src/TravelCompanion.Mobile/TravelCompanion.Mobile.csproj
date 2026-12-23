@@ -168,13 +168,14 @@
 		</NativeReference>
 	</ItemGroup>
 
-	<!-- MAUI includes a single platform folder by default. Share MapKit code across both Apple targets. -->
+	<!-- MAUI includes a single platform folder by default. Reuse shared Apple code on both targets. -->
 	<Target Name="IncludeAppleMapPins" AfterTargets="_MauiRemovePlatformCompileItems" Condition="'$(TargetPlatformIdentifier)' == 'ios' or '$(TargetPlatformIdentifier)' == 'maccatalyst'">
 		<ItemGroup>
 			<Compile Include="Platforms/Apple/FreeMapPinIcons.cs" />
 			<Compile Include="Platforms/Apple/NativeMapTheme.cs" />
 			<Compile Include="Platforms/Apple/DayMapPinIcons.cs" />
 			<Compile Include="Platforms/Apple/ExploreMapPinIcons.cs" />
+			<Compile Include="Platforms/Apple/PlacePhoto.Apple.cs" />
 		</ItemGroup>
 	</Target>
 
