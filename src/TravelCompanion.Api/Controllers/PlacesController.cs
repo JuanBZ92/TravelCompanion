@@ -46,7 +46,11 @@ public sealed class PlacesController(
         var matches = TravelCompanion.Shared.CatalogSearch.Suggest(
             catalog.AsEnumerable().Select(item => RecommendationPresentation.ToDto(item, locale: request.Locale)),
             request.Query, cities, request.Mode);
-        if (matches.Count > 0) return Ok(matches);
+        // Free visits must reference a recommendation from ForFreePreview. Hotels
+        // can still be entered independently of the itinerary catalog.
+        if (matches.Count > 0 || (request.Mode == PlaceAutocompleteMode.Place
+            && access.Session.AccessMode == TravelCompanion.Shared.SessionAccessMode.FreeMapPreview))
+            return Ok(matches);
 
         // Check every stop locally. Bound paid requests to the departure and arrival cities.
         var suggestions = new List<PlaceSuggestionDto>();
