@@ -60,7 +60,7 @@ public sealed class MobileController(
                 .FirstOrDefaultAsync(cancellationToken);
         }
 
-        var scopes = new List<string> { MobileDataVersionScopes.Today(access.User.Id) };
+        var scopes = new List<string> { MobileDataVersionScopes.Today(access.User.Id), MobileDataVersionScopes.PlacePhotos };
         if (access.ExperienceMode == ExperienceMode.FreePreview)
         {
             scopes.Add(MobileDataVersionScopes.FreeCatalogGlobal);
@@ -92,6 +92,7 @@ public sealed class MobileController(
                 catalogAvailable = false;
             }
         }
+        var features = await dbContext.MobileFeatureSettings.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var state = new MobileSyncStateDto(
             access.Capabilities,
             access.Session.ExpiresAt,
@@ -107,7 +108,9 @@ public sealed class MobileController(
                 : destination is null ? 1 : Version(MobileDataVersionScopes.FreeCatalog(destination.Id))),
             TrialAccess: trialAccess,
             AccessMode: access.Session.AccessMode,
-            CatalogAvailable: catalogAvailable);
+            CatalogAvailable: catalogAvailable,
+            Features: features?.ToDto() ?? new(),
+            PlacePhotoVersion: versions.GetValueOrDefault(MobileDataVersionScopes.PlacePhotos));
         var etag = CreateSyncETag(access.User.Id, state);
         Response.Headers.ETag = etag;
         if (Request.Headers.IfNoneMatch.Any(value => string.Equals(value, etag, StringComparison.Ordinal)))
@@ -318,6 +321,7 @@ public sealed class MobileController(
         Guid id,
         CancellationToken cancellationToken = default)
     {
+        Response.Headers.CacheControl = "private, no-store";
         var user = await sessionService.GetUserAsync(HttpContext, cancellationToken);
         if (user is null)
         {
@@ -328,7 +332,37 @@ public sealed class MobileController(
         if (recommendation is null) return NotFound();
         var favorite = await dbContext.FavoritePlaces.AnyAsync(
             f => f.UserId == user.Id && f.RecommendationId == id, cancellationToken);
-        return Ok(ToRecommendationDto(recommendation, useSummaryDescription: false) with { IsFavorite = favorite });
+        var placeId = PlaceCatalog.StablePlaceId(recommendation);
+        Guid? version = placeId is null ? null : await dbContext.PlacePhotos.AsNoTracking()
+            .Where(photo => photo.PlaceId == placeId)
+            .Select(photo => (Guid?)photo.Version)
+            .SingleOrDefaultAsync(cancellationToken);
+        return Ok(ToRecommendationDto(recommendation, useSummaryDescription: false) with
+        {
+            IsFavorite = favorite,
+            PhotoVersion = version
+        });
+    }
+
+    [HttpGet("recommendations/{id:guid}/photo/{version:guid}")]
+    public async Task<IActionResult> GetRecommendationPhoto(Guid id, Guid version, CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        Response.Headers.Vary = "Authorization";
+        Response.Headers.XContentTypeOptions = "nosniff";
+        var user = await sessionService.GetUserAsync(HttpContext, cancellationToken);
+        if (user is null) return Unauthorized();
+        var placeId = PlaceCatalog.StablePlaceId(await FindVisiblePlaceAsync(user, id, cancellationToken));
+        if (placeId is null) return NotFound();
+
+        // Check the current association before allowing even a conditional response.
+        var content = await dbContext.PlacePhotos.AsNoTracking()
+            .Where(photo => photo.PlaceId == placeId && photo.Version == version)
+            .Select(photo => photo.Content)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (content is null) return NotFound();
+        return File(content, "image/png", lastModified: null,
+            entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"{version:N}\""));
     }
 
     [HttpPut("recommendations/{id:guid}/favorite")]

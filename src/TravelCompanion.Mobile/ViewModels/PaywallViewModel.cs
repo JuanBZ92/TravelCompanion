@@ -74,7 +74,12 @@ public sealed partial class PaywallViewModel(
     public bool HasAccessDetails => _offer?.PassExpiresAtUtc is not null;
     public bool HasState => !string.IsNullOrWhiteSpace(StateText);
     public bool ShowRetry => !IsBusy && !CanBuy && !NeedsTripSetup && (_offer?.CanPurchase ?? true);
-    protected override void OnLoadStateChanged() { OnPropertyChanged(nameof(CanBuy)); OnPropertyChanged(nameof(ShowRetry)); }
+    protected override void OnLoadStateChanged()
+    {
+        OnPropertyChanged(nameof(CanBuy));
+        OnPropertyChanged(nameof(CanSimulate));
+        OnPropertyChanged(nameof(ShowRetry));
+    }
     public bool CanBuy { get => _canBuy && !IsBusy && _offerContext?.IsCurrent(sessions, CancellationToken.None) == true; private set { SetProperty(ref _canBuy, value); OnPropertyChanged(nameof(ShowRetry)); } }
     public string StateText { get => _stateText; private set { if (SetProperty(ref _stateText, value)) OnPropertyChanged(nameof(HasState)); } }
     public string PreviewText => _offer is null ? string.Empty
@@ -108,10 +113,11 @@ public sealed partial class PaywallViewModel(
         OnPropertyChanged(nameof(DetailsAction));
     }
 
+    // Store flows are separate from the PIN offer. No revamp page invokes this command.
     [RelayCommand]
-    private async Task LoadOfferAsync()
+    private async Task LoadStoreOfferAsync()
     {
-        if (IsBusy) return;
+        if (IsBusy || _activation is not null) return;
         Benefits.Clear();
         CanBuy = false;
         DisplayPrice = string.Empty;
@@ -255,6 +261,7 @@ public sealed partial class PaywallViewModel(
     [RelayCommand]
     private Task RestoreAsync() => ScopedLoadAsync(async (context, ct) =>
     {
+        if (_activation is not null) return;
         var token = await sessions.GetTokenAsync();
         if (!context.IsCurrent(sessions, ct) || string.IsNullOrWhiteSpace(token)) return;
         var restoring = Resource("PaywallRestoring");
@@ -382,6 +389,9 @@ public sealed partial class PaywallViewModel(
         }
     }
 
+    private static Task ReturnToExpensesAsync() => Shell.Current.GoToAsync("//main/journal",
+        new ShellNavigationQueryParameters { ["ShowExpenses"] = true });
+
     private async Task ResumeOriginAsync(PurchaseContext context, CancellationToken ct)
     {
         await analytics.TrackAsync("paid_trip_opened", "purchase", tripId: context.TripId, cancellationToken: ct);
@@ -398,7 +408,7 @@ public sealed partial class PaywallViewModel(
         var adaptation = pendingActions.TakeAdaptation();
         if (adaptation is not null)
         {
-            await Shell.Current.GoToAsync("//main/assistant", new ShellNavigationQueryParameters
+            await Shell.Current.GoToAsync("assistant", new ShellNavigationQueryParameters
             {
                 ["ReviewDate"] = adaptation.Date,
                 ["ReviewCity"] = adaptation.City ?? string.Empty,
@@ -410,7 +420,7 @@ public sealed partial class PaywallViewModel(
         var personalization = pendingActions.TakePersonalization();
         if (personalization is not null)
         {
-            await Shell.Current.GoToAsync("//main/assistant", new ShellNavigationQueryParameters
+            await Shell.Current.GoToAsync("assistant", new ShellNavigationQueryParameters
             {
                 ["ReviewDate"] = personalization.Date,
                 ["ReviewCity"] = personalization.City ?? string.Empty,
@@ -421,29 +431,12 @@ public sealed partial class PaywallViewModel(
         await (_entryPoint switch
         {
             PaywallEntryPoint.Map => Shell.Current.GoToAsync("//main/map"),
-            PaywallEntryPoint.Assistant => Shell.Current.GoToAsync("//main/assistant"),
+            PaywallEntryPoint.Assistant => Shell.Current.GoToAsync("assistant"),
             PaywallEntryPoint.Routes => Shell.Current.GoToAsync("//main/schedule"),
-            PaywallEntryPoint.Expenses => Shell.Current.GoToAsync("//main/schedule", new ShellNavigationQueryParameters { ["ShowExpenses"] = true }),
+            PaywallEntryPoint.Expenses => ReturnToExpensesAsync(),
             _ => Shell.Current.GoToAsync("//main/schedule")
         });
     }
-
-    [RelayCommand]
-    private Task RedeemCodeAsync() => ScopedLoadAsync(async (context, ct) =>
-    {
-        var pin = await Shell.Current.DisplayPromptAsync(Resource("PaywallAdminCodeTitle"), Resource("PaywallAdminCodePrompt"), Resource("PaywallActivate"), Resource("CommonCancel"), keyboard: Keyboard.Numeric, maxLength: 6);
-        if (!context.IsCurrent(sessions, ct) || string.IsNullOrWhiteSpace(pin)) return;
-        var token = await sessions.GetTokenAsync();
-        if (!context.IsCurrent(sessions, ct)) return;
-        var result = string.IsNullOrWhiteSpace(token) ? null : await api.RedeemTravelPassAsync(token, new string(pin.Where(char.IsDigit).ToArray()), ct);
-        if (!context.IsCurrent(sessions, ct)) return;
-        if (result is null) { ErrorMessage = Resource("PaywallAdminCodeInvalid"); return; }
-        if (result.UserId != context.UserId || result.TripId != context.TripId) return;
-        if (!await sessions.SaveIfCurrentAsync(result, context.Version)) return;
-        if (!context.AdoptSession(sessions, result, ct)) return;
-        if (Shell.Current is AppShell shell) shell.ApplySessionTabs(sessions);
-        await Shell.Current.GoToAsync("//main/schedule");
-    });
 
     private static string Resource(string key) => LocalizationResourceManager.Instance.GetString(key);
 }

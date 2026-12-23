@@ -6,12 +6,9 @@
              xmlns:pages="clr-namespace:TravelCompanion.Mobile.Pages"
              x:Class="TravelCompanion.Mobile.Pages.DocsPage"
              x:DataType="viewModels:DocsViewModel"
-             Title="{Binding [TabDocs], Source={x:Static services:LocalizationResourceManager.Instance}}"
-             Shell.NavBarIsVisible="True" SafeAreaEdges="All"
-             BackgroundColor="{StaticResource Mist}">
-    <ContentPage.ToolbarItems>
-        <ToolbarItem IconImageSource="journal_search.svg" Text="{Binding [TripSearchTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" Clicked="OnSearchClicked" />
-    </ContentPage.ToolbarItems>
+             Title="{Binding Title}"
+             Shell.NavBarIsVisible="False" SafeAreaEdges="All"
+             BackgroundColor="{DynamicResource RevBase}">
     <ContentPage.Resources>
         <Style x:Key="DocumentAction" TargetType="ImageButton">
             <Setter Property="BackgroundColor" Value="Transparent" />
@@ -20,15 +17,43 @@
             <Setter Property="Padding" Value="11" />
             <Setter Property="CornerRadius" Value="12" />
         </Style>
+        <DataTemplate x:Key="ReservationRow" x:DataType="viewModels:BookingRow">
+            <Grid Margin="24,0" ColumnDefinitions="36,*,20" RowDefinitions="Auto,1" ColumnSpacing="16" MinimumHeightRequest="72">
+                <Border BackgroundColor="{DynamicResource RevGold}" StrokeThickness="0" StrokeShape="RoundRectangle 18"
+                        WidthRequest="36" HeightRequest="36" VerticalOptions="Center" InputTransparent="True">
+                    <Image Source="{Binding Icon}" WidthRequest="21" HeightRequest="21" AutomationProperties.IsInAccessibleTree="False" />
+                </Border>
+                <VerticalStackLayout Grid.Column="1" Spacing="4" Padding="0,14" InputTransparent="True">
+                    <Label Text="{Binding Item.Title}" Style="{StaticResource RevRow}" AutomationProperties.IsInAccessibleTree="False" />
+                    <Label Text="{Binding Subtitle}" Style="{StaticResource RevData}" AutomationProperties.IsInAccessibleTree="False" />
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" IsVisible="{Binding HasDocument}">
+                        <Image Source="{AppThemeBinding Light=rev_offline.png, Dark=rev_offline_night.png}" IsVisible="{Binding IsReady}"
+                               WidthRequest="16" HeightRequest="16" AutomationProperties.IsInAccessibleTree="False" />
+                        <Label Grid.Column="1" Text="{Binding Status}" Style="{StaticResource RevData}" AutomationProperties.IsInAccessibleTree="False">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding IsReady}" Value="True">
+                                    <Setter Property="TextColor" Value="{DynamicResource RevReady}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                    </Grid>
+                </VerticalStackLayout>
+                <Image Grid.Column="2" Source="{AppThemeBinding Light=rev_chevron.png, Dark=rev_chevron_night.png}"
+                       WidthRequest="18" HeightRequest="18" InputTransparent="True" AutomationProperties.IsInAccessibleTree="False" />
+                <Button Grid.ColumnSpan="3" Command="{Binding OpenCommand}" SemanticProperties.Description="{Binding Description}"
+                        BackgroundColor="Transparent" BorderWidth="0" MinimumHeightRequest="68" Padding="0" />
+                <BoxView Grid.Row="1" Grid.ColumnSpan="3" Color="{DynamicResource RevLine}" />
+            </Grid>
+        </DataTemplate>
         <DataTemplate x:Key="PersonalDocumentRow" x:DataType="viewModels:LocalDocumentItemViewModel">
             <Border Margin="24,0,24,10" Padding="12" Style="{StaticResource EditorialCard}">
                 <Grid ColumnDefinitions="44,*,48" ColumnSpacing="12" MinimumHeightRequest="56">
-                    <Border BackgroundColor="#F1EBE2" StrokeThickness="0" StrokeShape="RoundRectangle 12"
+                    <Border BackgroundColor="{DynamicResource RevBase}" StrokeThickness="0" StrokeShape="RoundRectangle 12"
                             WidthRequest="44" HeightRequest="48" VerticalOptions="Center" InputTransparent="True">
-                        <Image Source="tab_docs.svg" WidthRequest="22" HeightRequest="22" Opacity="0.7" AutomationProperties.IsInAccessibleTree="False" />
+                        <Image Source="{AppThemeBinding Light=rev_ticket.png, Dark=rev_ticket_night.png}" WidthRequest="22" HeightRequest="22" AutomationProperties.IsInAccessibleTree="False" />
                     </Border>
                     <VerticalStackLayout Grid.Column="1" Spacing="5" VerticalOptions="Center" InputTransparent="True">
-                        <Label Text="{Binding Title}" Style="{StaticResource EditorialBody}" MaxLines="2" LineBreakMode="TailTruncation" AutomationProperties.IsInAccessibleTree="False" />
+                        <Label Text="{Binding Title}" Style="{StaticResource RevRow}" AutomationProperties.IsInAccessibleTree="False" />
                         <Label Text="{Binding Details}" Style="{StaticResource EditorialCaption}" AutomationProperties.IsInAccessibleTree="False" />
                     </VerticalStackLayout>
                     <Button Grid.ColumnSpan="2" Command="{Binding OpenCommand}" BackgroundColor="Transparent"
@@ -40,28 +65,28 @@
             </Border>
         </DataTemplate>
         <DataTemplate x:Key="IncludedDocumentRow" x:DataType="viewModels:DocumentItemViewModel">
-            <Border Margin="24,0,24,12" Padding="16" Stroke="#E5DED5" BackgroundColor="#FFFDF8" StrokeShape="RoundRectangle 16">
+            <Border Margin="24,0,24,12" Padding="16" Stroke="{DynamicResource RevLineBrush}" BackgroundColor="{DynamicResource RevCard}" StrokeShape="RoundRectangle 16">
                 <Grid ColumnDefinitions="*,48" ColumnSpacing="14">
                     <VerticalStackLayout Spacing="6">
-                        <Label Text="{Binding Title}" FontSize="16" TextColor="{StaticResource Ink}" LineBreakMode="WordWrap" />
-                        <Label Text="{Binding Subtitle}" Style="{StaticResource Body}" />
-                        <Label Text="{Binding Availability}" FontSize="12" />
+                        <Label Text="{Binding Title}" Style="{StaticResource RevRow}" />
+                        <Label Text="{Binding Subtitle}" Style="{StaticResource RevData}" />
+                        <Label Text="{Binding Availability}" Style="{StaticResource RevData}" TextColor="{DynamicResource RevAccent}" />
                     </VerticalStackLayout>
                     <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
-                        <ImageButton Source="doc_open.svg" Command="{Binding OpenCommand}" Style="{StaticResource DocumentAction}" SemanticProperties.Description="{Binding Title}" />
-                        <ImageButton Source="doc_download.svg" Command="{Binding DownloadCommand}" Style="{StaticResource DocumentAction}" SemanticProperties.Description="{Binding DownloadText}" />
+                        <ImageButton Source="{AppThemeBinding Light=rev_chevron.png, Dark=rev_chevron_night.png}" Command="{Binding OpenCommand}" Style="{StaticResource DocumentAction}" SemanticProperties.Description="{Binding Title}" />
+                        <ImageButton Source="{AppThemeBinding Light=rev_download.png, Dark=rev_download_night.png}" Command="{Binding DownloadCommand}" Style="{StaticResource DocumentAction}" SemanticProperties.Description="{Binding DownloadText}" />
                     </VerticalStackLayout>
                 </Grid>
             </Border>
         </DataTemplate>
         <DataTemplate x:Key="FlightSummaryRow" x:DataType="viewModels:FlightSummaryItemViewModel">
-            <Border Margin="24,0,24,10" Padding="16" BackgroundColor="{StaticResource AccentSoft}" Stroke="#D8CFC4" StrokeShape="RoundRectangle 18">
+            <Border Margin="24,0,24,10" Padding="16" BackgroundColor="{DynamicResource RevSoft}" Stroke="{DynamicResource RevLineBrush}" StrokeShape="RoundRectangle 18">
                 <VerticalStackLayout Spacing="10">
-                    <Label Text="{Binding Airline}" FontSize="22" FontFamily="serif" TextColor="{StaticResource Ink}" LineBreakMode="WordWrap" />
+                    <Label Text="{Binding Airline}" FontSize="22" FontFamily="Newsreader" TextColor="{DynamicResource RevInk}" LineBreakMode="WordWrap" />
                     <Label Text="{Binding Passenger}" Style="{StaticResource Metadata}" />
                     <Grid ColumnDefinitions="Auto,*,48" ColumnSpacing="12" IsVisible="{Binding HasConfirmationCode}">
-                        <Label Text="PNR" FontSize="10" CharacterSpacing="3" TextColor="{StaticResource Muted}" VerticalOptions="Center" />
-                        <Label Grid.Column="1" Text="{Binding ConfirmationCode}" FontSize="12" TextColor="#393229" VerticalOptions="Center" LineBreakMode="WordWrap" />
+                        <Label Text="PNR" FontSize="10" CharacterSpacing="3" TextColor="{DynamicResource RevMuted}" VerticalOptions="Center" />
+                        <Label Grid.Column="1" Text="{Binding ConfirmationCode}" FontSize="12" TextColor="{DynamicResource RevInk}" VerticalOptions="Center" LineBreakMode="WordWrap" />
                         <ImageButton Grid.Column="2" Source="doc_copy.svg" Command="{Binding CopyCommand}"
                                      CommandParameter="{Binding ConfirmationCode}" Style="{StaticResource DocumentAction}"
                                      SemanticProperties.Description="{Binding CopyCodeText}" />
@@ -72,28 +97,28 @@
         <DataTemplate x:Key="FlightJourneyRow" x:DataType="viewModels:FlightJourneyItemViewModel">
             <Button Margin="24,0,24,8" Text="{Binding Label}" Command="{Binding SelectCommand}"
                     FontSize="12" CharacterSpacing="2" CornerRadius="12" MinimumHeightRequest="48"
-                    Padding="16,10" BackgroundColor="{StaticResource AccentSoft}" TextColor="{StaticResource Muted}">
+                    Padding="16,10" BackgroundColor="{DynamicResource RevSoft}" TextColor="{DynamicResource RevMuted}">
                 <Button.Triggers>
                     <DataTrigger TargetType="Button" Binding="{Binding IsSelected}" Value="True">
-                        <Setter Property="BackgroundColor" Value="#3D3329" />
-                        <Setter Property="TextColor" Value="{StaticResource Paper}" />
+                        <Setter Property="BackgroundColor" Value="{DynamicResource RevAction}" />
+                        <Setter Property="TextColor" Value="{DynamicResource RevActionText}" />
                     </DataTrigger>
                 </Button.Triggers>
             </Button>
         </DataTemplate>
         <DataTemplate x:Key="FlightLegRow" x:DataType="viewModels:FlightLegItemViewModel">
-            <Border Margin="24,0,24,10" Padding="16" BackgroundColor="{StaticResource AccentSoft}" Stroke="#D8CFC4" StrokeShape="RoundRectangle 16">
+            <Border Margin="24,0,24,10" Padding="16" BackgroundColor="{DynamicResource RevSoft}" Stroke="{DynamicResource RevLineBrush}" StrokeShape="RoundRectangle 16">
                 <VerticalStackLayout Spacing="10">
-                    <Label Text="{Binding ConnectionNote}" IsVisible="{Binding HasConnectionNote}" Style="{StaticResource EditorialCaption}" CharacterSpacing="1" TextColor="{StaticResource EditorialError}" />
+                    <Label Text="{Binding ConnectionNote}" IsVisible="{Binding HasConnectionNote}" Style="{StaticResource EditorialCaption}" CharacterSpacing="1" TextColor="{DynamicResource RevError}" />
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                        <Label Text="{Binding FlightNumber}" FontSize="21" FontFamily="serif" TextColor="{StaticResource Ink}" LineBreakMode="WordWrap" />
+                        <Label Text="{Binding FlightNumber}" FontSize="21" FontFamily="Newsreader" TextColor="{DynamicResource RevInk}" LineBreakMode="WordWrap" />
                         <Label Grid.Column="1" Text="{Binding Duration}" Style="{StaticResource Metadata}" />
                     </Grid>
-                    <Label Text="{Binding DateLabel}" FontSize="12" TextColor="{StaticResource Muted}" />
+                    <Label Text="{Binding DateLabel}" FontSize="12" TextColor="{DynamicResource RevMuted}" />
                     <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="8">
-                        <Label Text="{Binding DepartTime}" FontSize="20" TextColor="{StaticResource Ink}" />
+                        <Label Text="{Binding DepartTime}" FontSize="20" TextColor="{DynamicResource RevInk}" />
                         <Label Grid.Column="1" Text="{Binding From}" HorizontalTextAlignment="End" Style="{StaticResource Body}" />
-                        <Label Grid.Row="1" Text="{Binding ArriveTime}" FontSize="20" TextColor="{StaticResource Muted}" />
+                        <Label Grid.Row="1" Text="{Binding ArriveTime}" FontSize="20" TextColor="{DynamicResource RevMuted}" />
                         <Label Grid.Row="1" Grid.Column="1" Text="{Binding To}" HorizontalTextAlignment="End" Style="{StaticResource Body}" />
                     </Grid>
                 </VerticalStackLayout>
@@ -101,19 +126,30 @@
         </DataTemplate>
         <DataTemplate x:Key="HotelRow" x:DataType="viewModels:HotelItemViewModel">
             <VerticalStackLayout Margin="24,0,24,12" Spacing="6" Padding="0,16">
-                <BoxView HeightRequest="1" Color="{StaticResource EditorialLine}" BackgroundColor="Transparent" Margin="0,0,0,10" />
-                <Label Text="{Binding City}" FontSize="11" CharacterSpacing="3" TextColor="#9B9288" />
-                <Label Text="{Binding Name}" FontSize="21" FontFamily="serif" TextColor="{StaticResource Ink}" LineBreakMode="WordWrap" />
+                <BoxView HeightRequest="1" Color="{DynamicResource RevLine}" BackgroundColor="Transparent" Margin="0,0,0,10" />
+                <Label Text="{Binding City}" FontSize="11" CharacterSpacing="3" TextColor="{DynamicResource RevMuted}" />
+                <Label Text="{Binding Name}" FontSize="21" FontFamily="Newsreader" TextColor="{DynamicResource RevInk}" LineBreakMode="WordWrap" />
                 <Label Text="{Binding DateRange}" Style="{StaticResource Metadata}" />
             </VerticalStackLayout>
         </DataTemplate>
         <pages:DocumentRowTemplateSelector x:Key="DocumentRowSelector"
+            Booking="{StaticResource ReservationRow}"
             PersonalDocument="{StaticResource PersonalDocumentRow}" IncludedDocument="{StaticResource IncludedDocumentRow}"
             FlightSummary="{StaticResource FlightSummaryRow}" FlightJourney="{StaticResource FlightJourneyRow}"
             FlightLeg="{StaticResource FlightLegRow}" Hotel="{StaticResource HotelRow}" />
     </ContentPage.Resources>
-    <Grid RowDefinitions="Auto,*">
-        <Border Grid.Row="0" Margin="24,12,24,0" Style="{StaticResource ErrorPanel}" IsVisible="{Binding HasError}">
+    <Grid RowDefinitions="Auto,Auto,*">
+        <Grid Margin="12,10,12,0" ColumnDefinitions="48,*,48,48" RowDefinitions="48,Auto" RowSpacing="12">
+            <ImageButton Source="{AppThemeBinding Light=rev_back.png, Dark=rev_back_night.png}" Clicked="OnBackClicked"
+                         Style="{StaticResource DocumentAction}" SemanticProperties.Description="{Binding [UxBack], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+            <ImageButton Grid.Column="2" Source="{AppThemeBinding Light=rev_search.png, Dark=rev_search_night.png}" Clicked="OnSearchClicked"
+                         Style="{StaticResource DocumentAction}" SemanticProperties.Description="{Binding [TripSearchTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+            <ImageButton Grid.Column="3" Source="{AppThemeBinding Light=rev_plus.png, Dark=rev_plus_night.png}" Command="{Binding AttachDocumentCommand}"
+                         IsVisible="{Binding CanAttachDocument}" IsEnabled="{Binding IsNotBusy}" Style="{StaticResource DocumentAction}"
+                         SemanticProperties.Description="{Binding AddDocumentText}" />
+            <Label Grid.Row="1" Grid.ColumnSpan="4" Margin="12,0" Text="{Binding Title}" Style="{StaticResource RevTitle}" />
+        </Grid>
+        <Border Grid.Row="1" Margin="24,12,24,0" Style="{StaticResource ErrorPanel}" IsVisible="{Binding HasError}">
             <VerticalStackLayout Spacing="8">
                 <Label x:Name="DocumentError" Text="{Binding ErrorMessage}" Style="{StaticResource Body}" />
                 <Button Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}"
@@ -121,28 +157,18 @@
                         Style="{StaticResource EditorialSecondaryButton}" />
             </VerticalStackLayout>
         </Border>
-    <RefreshView Grid.Row="1" Command="{Binding RefreshCommand}" IsRefreshing="{Binding IsRefreshing, Mode=TwoWay}">
+    <RefreshView Grid.Row="2" Command="{Binding RefreshCommand}" IsRefreshing="{Binding IsRefreshing, Mode=TwoWay}">
         <CollectionView x:Name="DocumentList" ItemsSource="{Binding DocumentGroups}" IsGrouped="True"
                         SelectionMode="None" ItemSizingStrategy="MeasureAllItems" ItemsUpdatingScrollMode="KeepScrollOffset"
                         ItemTemplate="{StaticResource DocumentRowSelector}" VerticalScrollBarVisibility="Never">
             <CollectionView.ItemsLayout><LinearItemsLayout Orientation="Vertical" /></CollectionView.ItemsLayout>
             <CollectionView.Header>
-                <VerticalStackLayout Padding="24,20,24,12" Spacing="18">
-                    <VerticalStackLayout Spacing="6">
-                        <Label Text="YUKU · JAPAN" Style="{StaticResource EditorialEyebrow}" />
-                        <Label Text="{Binding Title}" Style="{StaticResource EditorialHeading}" />
-                    </VerticalStackLayout>
-                    <VerticalStackLayout Spacing="6" IsVisible="{Binding CanAttachDocument}">
-                        <Button Text="{Binding AddDocumentText}" Command="{Binding AttachDocumentCommand}"
-                                IsEnabled="{Binding IsNotBusy}" Style="{StaticResource EditorialPrimaryButton}" />
-                        <Label Text="{Binding DocumentLimitText}" Style="{StaticResource EditorialCaption}" HorizontalTextAlignment="Center" />
-                    </VerticalStackLayout>
-                    <Label Text="{Binding LocalDocumentsNotice}" IsVisible="{Binding ShowLocalNotice}" Style="{StaticResource EditorialCaption}" />
+                <VerticalStackLayout Padding="24,8,24,0" Spacing="8">
                     <Border Style="{StaticResource NoticePanel}" IsVisible="{Binding IsOffline}">
                         <Label Text="{Binding OfflineNotice}" Style="{StaticResource EditorialCaption}" />
                     </Border>
                     <Border Style="{StaticResource NoticePanel}" IsVisible="{Binding HasStatus}">
-                        <Label Text="{Binding StatusMessage}" FontSize="13" TextColor="#3D3329" />
+                        <Label Text="{Binding StatusMessage}" FontSize="13" TextColor="{DynamicResource RevAction}" />
                     </Border>
                     <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" HorizontalOptions="Start" />
                 </VerticalStackLayout>
@@ -152,7 +178,7 @@
                     <VerticalStackLayout Spacing="10">
                         <Image Source="tab_docs.svg" WidthRequest="32" HeightRequest="32" HorizontalOptions="Start"
                                AutomationProperties.IsInAccessibleTree="False" />
-                        <Label Text="{Binding EmptyTitle}" FontFamily="serif" FontSize="24" TextColor="{StaticResource Ink}"
+                        <Label Text="{Binding EmptyTitle}" FontFamily="Newsreader" FontSize="24" TextColor="{DynamicResource RevInk}"
                                SemanticProperties.HeadingLevel="Level2" />
                         <Label Text="{Binding EmptyBody}" Style="{StaticResource EditorialBody}" />
                     </VerticalStackLayout>
@@ -160,11 +186,18 @@
             </CollectionView.EmptyView>
             <CollectionView.GroupHeaderTemplate>
                 <DataTemplate x:DataType="viewModels:DocumentListGroup">
-                    <Label Text="{Binding Name}" Margin="24,16,24,12" Style="{StaticResource Eyebrow}"
-                           CharacterSpacing="3" SemanticProperties.HeadingLevel="Level2" />
+                    <Label Text="{Binding Name}" Margin="24,24,24,6" Style="{StaticResource RevLabel}"
+                           TextColor="{DynamicResource RevAccent}" SemanticProperties.HeadingLevel="Level2" />
                 </DataTemplate>
             </CollectionView.GroupHeaderTemplate>
-            <CollectionView.Footer><Grid HeightRequest="24" BackgroundColor="Transparent" /></CollectionView.Footer>
+            <CollectionView.Footer>
+                <VerticalStackLayout Padding="24,16,24,28" Spacing="6" IsVisible="{Binding CanAttachDocument}">
+                    <Button Text="{Binding AddDocumentText}" Command="{Binding AttachDocumentCommand}"
+                            IsEnabled="{Binding IsNotBusy}" Style="{StaticResource RevTextButton}" />
+                    <Label Text="{Binding DocumentLimitText}" Style="{StaticResource RevData}" />
+                    <Label Text="{Binding LocalDocumentsNotice}" IsVisible="{Binding ShowLocalNotice}" Style="{StaticResource RevData}" />
+                </VerticalStackLayout>
+            </CollectionView.Footer>
         </CollectionView>
     </RefreshView>
     </Grid>

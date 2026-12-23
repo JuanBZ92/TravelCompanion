@@ -10,6 +10,8 @@ public sealed partial class TravelChatViewModel
 {
     private TripScheduleDto? _assistantSchedule;
     private bool _isFreeTimeSearch;
+    private bool? _lastFreeTimeAccess;
+    private Guid? _freeTimeUser;
     private int _freeTimeDurationIndex = 1;
     private TravelTimeWindow? _freeTimeWindow;
     private bool _openingFreeTime;
@@ -29,13 +31,14 @@ public sealed partial class TravelChatViewModel
     private static readonly int[] FreeTimeMinutes = [30, 60, 90, 120];
     internal Func<DateTimeOffset> FreeTimeClock { get; set; } = () => DateTimeOffset.UtcNow;
 
+    public bool CanUseFreeTime => TripExtras.For(sessionService).PlanNow && sessionService.CanUseAssistant;
     public bool IsFreeTimeSearch => _isFreeTimeSearch;
     public bool IsStandardQuickSearch => !IsFreeTimeSearch;
     public bool ShowFreeTimeInterests => IsFreeTimeSearch && !_freeTimeAreaStep;
     public bool ShowFreeTimeArea => IsFreeTimeSearch && _freeTimeAreaStep;
     public bool ShowQuickInterests => !IsFreeTimeSearch || ShowFreeTimeInterests;
     public bool HasFreeTimeNextPlan => _freeTimeNextPlan is not null;
-    public bool CanUseFreeTimeCityFallback => ShowFreeTimeArea && IsNotBusy && sessionService.CanUseAssistant
+    public bool CanUseFreeTimeCityFallback => ShowFreeTimeArea && IsNotBusy && CanUseFreeTime
         && _freeTimeArea != "city" && (_freeTimeLocationUnavailable || _freeTimeNoOptions)
         && !string.IsNullOrWhiteSpace(FreeTimeFallbackCity);
     public bool FreeTimeCurrentAreaSelected => _freeTimeArea == "current";
@@ -82,7 +85,7 @@ public sealed partial class TravelChatViewModel
     public string FreeTimeEstimate => Resource("AssistantFreeTimeEstimate");
     public IReadOnlyList<string> FreeTimeDurations => FreeTimeMinutes.Select(minutes =>
         string.Format(CultureInfo.CurrentCulture, Resource("AssistantFreeTimeMinutes"), minutes)).ToArray();
-    public bool CanSubmitQuickSearch => IsNotBusy && (!IsFreeTimeSearch || !_freeTimeNeedsRestart && sessionService.CanUseAssistant
+    public bool CanSubmitQuickSearch => IsNotBusy && (!IsFreeTimeSearch || !_freeTimeNeedsRestart && CanUseFreeTime
         && (!_freeTimeAreaStep ? _quickCategories.Count > 0 || _freeTimeSurpriseSelected
             : _freeTimeArea is not null && _freeTimeWindow is not null));
     public string FreeTimeWindowSummary => _freeTimeWindow is null ? Resource("AssistantFreeTimeNoWindow")
@@ -115,10 +118,43 @@ public sealed partial class TravelChatViewModel
     [RelayCommand]
     private Task OpenFreeTimeAsync() => OpenFreeTimeForDateAsync(null);
 
+    public void RefreshFreeTimeAccess()
+    {
+        var available = CanUseFreeTime;
+        if (!available && _openingFreeTime) _assistantSurfaceVersion++;
+        if (IsFreeTimeSearch && (!available || _freeTimeUser != sessionService.CurrentUserId
+            || _assistantSchedule?.TripId != sessionService.CurrentTripId))
+            LeaveFreeTime();
+        if (_lastFreeTimeAccess == available) return;
+        _lastFreeTimeAccess = available;
+        OnPropertyChanged(nameof(CanUseFreeTime));
+    }
+
+    private void LeaveFreeTime()
+    {
+        if (!IsFreeTimeSearch) return;
+        CancelActiveOperations();
+        _isFreeTimeSearch = false;
+        ResetFreeTimeState();
+        ClearAssistantProposal();
+        _assistantHistory.Clear();
+        _guidedCriteria = null;
+        _conversationId = null;
+        _quickCategories.Clear();
+        RefreshQuickSelections();
+        Messages.Clear();
+        OnMessagesChanged();
+        StatusMessage = null;
+        ErrorMessage = null;
+        SetAssistantSurface("home", remember: false);
+        NotifyFreeTimeLabels();
+    }
+
     public async Task OpenFreeTimeForDateAsync(DateOnly? requestedDate)
     {
         // The existing route remains compatible; express always means now in the trip's zone.
-        if (_openingFreeTime) return;
+        RefreshFreeTimeAccess();
+        if (_openingFreeTime || !CanUseFreeTime) return;
         _openingFreeTime = true;
         try { await OpenFreeTimeCoreAsync(); }
         finally { _openingFreeTime = false; }
@@ -126,15 +162,14 @@ public sealed partial class TravelChatViewModel
 
     private async Task OpenFreeTimeCoreAsync()
     {
-        if (IsBusy || !sessionService.HasSession) return;
-        if (!sessionService.CanUseAssistant) { ErrorMessage = Resource("ExpressAccessUnavailable"); return; }
+        if (IsBusy) return;
         var context = sessionService.ContextVersion;
         var pageVersion = _assistantPageOperationVersion;
         var surfaceVersion = _assistantSurfaceVersion;
         var selectedDate = DateOnly.FromDateTime(PlanningDate);
         var cached = await bootstrapStore.GetCachedAsync();
         if (context != sessionService.ContextVersion || pageVersion != _assistantPageOperationVersion
-            || surfaceVersion != _assistantSurfaceVersion || !sessionService.CanUseAssistant
+            || surfaceVersion != _assistantSurfaceVersion || !CanUseFreeTime
             || IsBusy || selectedDate != DateOnly.FromDateTime(PlanningDate)) return;
         var schedule = cached?.Value.Schedule;
         if (schedule is null || schedule.TripId != sessionService.CurrentTripId)
@@ -149,10 +184,11 @@ public sealed partial class TravelChatViewModel
         _assistantSchedule = schedule;
         await UpdateCityForDateAsync(PlanningDate);
         if (context != sessionService.ContextVersion || pageVersion != _assistantPageOperationVersion
-            || surfaceVersion != _assistantSurfaceVersion || !sessionService.CanUseAssistant
+            || surfaceVersion != _assistantSurfaceVersion || !CanUseFreeTime
             || IsBusy || date != DateOnly.FromDateTime(PlanningDate)) return;
         OpenQuickSearch();
         ResetFreeTimeState();
+        _freeTimeUser = sessionService.CurrentUserId;
         _isFreeTimeSearch = true;
         _quickCategories.Clear();
         RefreshQuickSelections();
@@ -162,6 +198,7 @@ public sealed partial class TravelChatViewModel
 
     private void ResetFreeTimeState()
     {
+        _freeTimeUser = null;
         _freeTimeAreaStep = false;
         _freeTimeSurpriseSelected = false;
         _freeTimeSurpriseCategory = null;
@@ -182,7 +219,7 @@ public sealed partial class TravelChatViewModel
     [RelayCommand]
     private void SurpriseFreeTime()
     {
-        if (IsBusy || !ShowFreeTimeInterests) return;
+        if (IsBusy || !ShowFreeTimeInterests || !CanUseFreeTime) return;
         var categories = AvailableFreeTimeCategories();
         if (categories.Length == 0) return;
         _freeTimeSurpriseSelected = true;
@@ -209,7 +246,7 @@ public sealed partial class TravelChatViewModel
 
     private bool TryFreeTimeBack()
     {
-        if (!ShowFreeTimeArea || IsBusy) return false;
+        if (!ShowAssistantSearch || !ShowFreeTimeArea || IsBusy || !CanUseFreeTime) return false;
         _freeTimeAreaStep = false;
         ErrorMessage = null;
         StatusMessage = null;
@@ -220,7 +257,7 @@ public sealed partial class TravelChatViewModel
     [RelayCommand]
     private async Task ChooseFreeTimeCurrentAreaAsync()
     {
-        if (IsBusy || !ShowFreeTimeArea || !sessionService.CanUseAssistant) return;
+        if (IsBusy || !ShowFreeTimeArea || !CanUseFreeTime) return;
         var scope = BeginAssistantOperation();
         try
         {
@@ -254,7 +291,7 @@ public sealed partial class TravelChatViewModel
     [RelayCommand]
     private void ChooseFreeTimeNextArea()
     {
-        if (IsBusy || !ShowFreeTimeArea || !sessionService.CanUseAssistant) return;
+        if (IsBusy || !ShowFreeTimeArea || !CanUseFreeTime) return;
         RefreshFreeTimeWindow();
         if (_freeTimeNextPlan is null) return;
         _freeTimeArea = "next";
@@ -280,6 +317,7 @@ public sealed partial class TravelChatViewModel
 
     private Task SubmitFreeTimeAsync()
     {
+        RefreshFreeTimeAccess();
         if (IsBusy || !IsFreeTimeSearch) return Task.CompletedTask;
         if (!_freeTimeAreaStep)
         {
@@ -301,7 +339,8 @@ public sealed partial class TravelChatViewModel
     [RelayCommand]
     private void EditFreeTimeSearch()
     {
-        if (!IsFreeTimeSearch) return;
+        RefreshFreeTimeAccess();
+        if (!IsFreeTimeSearch || !ShowAssistantProposal) return;
         if (IsBusy) CancelActiveOperations();
         _freeTimeAreaStep = false;
         _pendingRetryRequest = null;

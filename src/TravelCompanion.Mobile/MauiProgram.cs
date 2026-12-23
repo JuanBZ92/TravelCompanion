@@ -54,6 +54,15 @@ public static class MauiProgram
             {
                 fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
                 fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
+                fonts.AddFont("Outfit-ExtraLight.ttf", "OutfitExtraLight");
+                fonts.AddFont("Outfit-Light.ttf", "OutfitLight");
+                fonts.AddFont("Outfit-Regular.ttf", "Outfit");
+                fonts.AddFont("Outfit-Medium.ttf", "OutfitMedium");
+                fonts.AddFont("Newsreader16pt-Light.ttf", "NewsreaderLight");
+                fonts.AddFont("Newsreader16pt-Regular.ttf", "Newsreader");
+                fonts.AddFont("Newsreader16pt-Medium.ttf", "NewsreaderMedium");
+                fonts.AddFont("Newsreader16pt-Italic.ttf", "NewsreaderItalic");
+                fonts.AddFont("ShipporiMincho-Regular.ttf", "ShipporiMincho");
             });
 
 #if !WINDOWS
@@ -158,7 +167,8 @@ public static class MauiProgram
         builder.Services.AddTransient<BiometricUnlockPage>();
         builder.Services.AddTransient<ChangePasswordPage>();
         builder.Services.AddSingleton<MapPage>();
-        builder.Services.AddSingleton<FreeMapPage>();
+        builder.Services.AddSingleton<ExploreViewModel>();
+        builder.Services.AddSingleton<ISessionStateResettable>(sp => sp.GetRequiredService<ExploreViewModel>());
         builder.Services.AddSingleton<ReservationReminderService>();
 #if INTERNAL_BETA || INTERNAL_TESTING || TESTFLIGHT_MAIN
         builder.Services.AddSingleton<ILocalReservationNotifications, UnsupportedReservationNotifications>();
@@ -170,7 +180,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<ILocalReservationNotifications, UnsupportedReservationNotifications>();
 #endif
         builder.Services.AddSingleton<SchedulePage>();
-        builder.Services.AddSingleton<TravelChatPage>();
+        builder.Services.AddTransient<TravelChatPage>();
         builder.Services.AddTransient<ScheduleItemDetailPage>();
         builder.Services.AddTransient<DocsPage>();
         builder.Services.AddTransient<LogoutPage>();

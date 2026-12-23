@@ -10,6 +10,78 @@ namespace TravelCompanion.Mobile.Tests;
 [Collection("Free map session")]
 public sealed class TripPreparationViewModelTests
 {
+    private static MobileBootstrapDto OfflineTrip(Fixture fixture)
+    {
+        var date = new DateOnly(2027, 5, 5);
+        return new(DateTimeOffset.UtcNow, new(Guid.NewGuid(), "Japan", "japan", "JP", "", ""),
+            new(fixture.Session.UserId, fixture.Session.Email, "Test", [], [], [], []), [], [],
+            new(fixture.Session.TripId!.Value, "Test", "Kyoto", date, date, [], 4));
+    }
+
+    [Fact]
+    public async Task Account_confirmation_starts_one_download_even_after_resume_and_offline_keeps_that_copy()
+    {
+        await using var f = await Fixture.CreateAsync();
+        f.Bootstrap.Value = OfflineTrip(f);
+        var version = f.Sessions.ContextVersion;
+        var strings = LocalizationResourceManager.Instance;
+        await f.ViewModel.PrepareFromAccountAsync(version);
+        Assert.StartsWith(strings["OfflineReady"], f.ViewModel.OfflineStatus);
+        Assert.Equal("Kyoto", f.ViewModel.Destination);
+        Assert.False(f.ViewModel.ShowOfflineRetry);
+        await f.ViewModel.PrepareFromAccountAsync(version);
+        await f.ViewModel.PrepareFromAccountAsync(version, retry: true);
+        Assert.Equal(1, f.Bootstrap.RefreshRequests);
+        var saved = await f.Offline.GetAsync();
+        Assert.True(saved!.IsComplete);
+        Connectivity.Current.NetworkAccess = NetworkAccess.None;
+        await f.ReopenAsync();
+        await f.ViewModel.PrepareFromAccountAsync(version);
+        Assert.True(f.ViewModel.ShowOfflineRetry);
+        Assert.True(f.ViewModel.HasError);
+        Assert.StartsWith(strings["OfflineReady"], f.ViewModel.OfflineStatus);
+        Assert.Equal(1, f.Bootstrap.RefreshRequests);
+        var retained = await f.Offline.GetAsync();
+        Assert.True(retained!.IsComplete);
+        Assert.Equal(saved.DownloadedAt, retained.DownloadedAt);
+    }
+
+    [Fact]
+    public async Task Incomplete_account_preparation_retries_only_on_explicit_action()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var version = f.Sessions.ContextVersion;
+        f.Bootstrap.Value = OfflineTrip(f) with { CatalogAvailable = false };
+        await f.ViewModel.PrepareFromAccountAsync(version);
+        Assert.True(f.ViewModel.ShowOfflineRetry);
+        Assert.StartsWith(LocalizationResourceManager.Instance["OfflineIncomplete"], f.ViewModel.OfflineStatus);
+        f.Bootstrap.Value = f.Bootstrap.Value with { CatalogAvailable = true };
+        await f.ViewModel.PrepareFromAccountAsync(version);
+        Assert.Equal(1, f.Bootstrap.RefreshRequests);
+        await f.ViewModel.PrepareFromAccountAsync(version, retry: true);
+        Assert.Equal(2, f.Bootstrap.RefreshRequests);
+        Assert.False(f.ViewModel.ShowOfflineRetry);
+        Assert.True((await f.Offline.GetAsync())!.IsComplete);
+    }
+
+    [Theory]
+    [InlineData("expired")]
+    [InlineData("newTrip")]
+    [InlineData("oldConfirmation")]
+    public async Task Account_confirmation_cannot_download_for_another_or_expired_session(string change)
+    {
+        await using var f = await Fixture.CreateAsync();
+        var version = f.Sessions.ContextVersion;
+        if (change == "expired") f.Sessions.ExpireIfCurrent(version);
+        if (change == "newTrip") await f.Sessions.SaveAsync(f.Session with { TripId = Guid.NewGuid() });
+        if (change == "oldConfirmation") version--;
+        await f.ViewModel.PrepareFromAccountAsync(version);
+        Assert.Equal(0, f.Bootstrap.RefreshRequests);
+        Assert.False(f.ViewModel.ShowOfflineRetry);
+        Assert.Equal(LocalizationResourceManager.Instance["RevAccountUnavailable"], f.ViewModel.ErrorMessage);
+        Assert.Empty(Shell.Current.Navigations);
+    }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, true)]

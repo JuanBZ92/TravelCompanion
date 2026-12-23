@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using TravelCompanion.Shared.Dtos;
 using TravelCompanion.Shared;
 
@@ -8,7 +11,9 @@ public enum DeviceUnlockMethod { Biometric, Pin }
 public sealed class AuthSessionService
 {
     public event EventHandler? StateChanged;
+    internal event EventHandler? SyncRequested;
     private long _contextVersion;
+    private long _accessDenials;
     private long _sessionInvalidationVersion;
     private Task _logoutFinished = Task.CompletedTask;
     private readonly SemaphoreSlim _sessionWriteGate = new(1, 1);
@@ -41,6 +46,70 @@ public sealed class AuthSessionService
     private const string TokenStorageKey = "auth_token_storage_key";
     private const string StagedTokenPrefix = "auth_token_v2_";
     private const string SignedOutKey = "auth_signed_out";
+    private const string FeaturesKey = "auth_mobile_features";
+    private static readonly MobileFeatureFlagsDto NoFeatures = new();
+    private readonly string? _apiEndpoint;
+    private MobileFeatureFlagsDto? _features;
+
+    public AuthSessionService() { }
+
+    public AuthSessionService(TravelCompanionApiClient apiClient)
+    {
+        _apiEndpoint = apiClient.BaseAddress?.AbsoluteUri;
+        if (_apiEndpoint is null || KnownAccessExpiresAtUtc is null || !CanUseFeatures) return;
+        var stored = Preferences.Default.Get(FeaturesKey, string.Empty);
+        if (stored.Length == 0) return;
+        try
+        {
+            var snapshot = JsonSerializer.Deserialize<FeatureSnapshot>(stored);
+            if (snapshot?.Scope == SyncScope && snapshot.Flags is { Revision: >= 0 })
+                _features = snapshot.Flags;
+        }
+        catch (JsonException) { Preferences.Default.Remove(FeaturesKey); }
+    }
+
+    // Non-secret storage slot changes on every login, even for the same user and trip.
+    // Keep global display settings independent of the catalog's language-specific cache.
+    internal string SyncScope
+    {
+        get
+        {
+            lock (_sessionStateLock)
+            {
+                var slot = Preferences.Default.Get(TokenStorageKey, TokenKey);
+                var scope = $"{_apiEndpoint}|{slot}|{CurrentUserId}|{CurrentTripId}";
+                return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scope)));
+            }
+        }
+    }
+
+    // A denied response can arrive while a different endpoint is revalidating this
+    // session. Keep the edit context stable, but reject replies sent before the denial.
+    internal long AccessDenials { get { lock (_sessionStateLock) return _accessDenials; } }
+    internal long PlacePhotoVersion { get; private set; }
+    internal bool HasFeatureSettings { get { lock (_sessionStateLock) return _features is not null; } }
+
+    private bool CanUseFeatures => HasSession && HasKnownValidAccess
+        && (!IsTrial || (TrialState is not (TrialAccessState.Expired or TrialAccessState.Revoked or TrialAccessState.NoAccess)
+            && (FreePolicy == FreeAccessPolicy.PersistentFree || TrialDraftExpiresAtUtc is not { } expiry || expiry > DateTimeOffset.UtcNow)));
+
+    public MobileFeatureFlagsDto Features
+    {
+        get
+        {
+            lock (_sessionStateLock)
+                return CanUseFeatures ? _features ?? NoFeatures : NoFeatures;
+        }
+    }
+
+    private void SetFeatures(MobileFeatureFlagsDto? flags)
+    {
+        _features = flags is { Revision: >= 0 } ? flags : null;
+        if (_features is null || _apiEndpoint is null) Preferences.Default.Remove(FeaturesKey);
+        else Preferences.Default.Set(FeaturesKey, JsonSerializer.Serialize(new FeatureSnapshot(SyncScope, _features)));
+    }
+
+    private sealed record FeatureSnapshot(string Scope, MobileFeatureFlagsDto Flags);
 
     public bool HasSession => !Preferences.Default.Get(SignedOutKey, false) && CurrentUserId.HasValue;
     public long ContextVersion { get { lock (_sessionStateLock) return _contextVersion; } }
@@ -66,7 +135,8 @@ public sealed class AuthSessionService
         }
     }
     public bool IsBuilder => ExperienceMode == TravelCompanion.Shared.Dtos.ExperienceMode.SelfServiceBuilder;
-    public bool CanUseAssistant => HasSession && HasKnownValidAccess && AccessMode != SessionAccessMode.BuilderReadOnly
+    private bool CanUseCapabilities => HasSession && HasKnownValidAccess && AccessMode != SessionAccessMode.BuilderReadOnly;
+    public bool CanUseAssistant => CanUseCapabilities
         && (CanEditItinerary || ExperienceMode == TravelCompanion.Shared.Dtos.ExperienceMode.CuratedPremium && !IsFreeMapPreview);
     public bool IsTrial => IsFreeMapPreview && Preferences.Default.ContainsKey(TrialStateKey);
     public FreeAccessPolicy FreePolicy => (FreeAccessPolicy)Preferences.Default.Get("auth_free_policy", 0);
@@ -83,17 +153,17 @@ public sealed class AuthSessionService
         out var price) ? price : 24.99m;
     public string TrialCurrency => Preferences.Default.Get(TrialCurrencyKey, "EUR");
     public string? TrialPurchaseUrl => Preferences.Default.Get(TrialPurchaseUrlKey, string.Empty) is { Length: > 0 } url ? url : null;
-    public bool CanEditItinerary => HasSession && HasKnownValidAccess && AccessMode != SessionAccessMode.BuilderReadOnly
+    public bool CanEditItinerary => CanUseCapabilities
         && ExperienceMode != TravelCompanion.Shared.Dtos.ExperienceMode.CuratedPremium
         && Preferences.Default.Get(CanEditItineraryKey, IsBuilder)
         && (!IsTrial
             || TrialState == TrialAccessState.NotStarted
             || FreePolicy == FreeAccessPolicy.PersistentFree && TrialState == TrialAccessState.Editing
             || TrialEditingExpiresAtUtc is { } editingExpiry && editingExpiry > DateTimeOffset.UtcNow);
-    public bool CanSearchGooglePlaces => Preferences.Default.Get(CanSearchGooglePlacesKey, !IsFreeMapPreview);
-    public bool HasCuratedDocs => Preferences.Default.Get(HasCuratedDocsKey, !IsBuilder && !IsFreeMapPreview);
+    public bool CanSearchGooglePlaces => CanUseCapabilities && Preferences.Default.Get(CanSearchGooglePlacesKey, !IsFreeMapPreview);
+    public bool HasCuratedDocs => CanUseCapabilities && !IsFreeMapPreview && Preferences.Default.Get(HasCuratedDocsKey, !IsBuilder);
     public bool RequiresTripSetup => Preferences.Default.Get(RequiresTripSetupKey, IsBuilder && !CurrentTripId.HasValue);
-    public bool CanCalculateRoutes => Preferences.Default.Get(CanCalculateRoutesKey, !IsFreeMapPreview);
+    public bool CanCalculateRoutes => CanUseCapabilities && !IsFreeMapPreview && Preferences.Default.Get(CanCalculateRoutesKey, true);
     public DateTimeOffset? KnownAccessExpiresAtUtc
     {
         get
@@ -233,7 +303,8 @@ public sealed class AuthSessionService
             }
             RemoveTokenQuietly(previousKey);
             if (previousKey != TokenKey) RemoveTokenQuietly(TokenKey);
-            StateChanged?.Invoke(this, EventArgs.Empty);
+            if (publishedVersion == ContextVersion) StateChanged?.Invoke(this, EventArgs.Empty);
+            if (publishedVersion == ContextVersion) SyncRequested?.Invoke(this, EventArgs.Empty);
             return publishedVersion;
         }
         finally
@@ -251,7 +322,13 @@ public sealed class AuthSessionService
 
     private void PublishSession(AuthSessionDto session, string storageKey)
     {
-        if (CurrentUserId != session.UserId || CurrentTripId != session.TripId)
+        SetFeatures(null);
+        PlacePhotoVersion = 0;
+        // A sync 401 for the retired Free credential can race with confirmed pass recovery.
+        // Never carry that credential's expiry over to the newly issued paid token.
+        if (CurrentUserId != session.UserId || CurrentTripId != session.TripId
+            || IsFreeMapPreview && session.AccessMode == SessionAccessMode.Builder
+                && session.TrialAccess is { IsTrial: false, State: TrialAccessState.Paid })
             Preferences.Default.Remove(AccessExpiresAtUtcKey);
         Preferences.Default.Set(UserIdKey, session.UserId.ToString());
         Preferences.Default.Set(EmailKey, session.Email);
@@ -336,30 +413,85 @@ public sealed class AuthSessionService
         }
     }
 
+    // A denial of the entire included-document list supersedes older in-flight sync responses.
+    internal void DenyCuratedDocumentsIfCurrent(long expectedVersion)
+    {
+        lock (_sessionStateLock)
+        {
+            if (!HasSession || expectedVersion != _contextVersion) return;
+            _accessDenials++;
+            Preferences.Default.Set(HasCuratedDocsKey, false);
+        }
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // The route endpoint denies this capability independently of the catalog.
+    internal void DenyRoutesIfCurrent(long expectedVersion)
+    {
+        lock (_sessionStateLock)
+        {
+            if (expectedVersion != _contextVersion || !CanCalculateRoutes) return;
+            _accessDenials++;
+            Preferences.Default.Set(CanCalculateRoutesKey, false);
+        }
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        if (ContextVersion == expectedVersion) SyncRequested?.Invoke(this, EventArgs.Empty);
+    }
+
     internal void ExpireIfCurrent(long expectedVersion)
     {
         lock (_sessionStateLock)
         {
             if (!HasSession || expectedVersion != _contextVersion) return;
+            _accessDenials++;
+            SetFeatures(null);
             Preferences.Default.Set(AccessExpiresAtUtcKey, DateTimeOffset.UnixEpoch.ToString("O"));
         }
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public void ApplySyncState(MobileSyncStateDto state)
+    internal void HideFeaturesIfCurrent(long expectedVersion)
     {
         lock (_sessionStateLock)
         {
-            if (state.AccessMode.HasValue)
-                Preferences.Default.Set(AccessModeKey, state.AccessMode.Value.ToString());
-            ApplyCapabilities(state.Capabilities);
-            Preferences.Default.Set(AccessExpiresAtUtcKey, state.AccessExpiresAtUtc.ToString("O"));
-            ApplyTrialAccess(state.TrialAccess);
+            if (!HasSession || expectedVersion != _contextVersion) return;
+            _accessDenials++;
+            SetFeatures(null);
         }
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public void ApplyTrialAccess(TrialAccessStatusDto? trial)
+    public void ApplySyncState(MobileSyncStateDto state) => TryApplySyncState(state, ContextVersion, AccessDenials);
+
+    internal long? TryApplySyncState(MobileSyncStateDto state, long expectedVersion, long expectedDenials)
+    {
+        long applied;
+        lock (_sessionStateLock)
+        {
+            if (!HasSession || expectedVersion != _contextVersion || expectedDenials != _accessDenials
+                || state.TripId.HasValue && state.TripId != CurrentTripId) return null;
+            if (state.AccessMode.HasValue)
+                Preferences.Default.Set(AccessModeKey, state.AccessMode.Value.ToString());
+            ApplyCapabilities(state.Capabilities);
+            Preferences.Default.Set(AccessExpiresAtUtcKey, state.AccessExpiresAtUtc.ToString("O"));
+            // A feature-only change must not interrupt login, trip setup or an active edit.
+            var trial = state.TrialAccess;
+            var sameTrial = trial?.IsTrial == true && TrialState == trial.State
+                && TrialEditingExpiresAtUtc == trial.EditingExpiresAtUtc && TrialDraftExpiresAtUtc == trial.DraftExpiresAtUtc
+                && FreePolicy == trial.FreePolicy && TrialAssistantRequestsRemaining == trial.AssistantRequestsRemaining
+                && DayImprovementsRemaining == trial.DayImprovementsRemaining;
+            ApplyTrialAccess(trial, advanceVersion: !sameTrial);
+            SetFeatures(CanUseFeatures && state.TripId == CurrentTripId ? state.Features : null);
+            PlacePhotoVersion = state.PlacePhotoVersion;
+            applied = _contextVersion;
+        }
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return applied;
+    }
+
+    public void ApplyTrialAccess(TrialAccessStatusDto? trial) => ApplyTrialAccess(trial, advanceVersion: true);
+
+    private void ApplyTrialAccess(TrialAccessStatusDto? trial, bool advanceVersion)
     {
         lock (_sessionStateLock)
         {
@@ -379,14 +511,18 @@ public sealed class AuthSessionService
             Preferences.Default.Set(TrialCurrencyKey, trial.Currency);
             Preferences.Default.Set(TrialPurchaseUrlKey, trial.PurchaseUrl ?? string.Empty);
             Preferences.Default.Set(CanEditItineraryKey, trial.CanEdit);
-            Interlocked.Increment(ref _contextVersion);
+            if (!CanUseFeatures && _features is not null) SetFeatures(null);
+            if (advanceVersion) Interlocked.Increment(ref _contextVersion);
         }
     }
 
     public void MarkTripConfigured(Guid tripId, string? destinationName = null)
     {
+        bool changed;
         lock (_sessionStateLock)
         {
+            changed = CurrentTripId != tripId;
+            if (changed) SetFeatures(null);
             Preferences.Default.Set(TripIdKey, tripId.ToString());
             Preferences.Default.Set(RequiresTripSetupKey, false);
             if (!string.IsNullOrWhiteSpace(destinationName))
@@ -395,16 +531,24 @@ public sealed class AuthSessionService
             }
             Interlocked.Increment(ref _contextVersion);
         }
+        if (changed)
+        {
+            StateChanged?.Invoke(this, EventArgs.Empty);
+            SyncRequested?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     public void MarkTripDeleted()
     {
         lock (_sessionStateLock)
         {
+            SetFeatures(null);
             Preferences.Default.Remove(TripIdKey);
             Preferences.Default.Set(RequiresTripSetupKey, true);
             Interlocked.Increment(ref _contextVersion);
         }
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        SyncRequested?.Invoke(this, EventArgs.Empty);
     }
 
     internal async Task LogoutAsync(long expectedContextVersion, Func<Guid?, Task> resetContent,
@@ -461,6 +605,7 @@ public sealed class AuthSessionService
         {
             // Persist before navigation/native cleanup: a killed process must reopen at PIN.
             Preferences.Default.Set(SignedOutKey, true);
+            SetFeatures(null);
             Preferences.Default.Remove(BiometricEnabledKey);
             Interlocked.Increment(ref _contextVersion);
             _sessionInvalidationVersion++;

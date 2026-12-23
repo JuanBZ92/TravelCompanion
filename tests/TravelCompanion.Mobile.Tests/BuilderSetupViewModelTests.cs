@@ -7,7 +7,7 @@ using TravelCompanion.Shared.Dtos;
 namespace TravelCompanion.Mobile.Tests;
 
 [Collection("Free map session")]
-public sealed class BuilderSetupViewModelTests
+public sealed partial class BuilderSetupViewModelTests
 {
     private static readonly DateOnly Start = new(2026, 10, 20);
 
@@ -512,7 +512,7 @@ public sealed class BuilderSetupViewModelTests
                 TrialAccess: setup.TrialAccess));
             fixture.Api.FetchBuilderSetup = () => Task.FromResult<BuilderTripSetupDto?>(setup);
             fixture.Store = fixture.NewStore();
-            fixture.ViewModel = new(fixture.Api, fixture.Session, new(), fixture.Bootstrap, new(), fixture.Store, new());
+            fixture.ViewModel = new(fixture.Api, fixture.Session, fixture.Bootstrap, new(), fixture.Store, new());
             Shell.Current = new();
             return fixture;
         }

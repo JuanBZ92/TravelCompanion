@@ -22,7 +22,7 @@ public static class MapContentComparison
             && first.SuggestedDurationMinutes == second.SuggestedDurationMinutes && first.Rating == second.Rating
             && first.OpeningHours == second.OpeningHours && first.AccessLevel == second.AccessLevel
             && first.PackageIds.SequenceEqual(second.PackageIds) && first.DistanceKm == second.DistanceKm
-            && first.Provider == second.Provider && first.EditorialReviewedOn == second.EditorialReviewedOn
+            && first.Provider == second.Provider && first.CitySlug == second.CitySlug && first.EditorialReviewedOn == second.EditorialReviewedOn
             && first.SourceUrl == second.SourceUrl && first.ProviderPlaceId == second.ProviderPlaceId
             && first.Attribution == second.Attribution && first.ExtraDescription == second.ExtraDescription
             && first.ReservationInstructions == second.ReservationInstructions && first.OriginalPrice == second.OriginalPrice

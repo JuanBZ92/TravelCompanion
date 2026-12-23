@@ -5,123 +5,114 @@
              xmlns:viewModels="clr-namespace:TravelCompanion.Mobile.ViewModels"
              x:Class="TravelCompanion.Mobile.Pages.RecommendationDetailPage"
              x:DataType="viewModels:RecommendationDetailViewModel"
-             Title=""
              Shell.NavBarIsVisible="False"
-             Shell.BackgroundColor="{StaticResource Mist}"
-             BackgroundColor="{StaticResource Mist}">
+             Shell.BackgroundColor="{DynamicResource RevBase}"
+             BackgroundColor="{DynamicResource RevBase}">
+    <ContentPage.Resources>
+        <Style x:Key="PlaceAction" TargetType="ImageButton">
+            <Setter Property="WidthRequest" Value="48" />
+            <Setter Property="HeightRequest" Value="48" />
+            <Setter Property="Padding" Value="12" />
+            <Setter Property="CornerRadius" Value="24" />
+            <Setter Property="BackgroundColor" Value="{DynamicResource RevCard}" />
+            <Setter Property="VerticalOptions" Value="Center" />
+        </Style>
+    </ContentPage.Resources>
 
-    <ScrollView VerticalScrollBarVisibility="Never">
-        <VerticalStackLayout Spacing="0">
-            <Border HeightRequest="176"
-                    BackgroundColor="{StaticResource AccentSoft}"
-                    Stroke="#D8CFC4"
-                    StrokeThickness="1">
-                <Border.StrokeShape>
-                    <RoundRectangle CornerRadius="0" />
-                </Border.StrokeShape>
-                <Grid x:Name="MapContainer">
-                    <VerticalStackLayout x:Name="MapFallback"
-                                         Padding="28"
-                                         Spacing="8"
-                                         HorizontalOptions="Center"
-                                         VerticalOptions="Center">
-                        <Label Text="{Binding Recommendation.Title}"
-                               FontFamily="serif"
-                               FontSize="24"
-                               TextColor="#1A1714"
-                               HorizontalTextAlignment="Center"
-                               LineBreakMode="WordWrap"
-                               MaxLines="2" />
-                        <Label Text="{Binding Recommendation.Neighborhood}"
-                               FontSize="13"
-                               TextColor="#8A8078"
-                               HorizontalTextAlignment="Center"
-                               LineBreakMode="TailTruncation"
-                               MaxLines="1" />
-                    </VerticalStackLayout>
-
-                    <Button Text="&lt;"
-                            Clicked="OnBackClicked"
-                            WidthRequest="48"
-                            HeightRequest="48"
-                            Padding="0"
-                            Margin="20,22,0,0"
-                            HorizontalOptions="Start"
-                            VerticalOptions="Start"
-                            BackgroundColor="{StaticResource Mist}"
-                            TextColor="#1A1714"
-                            BorderColor="#D8CFC4"
-                            BorderWidth="1"
-                            CornerRadius="12"
-                            SemanticProperties.Description="{Binding [UxBack], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                            FontSize="20" />
+    <Grid x:Name="DetailRoot" RowDefinitions="*,Auto">
+        <ScrollView x:Name="DetailScroll" VerticalScrollBarVisibility="Never">
+            <VerticalStackLayout Spacing="0">
+                <Grid x:Name="Hero" HeightRequest="108" BackgroundColor="{DynamicResource RevMapBase}" IsClippedToBounds="True">
+                    <Grid x:Name="MapContainer" Margin="0,0,0,26" IsVisible="False" />
+                    <Label x:Name="MapFallback" Style="{StaticResource RevData}" IsVisible="False"
+                           HorizontalTextAlignment="Center" VerticalOptions="Center" Margin="24"
+                           Text="{Binding [PlaceMapFallback], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                    <Image x:Name="PlaceImage" Aspect="AspectFill" IsVisible="False"
+                           SemanticProperties.Description="{Binding Recommendation.Title}" />
+                    <ActivityIndicator IsVisible="{Binding IsLoadingDetail}" IsRunning="{Binding IsLoadingDetail}"
+                                       HorizontalOptions="Center" VerticalOptions="Center" Color="{DynamicResource RevAccent}" />
+                    <ImageButton Source="{AppThemeBinding Light=rev_back.png, Dark=rev_back_night.png}"
+                                 Style="{StaticResource PlaceAction}" HorizontalOptions="Start" VerticalOptions="Start"
+                                 Margin="16,16,0,0" Clicked="OnBackClicked"
+                                 SemanticProperties.Description="{Binding [UxBack], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                 </Grid>
-            </Border>
-
-            <Label Text="{Binding [PlaceUnavailable], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                   IsVisible="{Binding ShowBlocked}"
-                   Margin="24" FontSize="16" TextColor="#4D4741" />
-            <VerticalStackLayout IsVisible="{Binding IsUnlocked}" Padding="24,20,24,32"
-                                 Spacing="18">
-                <VerticalStackLayout Spacing="10">
-                    <Label Text="{Binding [UxLocationEyebrow], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                           CharacterSpacing="6"
-                           FontSize="11"
-                           FontAttributes="Bold"
-                           TextColor="#9B9288" />
-                    <Label Text="{Binding Recommendation.Title}"
-                           FontFamily="serif"
-                           FontSize="34"
-                           TextColor="#1A1714"
-                           LineBreakMode="WordWrap"
-                           MaxLines="3" />
-                    <Label Text="{Binding Recommendation.Neighborhood}"
-                           FontSize="15"
-                           TextColor="#8A8078"
-                           LineBreakMode="TailTruncation"
-                           MaxLines="1" />
-                </VerticalStackLayout>
-
-                <VerticalStackLayout Spacing="10">
-                    <Label Text="{Binding [UxExperienceAbout], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                           CharacterSpacing="3"
-                           FontSize="11"
-                           FontAttributes="Bold"
-                           TextColor="#9B9288" />
-                    <Label Text="{Binding Recommendation.DisplayDescription}"
-                           FontSize="16"
-                           LineHeight="1.45"
-                           TextColor="#4D4741" />
-                </VerticalStackLayout>
-
-                <Label Text="{Binding EditorialStatus}" FontSize="14" TextColor="#4D4741" />
-                <ActivityIndicator IsVisible="{Binding IsLoadingDetail}" IsRunning="{Binding IsLoadingDetail}" />
-                <VerticalStackLayout IsVisible="{Binding DetailUnavailable}" Spacing="8">
-                    <Label Text="{Binding [PlaceOffline], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                           FontSize="15" TextColor="#4D4741" />
-                    <Button Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                            Command="{Binding RetryDetailCommand}" MinimumHeightRequest="48" />
-                </VerticalStackLayout>
-                <Button Text="{Binding FavoriteButtonText}"
-                        Command="{Binding ToggleFavoriteCommand}"
-                        IsVisible="{Binding ShowFavorite}"
-                        BackgroundColor="Transparent"
-                        TextColor="#3D3329"
-                        BorderColor="#9B9288"
-                        BorderWidth="1"
-                        MinimumHeightRequest="48"
-                        CornerRadius="0"
-                        FontSize="16" />
-                <Button Text="{Binding [UxViewMap], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                        Command="{Binding OpenMapsCommand}"
-                        IsEnabled="{Binding IsUnlocked}"
-                        BackgroundColor="#3D3329"
-                        TextColor="#FFFFFF"
-                        HeightRequest="54"
-                        CornerRadius="0"
-                        FontSize="16"
-                        FontAttributes="Bold" />
+                <Border Margin="0,-26,0,0" Padding="24,26,24,32" StrokeThickness="0" StrokeShape="RoundRectangle 26,26,0,0"
+                        BackgroundColor="{DynamicResource RevBase}">
+                    <VerticalStackLayout Spacing="20">
+                        <Label Text="{Binding [PlaceUnavailable], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                               IsVisible="{Binding ShowBlocked}" Style="{StaticResource RevBody}" />
+                        <VerticalStackLayout IsVisible="{Binding IsUnlocked}" Spacing="22">
+                            <VerticalStackLayout Spacing="5">
+                                <Label Text="{Binding Information.Category}" Style="{StaticResource RevLabel}" TextColor="{DynamicResource RevAccent}" />
+                                <Label Text="{Binding Recommendation.Title}" Style="{StaticResource RevPlace}" />
+                                <Label Text="{Binding Recommendation.Neighborhood}" Style="{StaticResource RevData}" LineBreakMode="WordWrap" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout IsVisible="{Binding Information.HasFacts}" Spacing="14"
+                                                 BindableLayout.ItemsSource="{Binding Information.Facts}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="viewModels:PlaceFactRow">
+                                        <Grid ColumnDefinitions="*,*" RowDefinitions="1,Auto" ColumnSpacing="16" RowSpacing="12">
+                                            <BoxView Grid.ColumnSpan="2" Color="{DynamicResource RevLine}" />
+                                            <VerticalStackLayout Grid.Row="1" Spacing="4">
+                                                <Label Text="{Binding Left.Heading}" Style="{StaticResource RevLabel}" />
+                                                <Label Text="{Binding Left.Value}" Style="{StaticResource RevBody}" />
+                                            </VerticalStackLayout>
+                                            <VerticalStackLayout Grid.Row="1" Grid.Column="1" IsVisible="{Binding HasRight}" Spacing="4">
+                                                <Label Text="{Binding Right.Heading}" Style="{StaticResource RevLabel}" />
+                                                <Label Text="{Binding Right.Value}" Style="{StaticResource RevBody}" />
+                                            </VerticalStackLayout>
+                                        </Grid>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="20" BindableLayout.ItemsSource="{Binding Information.Sections}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="viewModels:PlaceField">
+                                        <VerticalStackLayout Spacing="8">
+                                            <Label Text="{Binding Heading}" Style="{StaticResource RevLabel}" TextColor="{DynamicResource RevAccent}"
+                                                   SemanticProperties.HeadingLevel="Level2" />
+                                            <Label Text="{Binding Value}" Style="{StaticResource RevBody}" />
+                                        </VerticalStackLayout>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="8">
+                                <Label Text="{Binding Information.Credit}" IsVisible="{Binding Information.HasCredit}"
+                                       Style="{StaticResource RevData}" FontFamily="OutfitMedium" />
+                                <Label Text="{Binding Information.Review}" IsVisible="{Binding Information.HasReview}"
+                                       Style="{StaticResource RevData}" />
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+                        <VerticalStackLayout IsVisible="{Binding DetailUnavailable}" Spacing="6">
+                            <Label Text="{Binding OfflineMessage}" Style="{StaticResource RevData}" />
+                            <Button Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                    Style="{StaticResource RevTextButton}" Command="{Binding RetryDetailCommand}" />
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </Border>
             </VerticalStackLayout>
+        </ScrollView>
+        <VerticalStackLayout Grid.Row="1" IsVisible="{Binding IsUnlocked}" Spacing="8">
+            <BoxView HeightRequest="1" Color="{DynamicResource RevLine}" />
+            <Label Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" Margin="18,0"
+                   Style="{StaticResource RevData}" TextColor="{DynamicResource RevError}" />
+            <Grid ColumnDefinitions="*,Auto,Auto" Padding="16,2,16,12" ColumnSpacing="10">
+                <Button Text="{Binding [PlaceAdd], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                        Style="{StaticResource RevPrimary}" Command="{Binding AddCommand}" />
+                <ImageButton Grid.Column="1" Style="{StaticResource PlaceAction}"
+                             Source="{AppThemeBinding Light=rev_navigation.png, Dark=rev_navigation_night.png}"
+                             Command="{Binding OpenMapsCommand}"
+                             SemanticProperties.Description="{Binding [RevAgendaDirections], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                <ImageButton Grid.Column="2" Style="{StaticResource PlaceAction}" Command="{Binding ToggleFavoriteCommand}"
+                             IsVisible="{Binding ShowFavorite}" SemanticProperties.Description="{Binding FavoriteButtonText}"
+                             Source="{AppThemeBinding Light=rev_bookmark.png, Dark=rev_bookmark_night.png}">
+                    <ImageButton.Triggers>
+                        <DataTrigger TargetType="ImageButton" Binding="{Binding IsFavorite}" Value="True">
+                            <Setter Property="Source" Value="{AppThemeBinding Light=rev_saved.png, Dark=rev_saved_night.png}" />
+                        </DataTrigger>
+                    </ImageButton.Triggers>
+                </ImageButton>
+            </Grid>
         </VerticalStackLayout>
-    </ScrollView>
+    </Grid>
 </ContentPage>

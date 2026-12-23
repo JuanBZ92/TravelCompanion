@@ -2,9 +2,29 @@
 <pages:TripScopedPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:pages="clr-namespace:TravelCompanion.Mobile.Pages"
+    xmlns:services="clr-namespace:TravelCompanion.Mobile.Services"
     xmlns:vm="clr-namespace:TravelCompanion.Mobile.ViewModels"
     x:Class="TravelCompanion.Mobile.Pages.TripPreparationPage"
     x:DataType="vm:TripPreparationViewModel" Title="{Binding Title}"
-    SafeAreaEdges="All" BackgroundColor="{StaticResource Mist}" Shell.NavBarIsVisible="False">
-    <pages:TripFolderPanel x:Name="FolderPanel" />
+    SafeAreaEdges="All" BackgroundColor="{DynamicResource RevBase}" Shell.NavBarIsVisible="False">
+    <Grid RowDefinitions="Auto,*">
+        <ImageButton Margin="12,4,0,0" HorizontalOptions="Start" WidthRequest="48" HeightRequest="48"
+                     Padding="12" BackgroundColor="Transparent" Clicked="OnBackClicked"
+                     Source="{AppThemeBinding Light=rev_back.png, Dark=rev_back_night.png}"
+                     SemanticProperties.Description="{Binding [UxBack], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+        <pages:TripFolderPanel Grid.Row="1" x:Name="FolderPanel" />
+        <ScrollView Grid.Row="1" x:Name="OfflinePanel" IsVisible="False">
+            <VerticalStackLayout Padding="24,8,24,24" Spacing="16">
+                <Label Text="{Binding OfflineAction}" Style="{StaticResource RevTitle}" />
+                <Label Text="{Binding Destination}" Style="{StaticResource RevRow}" />
+                <ActivityIndicator IsVisible="{Binding IsBusy}" IsRunning="{Binding IsBusy}" Color="{DynamicResource RevAccent}" />
+                <Label Text="{Binding OfflineStatus}" Style="{StaticResource RevBody}" />
+                <Label Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" Style="{StaticResource RevData}" TextColor="{DynamicResource RevError}" />
+                <Label Text="{Binding OfflineScope}" Style="{StaticResource RevData}" />
+                <Button Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                        IsVisible="{Binding ShowOfflineRetry}" IsEnabled="{Binding IsNotBusy}"
+                        Clicked="OnRetryClicked" Style="{StaticResource RevPrimary}" />
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
 </pages:TripScopedPage>

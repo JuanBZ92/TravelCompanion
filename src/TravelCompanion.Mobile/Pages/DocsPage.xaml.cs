@@ -6,6 +6,8 @@ public partial class DocsPage : ContentPage, IQueryAttributable
 {
     private readonly ViewModels.DocsViewModel _viewModel;
     private bool _openingSearch;
+    private CatalogAccessWatch? _accessWatch;
+    private async void OnBackClicked(object? sender, EventArgs e) => await Shell.Current.GoToAsync("..");
 
     private async void OnSearchClicked(object? sender, EventArgs e)
     {
@@ -55,6 +57,10 @@ public partial class DocsPage : ContentPage, IQueryAttributable
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        (_accessWatch ??= new(this, _viewModel.CheckBookingAccess)).Start();
+        Services.LocalizationResourceManager.Instance.CultureChanged -= OnCultureChanged;
+        Services.LocalizationResourceManager.Instance.CultureChanged += OnCultureChanged;
+        _viewModel.RefreshLabels();
         _viewModel.PropertyChanged -= OnDocumentStateChanged;
         _viewModel.PropertyChanged += OnDocumentStateChanged;
         if (_viewModel.HasError) EditorialUi.RevealError(DocumentError);
@@ -66,10 +72,14 @@ public partial class DocsPage : ContentPage, IQueryAttributable
 
     protected override void OnDisappearing()
     {
+        _accessWatch?.Stop();
+        Services.LocalizationResourceManager.Instance.CultureChanged -= OnCultureChanged;
         _viewModel.PropertyChanged -= OnDocumentStateChanged;
         _viewModel.CancelLoading();
         base.OnDisappearing();
     }
+
+    private void OnCultureChanged(object? sender, EventArgs e) => Dispatcher.Dispatch(_viewModel.RefreshLabels);
 
     private void OnDocumentStateChanged(object? sender, PropertyChangedEventArgs e)
     {

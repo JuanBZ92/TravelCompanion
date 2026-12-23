@@ -1,11 +1,76 @@
-﻿<?xml version="1.0" encoding="UTF-8" ?>
+<?xml version="1.0" encoding="UTF-8" ?>
 <?xaml-comp compile="true" ?>
 <ResourceDictionary 
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
 
+    <Style x:Key="RevTitle" TargetType="Label">
+        <Setter Property="FontFamily" Value="OutfitExtraLight" />
+        <Setter Property="TextTransform" Value="Uppercase" />
+        <Setter Property="FontSize" Value="31" />
+        <Setter Property="LineHeight" Value="1.16" />
+        <Setter Property="TextColor" Value="{DynamicResource RevInk}" />
+        <Setter Property="SemanticProperties.HeadingLevel" Value="Level1" />
+    </Style>
+    <Style x:Key="RevNumber" TargetType="Label" BasedOn="{StaticResource RevTitle}">
+        <Setter Property="FontSize" Value="66" />
+        <Setter Property="LineHeight" Value="1.09" />
+    </Style>
+    <Style x:Key="RevBody" TargetType="Label">
+        <Setter Property="FontFamily" Value="Newsreader" />
+        <Setter Property="FontSize" Value="17" />
+        <Setter Property="TextColor" Value="{DynamicResource RevInk}" />
+        <Setter Property="LineHeight" Value="1.47" />
+        <Setter Property="LineBreakMode" Value="WordWrap" />
+    </Style>
+    <Style x:Key="RevPlace" TargetType="Label" BasedOn="{StaticResource RevBody}">
+        <Setter Property="FontSize" Value="30" />
+        <Setter Property="LineHeight" Value="1.17" />
+        <Setter Property="SemanticProperties.HeadingLevel" Value="Level1" />
+    </Style>
+    <Style x:Key="RevRow" TargetType="Label" BasedOn="{StaticResource RevBody}">
+        <Setter Property="FontSize" Value="20" />
+        <Setter Property="LineHeight" Value="1.25" />
+    </Style>
+    <Style x:Key="RevData" TargetType="Label">
+        <Setter Property="FontFamily" Value="Outfit" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="LineHeight" Value="1.38" />
+        <Setter Property="TextColor" Value="{DynamicResource RevMuted}" />
+    </Style>
+    <Style x:Key="RevLabel" TargetType="Label" BasedOn="{StaticResource RevData}">
+        <Setter Property="FontFamily" Value="OutfitMedium" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="TextTransform" Value="Uppercase" />
+        <Setter Property="CharacterSpacing" Value="1.2" />
+    </Style>
+    <Style x:Key="RevPrimary" TargetType="Button">
+        <Setter Property="FontFamily" Value="OutfitMedium" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="TextTransform" Value="Uppercase" />
+        <Setter Property="CharacterSpacing" Value="1.1" />
+        <Setter Property="TextColor" Value="{DynamicResource RevActionText}" />
+        <Setter Property="BackgroundColor" Value="{DynamicResource RevAction}" />
+        <Setter Property="MinimumWidthRequest" Value="48" />
+        <Setter Property="MinimumHeightRequest" Value="54" />
+        <Setter Property="CornerRadius" Value="27" />
+        <Setter Property="Padding" Value="16,12" />
+        <Setter Property="LineBreakMode" Value="WordWrap" />
+        <Style.Triggers>
+            <Trigger TargetType="Button" Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.55" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="RevTextButton" TargetType="Button" BasedOn="{StaticResource RevPrimary}">
+        <Setter Property="TextColor" Value="{DynamicResource RevInk}" />
+        <Setter Property="BackgroundColor" Value="Transparent" />
+        <Setter Property="MinimumHeightRequest" Value="48" />
+        <Setter Property="Padding" Value="10,8" />
+    </Style>
     <Style TargetType="ContentPage" ApplyToDerivedTypes="True">
         <Setter Property="SafeAreaEdges" Value="All" />
+        <Setter Property="BackgroundColor" Value="{DynamicResource RevBase}" />
     </Style>
 
     <Style TargetType="ActivityIndicator">
@@ -30,10 +95,10 @@
     <Style TargetType="Button">
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Paper}, Dark={StaticResource PrimaryDarkText}}" />
         <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource Accent}, Dark={StaticResource PrimaryDark}}" />
-        <Setter Property="FontFamily" Value="OpenSansSemibold"/>
+        <Setter Property="FontFamily" Value="OutfitMedium"/>
         <Setter Property="FontSize" Value="16"/>
         <Setter Property="BorderWidth" Value="0"/>
-        <Setter Property="CornerRadius" Value="0"/>
+        <Setter Property="CornerRadius" Value="27"/>
         <Setter Property="Padding" Value="18,14"/>
         <Setter Property="MinimumHeightRequest" Value="48"/>
         <Setter Property="MinimumWidthRequest" Value="48"/>
@@ -74,7 +139,7 @@
     <Style TargetType="DatePicker">
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}" />
         <Setter Property="BackgroundColor" Value="Transparent" />
-        <Setter Property="FontFamily" Value="OpenSansRegular"/>
+        <Setter Property="FontFamily" Value="Outfit"/>
         <Setter Property="FontSize" Value="14"/>
         <Setter Property="MinimumHeightRequest" Value="44"/>
         <Setter Property="MinimumWidthRequest" Value="44"/>
@@ -95,7 +160,7 @@
     <Style TargetType="Editor">
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}" />
         <Setter Property="BackgroundColor" Value="Transparent" />
-        <Setter Property="FontFamily" Value="OpenSansRegular"/>
+        <Setter Property="FontFamily" Value="Outfit"/>
         <Setter Property="FontSize" Value="14" />
         <Setter Property="PlaceholderColor" Value="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray500}}" />
         <Setter Property="MinimumHeightRequest" Value="44"/>
@@ -117,7 +182,7 @@
     <Style TargetType="Entry">
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}" />
         <Setter Property="BackgroundColor" Value="Transparent" />
-        <Setter Property="FontFamily" Value="OpenSansRegular"/>
+        <Setter Property="FontFamily" Value="Outfit"/>
         <Setter Property="FontSize" Value="14" />
         <Setter Property="PlaceholderColor" Value="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray500}}" />
         <Setter Property="MinimumHeightRequest" Value="44"/>
@@ -140,7 +205,7 @@
         <Setter Property="Opacity" Value="1" />
         <Setter Property="BorderColor" Value="Transparent"/>
         <Setter Property="BorderWidth" Value="0"/>
-        <Setter Property="CornerRadius" Value="0"/>
+        <Setter Property="CornerRadius" Value="27"/>
         <Setter Property="MinimumHeightRequest" Value="48"/>
         <Setter Property="MinimumWidthRequest" Value="48"/>
         <Setter Property="VisualStateManager.VisualStateGroups">
@@ -159,9 +224,9 @@
     </Style>
 
     <Style TargetType="Label">
-        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Ink}, Dark={StaticResource Paper}}" />
+        <Setter Property="TextColor" Value="{DynamicResource RevInk}" />
         <Setter Property="BackgroundColor" Value="Transparent" />
-        <Setter Property="FontFamily" Value="OpenSansRegular" />
+        <Setter Property="FontFamily" Value="Outfit" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="VisualStateManager.VisualStateGroups">
             <VisualStateGroupList>
@@ -178,8 +243,8 @@
     </Style>
 
     <Style TargetType="Label" x:Key="Headline">
-        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Ink}, Dark={StaticResource Paper}}" />
-        <Setter Property="FontFamily" Value="serif" />
+        <Setter Property="TextColor" Value="{DynamicResource RevInk}" />
+        <Setter Property="FontFamily" Value="Newsreader" />
         <Setter Property="FontSize" Value="34" />
         <Setter Property="LineHeight" Value="1.2" />
     </Style>
@@ -192,14 +257,14 @@
 
     <Style TargetType="Label" x:Key="Eyebrow">
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource NightMuted}}" />
-        <Setter Property="FontFamily" Value="OpenSansRegular" />
+        <Setter Property="FontFamily" Value="Outfit" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="TextTransform" Value="Uppercase" />
     </Style>
 
     <Style TargetType="Label" x:Key="SectionTitle">
-        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Ink}, Dark={StaticResource Paper}}" />
-        <Setter Property="FontFamily" Value="OpenSansSemibold" />
+        <Setter Property="TextColor" Value="{DynamicResource RevInk}" />
+        <Setter Property="FontFamily" Value="OutfitMedium" />
         <Setter Property="FontSize" Value="18" />
     </Style>
 
@@ -209,8 +274,8 @@
     </Style>
 
     <Style TargetType="Label" x:Key="Title">
-        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Ink}, Dark={StaticResource Paper}}" />
-        <Setter Property="FontFamily" Value="OpenSansSemibold" />
+        <Setter Property="TextColor" Value="{DynamicResource RevInk}" />
+        <Setter Property="FontFamily" Value="OutfitMedium" />
         <Setter Property="FontSize" Value="24" />
     </Style>
 
@@ -226,7 +291,7 @@
         <Setter Property="StrokeThickness" Value="1" />
         <Setter Property="Padding" Value="16" />
         <Setter Property="StrokeShape">
-            <RoundRectangle CornerRadius="0" />
+            <RoundRectangle CornerRadius="22" />
         </Setter>
     </Style>
 
@@ -236,7 +301,7 @@
         <Setter Property="StrokeThickness" Value="0" />
         <Setter Property="Padding" Value="16" />
         <Setter Property="StrokeShape">
-            <RoundRectangle CornerRadius="0" />
+            <RoundRectangle CornerRadius="22" />
         </Setter>
     </Style>
 
@@ -246,7 +311,7 @@
         <Setter Property="StrokeThickness" Value="1" />
         <Setter Property="Padding" Value="12,10" />
         <Setter Property="StrokeShape">
-            <RoundRectangle CornerRadius="0" />
+            <RoundRectangle CornerRadius="22" />
         </Setter>
     </Style>
 
@@ -256,7 +321,7 @@
         <Setter Property="StrokeThickness" Value="1" />
         <Setter Property="Padding" Value="12" />
         <Setter Property="StrokeShape">
-            <RoundRectangle CornerRadius="0" />
+            <RoundRectangle CornerRadius="22" />
         </Setter>
     </Style>
 
@@ -265,18 +330,18 @@
         <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource GoldSoft}, Dark={StaticResource NightLine}}" />
         <Setter Property="Padding" Value="10,6" />
         <Setter Property="StrokeShape">
-            <RoundRectangle CornerRadius="0" />
+            <RoundRectangle CornerRadius="22" />
         </Setter>
     </Style>
 
     <Style TargetType="Button" x:Key="GhostButton">
-        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Ink}, Dark={StaticResource Paper}}" />
+        <Setter Property="TextColor" Value="{DynamicResource RevInk}" />
         <Setter Property="BackgroundColor" Value="Transparent" />
         <Setter Property="BorderColor" Value="{AppThemeBinding Light={StaticResource Line}, Dark={StaticResource NightLine}}" />
         <Setter Property="BorderWidth" Value="1"/>
-        <Setter Property="FontFamily" Value="OpenSansSemibold"/>
+        <Setter Property="FontFamily" Value="OutfitMedium"/>
         <Setter Property="FontSize" Value="16"/>
-        <Setter Property="CornerRadius" Value="0"/>
+        <Setter Property="CornerRadius" Value="27"/>
         <Setter Property="Padding" Value="18,14"/>
         <Setter Property="MinimumHeightRequest" Value="48"/>
         <Setter Property="MinimumWidthRequest" Value="48"/>
@@ -286,21 +351,21 @@
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Accent}, Dark={StaticResource PrimaryDark}}" />
         <Setter Property="BackgroundColor" Value="Transparent" />
         <Setter Property="BorderWidth" Value="0" />
-        <Setter Property="FontFamily" Value="OpenSansSemibold" />
+        <Setter Property="FontFamily" Value="OutfitMedium" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Padding" Value="8,6" />
         <Setter Property="MinimumHeightRequest" Value="48" />
         <Setter Property="MinimumWidthRequest" Value="72" />
-        <Setter Property="CornerRadius" Value="0" />
+        <Setter Property="CornerRadius" Value="27" />
     </Style>
 
     <Style TargetType="Border" x:Key="MapPreviewPanel">
-        <Setter Property="BackgroundColor" Value="#FFFDF9" />
-        <Setter Property="Stroke" Value="{StaticResource Line}" />
+        <Setter Property="BackgroundColor" Value="{DynamicResource RevCard}" />
+        <Setter Property="Stroke" Value="{DynamicResource RevLineBrush}" />
         <Setter Property="StrokeThickness" Value="1" />
         <Setter Property="Padding" Value="18,10,18,12" />
         <Setter Property="StrokeShape">
-            <RoundRectangle CornerRadius="0" />
+            <RoundRectangle CornerRadius="22" />
         </Setter>
     </Style>
 
@@ -335,7 +400,7 @@
         <Setter Property="StrokeThickness" Value="1" />
         <Setter Property="Padding" Value="12,8" />
         <Setter Property="StrokeShape">
-            <RoundRectangle CornerRadius="0" />
+            <RoundRectangle CornerRadius="22" />
         </Setter>
     </Style>
 
@@ -345,29 +410,29 @@
         <Setter Property="StrokeThickness" Value="1" />
         <Setter Property="Padding" Value="12,8" />
         <Setter Property="StrokeShape">
-            <RoundRectangle CornerRadius="0" />
+            <RoundRectangle CornerRadius="22" />
         </Setter>
     </Style>
 
     <!-- Shared editorial measurements also match EditorialUi's C# controls. -->
     <x:Double x:Key="EditorialHeadingSize">30</x:Double>
-    <x:Double x:Key="EditorialBodySize">16</x:Double>
+    <x:Double x:Key="EditorialBodySize">17</x:Double>
     <x:Double x:Key="EditorialCaptionSize">13</x:Double>
     <x:Double x:Key="EditorialEyebrowSize">12</x:Double>
     <x:Double x:Key="EditorialTouchSize">48</x:Double>
     <x:Double x:Key="EditorialSpacing">16</x:Double>
     <x:Double x:Key="EditorialCompactSpacing">8</x:Double>
     <Style TargetType="Label" x:Key="EditorialHeading">
-        <Setter Property="FontFamily" Value="serif" />
+        <Setter Property="FontFamily" Value="Newsreader" />
         <Setter Property="FontSize" Value="{StaticResource EditorialHeadingSize}" />
-        <Setter Property="TextColor" Value="{StaticResource Ink}" />
+        <Setter Property="TextColor" Value="{DynamicResource RevInk}" />
         <Setter Property="LineHeight" Value="1.12" />
         <Setter Property="LineBreakMode" Value="WordWrap" />
         <Setter Property="SemanticProperties.HeadingLevel" Value="Level1" />
     </Style>
     <Style TargetType="Label" x:Key="EditorialBody">
         <Setter Property="FontSize" Value="{StaticResource EditorialBodySize}" />
-        <Setter Property="TextColor" Value="{StaticResource EditorialMuted}" />
+        <Setter Property="TextColor" Value="{DynamicResource RevMuted}" />
         <Setter Property="LineHeight" Value="1.25" />
         <Setter Property="LineBreakMode" Value="WordWrap" />
     </Style>
@@ -380,9 +445,9 @@
     </Style>
     <Style TargetType="Border" x:Key="EditorialCard">
         <Setter Property="Padding" Value="16" />
-        <Setter Property="BackgroundColor" Value="{StaticResource EditorialSurface}" />
-        <Setter Property="Stroke" Value="{StaticResource EditorialLine}" />
-        <Setter Property="StrokeShape" Value="RoundRectangle 16" />
+        <Setter Property="BackgroundColor" Value="{DynamicResource RevCard}" />
+        <Setter Property="Stroke" Value="{DynamicResource RevLineBrush}" />
+        <Setter Property="StrokeShape" Value="RoundRectangle 22" />
     </Style>
     <Style TargetType="ImageButton" x:Key="EditorialIconButton">
         <Setter Property="BackgroundColor" Value="Transparent" />
@@ -392,20 +457,8 @@
         <Setter Property="HeightRequest" Value="{StaticResource EditorialTouchSize}" />
         <Setter Property="Padding" Value="12" />
     </Style>
-    <Style TargetType="Button" x:Key="EditorialPrimaryButton">
-        <Setter Property="BackgroundColor" Value="{StaticResource Accent}" />
-        <Setter Property="TextColor" Value="White" />
-        <Setter Property="CornerRadius" Value="14" />
-        <Setter Property="MinimumHeightRequest" Value="{StaticResource EditorialTouchSize}" />
-        <Setter Property="MinimumWidthRequest" Value="{StaticResource EditorialTouchSize}" />
-        <Setter Property="FontSize" Value="{StaticResource EditorialBodySize}" />
-        <Setter Property="Padding" Value="16,12" />
-    </Style>
-    <Style TargetType="Button" x:Key="EditorialSecondaryButton" BasedOn="{StaticResource EditorialPrimaryButton}">
-        <Setter Property="BackgroundColor" Value="Transparent" />
-        <Setter Property="TextColor" Value="{StaticResource Ink}" />
-    </Style>
-
+    <Style TargetType="Button" x:Key="EditorialPrimaryButton" BasedOn="{StaticResource RevPrimary}" />
+    <Style TargetType="Button" x:Key="EditorialSecondaryButton" BasedOn="{StaticResource RevTextButton}" />
     <Style TargetType="ListView">
         <Setter Property="SeparatorColor" Value="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray500}}" />
         <Setter Property="RefreshControlColor" Value="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray200}}" />
@@ -416,10 +469,10 @@
     </Style>
 
     <Style TargetType="Picker">
-        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Ink}, Dark={StaticResource Paper}}" />
+        <Setter Property="TextColor" Value="{DynamicResource RevInk}" />
         <Setter Property="TitleColor" Value="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource NightMuted}}" />
         <Setter Property="BackgroundColor" Value="Transparent" />
-        <Setter Property="FontFamily" Value="OpenSansRegular"/>
+        <Setter Property="FontFamily" Value="Outfit"/>
         <Setter Property="FontSize" Value="14" />
         <Setter Property="MinimumHeightRequest" Value="44"/>
         <Setter Property="MinimumWidthRequest" Value="44"/>
@@ -457,7 +510,7 @@
     <Style TargetType="RadioButton">
         <Setter Property="BackgroundColor" Value="Transparent"/>
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}" />
-        <Setter Property="FontFamily" Value="OpenSansRegular"/>
+        <Setter Property="FontFamily" Value="Outfit"/>
         <Setter Property="FontSize" Value="14"/>
         <Setter Property="MinimumHeightRequest" Value="44"/>
         <Setter Property="MinimumWidthRequest" Value="44"/>
@@ -484,7 +537,7 @@
         <Setter Property="PlaceholderColor" Value="{StaticResource Gray500}" />
         <Setter Property="CancelButtonColor" Value="{StaticResource Gray500}" />
         <Setter Property="BackgroundColor" Value="Transparent" />
-        <Setter Property="FontFamily" Value="OpenSansRegular" />
+        <Setter Property="FontFamily" Value="Outfit" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="MinimumHeightRequest" Value="44"/>
         <Setter Property="MinimumWidthRequest" Value="44"/>
@@ -507,7 +560,7 @@
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}" />
         <Setter Property="PlaceholderColor" Value="{StaticResource Gray500}" />
         <Setter Property="BackgroundColor" Value="Transparent" />
-        <Setter Property="FontFamily" Value="OpenSansRegular" />
+        <Setter Property="FontFamily" Value="Outfit" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="VisualStateManager.VisualStateGroups">
             <VisualStateGroupList>
@@ -587,7 +640,7 @@
     <Style TargetType="TimePicker">
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}" />
         <Setter Property="BackgroundColor" Value="Transparent"/>
-        <Setter Property="FontFamily" Value="OpenSansRegular"/>
+        <Setter Property="FontFamily" Value="Outfit"/>
         <Setter Property="FontSize" Value="14"/>
         <Setter Property="MinimumHeightRequest" Value="44"/>
         <Setter Property="MinimumWidthRequest" Value="44"/>
@@ -631,30 +684,30 @@
 
     <Style TargetType="Page" ApplyToDerivedTypes="True">
         <Setter Property="Padding" Value="0"/>
-        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource Mist}, Dark={StaticResource Night}}" />
+        <Setter Property="BackgroundColor" Value="{DynamicResource RevBase}" />
     </Style>
 
     <Style TargetType="Shell" ApplyToDerivedTypes="True">
-        <Setter Property="Shell.BackgroundColor" Value="{AppThemeBinding Light={StaticResource Mist}, Dark={StaticResource Night}}" />
-        <Setter Property="Shell.ForegroundColor" Value="{AppThemeBinding Light={StaticResource Ink}, Dark={StaticResource Paper}}" />
-        <Setter Property="Shell.TitleColor" Value="{AppThemeBinding Light={StaticResource Ink}, Dark={StaticResource Paper}}" />
+        <Setter Property="Shell.BackgroundColor" Value="{DynamicResource RevBase}" />
+        <Setter Property="Shell.ForegroundColor" Value="{DynamicResource RevInk}" />
+        <Setter Property="Shell.TitleColor" Value="{DynamicResource RevInk}" />
         <Setter Property="Shell.DisabledColor" Value="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray950}}" />
         <Setter Property="Shell.UnselectedColor" Value="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray200}}" />
         <Setter Property="Shell.NavBarHasShadow" Value="False" />
-        <Setter Property="Shell.TabBarBackgroundColor" Value="{AppThemeBinding Light={StaticResource Paper}, Dark={StaticResource NightSurface}}" />
+        <Setter Property="Shell.TabBarBackgroundColor" Value="{DynamicResource RevCard}" />
         <Setter Property="Shell.TabBarForegroundColor" Value="{AppThemeBinding Light={StaticResource Accent}, Dark={StaticResource PrimaryDark}}" />
         <Setter Property="Shell.TabBarTitleColor" Value="{AppThemeBinding Light={StaticResource Accent}, Dark={StaticResource PrimaryDark}}" />
         <Setter Property="Shell.TabBarUnselectedColor" Value="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource NightMuted}}" />
     </Style>
 
     <Style TargetType="NavigationPage">
-        <Setter Property="BarBackgroundColor" Value="{AppThemeBinding Light={StaticResource Mist}, Dark={StaticResource Night}}" />
-        <Setter Property="BarTextColor" Value="{AppThemeBinding Light={StaticResource Ink}, Dark={StaticResource Paper}}" />
-        <Setter Property="IconColor" Value="{AppThemeBinding Light={StaticResource Ink}, Dark={StaticResource Paper}}" />
+        <Setter Property="BarBackgroundColor" Value="{DynamicResource RevBase}" />
+        <Setter Property="BarTextColor" Value="{DynamicResource RevInk}" />
+        <Setter Property="IconColor" Value="{DynamicResource RevInk}" />
     </Style>
 
     <Style TargetType="TabbedPage">
-        <Setter Property="BarBackgroundColor" Value="{AppThemeBinding Light={StaticResource Paper}, Dark={StaticResource NightSurface}}" />
+        <Setter Property="BarBackgroundColor" Value="{DynamicResource RevCard}" />
         <Setter Property="BarTextColor" Value="{AppThemeBinding Light={StaticResource Accent}, Dark={StaticResource PrimaryDark}}" />
         <Setter Property="UnselectedTabColor" Value="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource NightMuted}}" />
         <Setter Property="SelectedTabColor" Value="{AppThemeBinding Light={StaticResource Accent}, Dark={StaticResource PrimaryDark}}" />

@@ -3,12 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using TravelCompanion.Api.Data;
 using TravelCompanion.Api.Models;
@@ -19,7 +15,7 @@ using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Api.Tests;
 
-public sealed class MobileSyncStateEndpointTests
+public sealed partial class MobileSyncStateEndpointTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -147,21 +143,8 @@ public sealed class MobileSyncStateEndpointTests
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    private sealed class SyncApiFactory : WebApplicationFactory<Program>
+    private sealed class SyncApiFactory : AdminPageFactory
     {
-        private readonly string _databaseName = $"mobile-sync-{Guid.NewGuid():N}";
-
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Testing");
-            builder.ConfigureServices(services =>
-            {
-                services.RemoveAll<DbContextOptions<TravelCompanionDbContext>>();
-                services.RemoveAll<IDbContextOptionsConfiguration<TravelCompanionDbContext>>();
-                services.AddDbContext<TravelCompanionDbContext>(options => options.UseInMemoryDatabase(_databaseName));
-            });
-        }
-
         public async Task<SeedResult> SeedAsync(bool free = false)
         {
             using var scope = Services.CreateScope();

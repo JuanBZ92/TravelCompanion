@@ -18,9 +18,10 @@ public abstract class JournalScopedPage : ContentPage
         sessions.StateChanged -= SessionChanged;
         base.OnDisappearing();
     }
+    protected virtual bool IsAllowed(AuthSessionService session) => true;
     private void SessionChanged(object? sender, EventArgs e)
     {
-        if (sessions.HasSession && sessions.ContextVersion == pageScope.Version
+        if (sessions.HasSession && IsAllowed(sessions) && sessions.ContextVersion == pageScope.Version
             && sessions.CurrentUserId == pageScope.UserId && sessions.CurrentTripId == pageScope.TripId) return;
         Dispatcher.Dispatch(async () =>
         {

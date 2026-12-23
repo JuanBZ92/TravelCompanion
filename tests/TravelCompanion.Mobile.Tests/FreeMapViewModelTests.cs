@@ -7,6 +7,23 @@ namespace TravelCompanion.Mobile.Tests;
 [Collection("Free map session")]
 public sealed class FreeMapViewModelTests
 {
+    [Fact]
+    public async Task Index_defers_markers_until_the_visitor_chooses_a_city()
+    {
+        using var fixture = await Fixture.CreateAsync(warm: false);
+        var calls = 0;
+        fixture.Api.FetchCity = () => { calls++; return Task.FromResult<FreeMapPreviewDto?>(Preview); };
+        var vm = fixture.ViewModel;
+        await vm.LoadCityIndexAsync(false);
+        Assert.Null(vm.ErrorMessage);
+        Assert.Null(vm.Preview);
+        Assert.Equal(0, calls);
+        vm.ExploreCity(Assert.Single(vm.Cities));
+        Assert.Same(Preview, vm.Preview);
+        vm.ExploreCity(City);
+        Assert.Equal(1, calls);
+    }
+
     [Theory]
     [InlineData(false, 384, 681, 149, false, false)]
     [InlineData(false, 384, 681, 0, true, false)]

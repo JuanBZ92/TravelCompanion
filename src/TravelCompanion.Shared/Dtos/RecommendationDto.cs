@@ -22,7 +22,11 @@ public sealed record RecommendationDto(
 {
     // Only the authenticated detail endpoint resolves the current user's preference.
     public bool? IsFavorite { get; init; }
+    // Only the authorized detail endpoint provides a revision for a YUKU photo.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? PhotoVersion { get; init; }
     public string Provider { get; init; } = "YUKU";
+    public string? CitySlug { get; init; }
     public DateOnly? EditorialReviewedOn { get; init; }
     public string? SourceUrl { get; init; }
     public string? ProviderPlaceId { get; init; }

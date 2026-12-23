@@ -29,8 +29,8 @@ public sealed class TravelerItineraryService(
             throw new UnauthorizedAccessException();
         }
         await using var transaction = dbContext.Database.IsRelational()
-            ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken) : null;
-        await TripConcurrencyLock.LockAsync(dbContext, access.TripId.Value, cancellationToken);
+            ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken) : null;
+        await LockAndCheckAccessAsync(access, request.ExpectedTripId, cancellationToken);
 
         var key = request.IdempotencyKey.Trim();
         var externalId = $"traveler-{key}";
@@ -38,6 +38,7 @@ public sealed class TravelerItineraryService(
         var creationHash = CalendarExchange.IsImportKey(key) ? null : ItineraryCreationIdentity.ContentHash(request);
         var priorResult = await dbContext.Reservations
             .AsNoTracking()
+            .Include(item => item.TripDayBlock)
             .Where(item => item.TripId == access.TripId
                 && item.Trip!.AppUserId == access.User.Id
                 && item.ExternalId == externalId)
@@ -57,28 +58,38 @@ public sealed class TravelerItineraryService(
         }
 
         request = TripTransfer.Normalize(httpContext, trip, request);
-        var recommendation = request.RecommendationId.HasValue
-            ? (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places
-                .FirstOrDefault(item => item.Id == request.RecommendationId && item.DestinationId == trip.DestinationId)
-            : null;
+        Recommendation? recommendation = null;
+        if (request.RecommendationId.HasValue)
+        {
+            var now = DateTimeOffset.UtcNow;
+            var entitlements = UserEntitlementProjection.Map(access.User, access.User.Entitlements
+                .Where(e => e.ExpiresAt is null || e.ExpiresAt > now).ToList());
+            var available = (await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken)).Places.AsQueryable()
+                .UnlockedFor(trip.DestinationId, entitlements).Where(item => !item.IsCatalogArchived);
+            if (access.Session.AccessMode == SessionAccessMode.FreeMapPreview)
+                available = available.ForFreePreview();
+            recommendation = available.FirstOrDefault(item => item.Id == request.RecommendationId);
+        }
         if (request.RecommendationId.HasValue && recommendation is null)
         {
             throw new InvalidOperationException("La recomendacion no esta disponible para este viaje.");
         }
-        if (access.Session.AccessMode == SessionAccessMode.FreeMapPreview
-            && (recommendation is null
-                || freeTrialAccessService is null
-                || !await freeTrialAccessService.IsFreeRecommendationAsync(recommendation, cancellationToken)))
+        if (access.Session.AccessMode == SessionAccessMode.FreeMapPreview && recommendation is null)
         {
             throw new InvalidOperationException("En la prueba gratuita solo puedes agregar recomendaciones de la selección gratuita.");
         }
 
         var period = TripPlanPeriods.Find(periodKey)!;
         var startsAt = request.UseExactTime ? request.StartsAt ?? period.StartsAt : period.StartsAt;
-        var overlap = trip.Reservations.Any(item => item.Date == request.Date && item.StartsAt == startsAt);
+        var duration = request.DurationMinutes;
+        if (duration is null && request.EndsAt is null && recommendation?.SuggestedDurationMinutes is > 0 and <= 1440)
+            duration = recommendation.SuggestedDurationMinutes;
+        var timeZoneId = ResolveTimeZone(request, trip.TimeZoneId);
+        var overlap = ItineraryTimeValidation.HasOverlap(httpContext, trip, request, timeZoneId, duration, null,
+            access.Session.AccessMode == SessionAccessMode.FreeMapPreview);
         if (overlap && !request.ConfirmOverlap)
         {
-            return new(false, "Ya hay otro item en ese horario. Confirma para agregarlo igualmente.", trip.PlanRevision, HasOverlap: true);
+            return Overlap(httpContext, trip);
         }
 
         var isGooglePlace = recommendation is null && !string.IsNullOrWhiteSpace(request.GooglePlaceId);
@@ -88,6 +99,7 @@ public sealed class TravelerItineraryService(
             Id = Guid.NewGuid(),
             ExternalId = externalId,
             CreationRequestHash = creationHash,
+            CreationRevision = trip.PlanRevision + 1,
             TripId = trip.Id,
             TripDayBlockId = block.Id,
             TripDayBlock = block,
@@ -100,12 +112,12 @@ public sealed class TravelerItineraryService(
             TimePrecision = request.UseExactTime ? ItineraryTimePrecision.Exact : ItineraryTimePrecision.PeriodOnly,
             Flexibility = ItineraryFlexibility.FixedByTraveler,
             ReminderEnabled = request.UseExactTime ? request.ReminderEnabled : false,
-            DurationMinutes = request.DurationMinutes ?? recommendation?.SuggestedDurationMinutes,
+            DurationMinutes = duration,
             ProviderPlaceId = request.GooglePlaceId?.Trim(),
             Date = request.Date,
             StartsAt = startsAt,
             EndsAt = request.UseExactTime ? request.EndsAt : null,
-            TimeZoneId = ResolveTimeZone(request, trip.TimeZoneId),
+            TimeZoneId = timeZoneId,
             Title = recommendation?.Title ?? request.Title.Trim(),
             City = request.TransferDestinationCity is not null ? request.City!
                 : recommendation?.Neighborhood.Split(',')[0].Trim() ?? request.City?.Trim() ?? block.TripDayPlan?.City ?? string.Empty,
@@ -125,11 +137,14 @@ public sealed class TravelerItineraryService(
         trip.PlanRevision++;
         trip.UpdatedAtUtc = DateTimeOffset.UtcNow;
         await JournalService.SyncLegacyAsync(dbContext, trip, item, cancellationToken);
+        // Catalog I/O may have outlived the initiating session.
+        await CheckAccessAsync(access, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
         if (isFirstTravelerItem && analytics is not null)
             await analytics.RecordServerEventAsync(access.User.Id, trip.Id, "first_item_saved", "itinerary", null, cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
-        return new(true, "Agregado a tu itinerario.", trip.PlanRevision, ToDto(item));
+        return new(true, ProductLanguage.Text(httpContext, "Added to your itinerary.", "Agregado a tu itinerario."),
+            trip.PlanRevision, ToDto(item)) { CreationRevision = item.CreationRevision };
 
         ItineraryItemMutationResponse Replay(Reservation saved, int revision)
         {
@@ -137,7 +152,8 @@ public sealed class TravelerItineraryService(
                 return new(false, ProductLanguage.Text(httpContext,
                     "This action already saved a different plan. Reload your itinerary.",
                     "Esta acción ya guardó un plan diferente. Vuelve a cargar tu itinerario."), revision);
-            return new(true, "El lugar ya estaba en tu itinerario.", revision, ToDto(saved));
+            return new(true, ProductLanguage.Text(httpContext, "Already in your itinerary.", "El lugar ya estaba en tu itinerario."),
+                revision, ToDto(saved)) { CreationRevision = saved.CreationRevision };
         }
 
         static string itemSourceLabel(Recommendation? recommendation, string? googlePlaceId) => recommendation is not null
@@ -159,8 +175,8 @@ public sealed class TravelerItineraryService(
         if (access is null || !access.Capabilities.CanEditItinerary || access.TripId is null)
             throw new UnauthorizedAccessException();
         await using var transaction = dbContext.Database.IsRelational()
-            ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken) : null;
-        await TripConcurrencyLock.LockAsync(dbContext, access.TripId.Value, cancellationToken);
+            ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken) : null;
+        await LockAndCheckAccessAsync(access, request.ExpectedTripId, cancellationToken);
         var periodKey = ResolvePeriod(request);
         var (trip, block) = await LoadEditableContextAsync(httpContext, request.Date, periodKey, request.ExpectedRevision, cancellationToken);
         var item = trip.Reservations.SingleOrDefault(existing => existing.Id == id)
@@ -170,10 +186,14 @@ public sealed class TravelerItineraryService(
             await freeTrialAccessService!.RequirePlanningDateAsync(access.User.Id, trip.Id, item.Date, cancellationToken);
         request = TripTransfer.Normalize(httpContext, trip, request, id);
         var period = TripPlanPeriods.Find(periodKey)!;
-        var startsAt = request.UseExactTime ? request.StartsAt!.Value : period.StartsAt;
-        if (!request.ConfirmOverlap && trip.Reservations.Any(other => other.Id != id && other.Date == request.Date && other.StartsAt == startsAt))
-            return new(false, "Ya hay otro item en ese horario. Confirma para agregarlo igualmente.", trip.PlanRevision, HasOverlap: true);
         var timeZoneId = ResolveTimeZone(request, item.TimeZoneId ?? trip.TimeZoneId);
+        var duration = request.DurationMinutes;
+        if (duration is null && request.EndsAt is null && item.DurationMinutes is > 0 and <= 1440)
+            duration = item.DurationMinutes;
+        if (ItineraryTimeValidation.HasOverlap(httpContext, trip, request, timeZoneId, duration, id,
+            access.Session.AccessMode == SessionAccessMode.FreeMapPreview) && !request.ConfirmOverlap)
+            return Overlap(httpContext, trip);
+        BuilderSetupTransfers.Detach(trip, item);
         item.TimeZoneId = timeZoneId;
         item.TripDayBlockId = block.Id;
         item.TripDayBlock = block;
@@ -186,7 +206,7 @@ public sealed class TravelerItineraryService(
             && item.Flexibility != ItineraryFlexibility.ConfirmedReservation)
             item.Flexibility = ItineraryFlexibility.FixedByTraveler;
         item.ReminderEnabled = request.UseExactTime ? request.ReminderEnabled ?? item.ReminderEnabled : false;
-        item.DurationMinutes = request.DurationMinutes ?? item.DurationMinutes;
+        item.DurationMinutes = duration;
         item.Title = request.Title.Trim();
         item.City = request.City?.Trim() ?? block.TripDayPlan?.City ?? item.City;
         item.TransferDestinationCity = request.TransferDestinationCity;
@@ -223,6 +243,7 @@ public sealed class TravelerItineraryService(
         trip.PlanRevision++;
         trip.UpdatedAtUtc = DateTimeOffset.UtcNow;
         await JournalService.SyncLegacyAsync(dbContext, trip, item, cancellationToken);
+        await CheckAccessAsync(access, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return new(true, "Itinerario actualizado.", trip.PlanRevision, ToDto(item));
@@ -232,36 +253,49 @@ public sealed class TravelerItineraryService(
         HttpContext httpContext,
         Guid id,
         int expectedRevision,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool undo = false,
+        Guid? expectedTripId = null)
     {
         if (DbExecutionStrategy.ShouldExecute(dbContext))
             return await DbExecutionStrategy.ExecuteAsync(dbContext,
-                () => DeleteAsync(httpContext, id, expectedRevision, cancellationToken), cancellationToken);
+                () => DeleteAsync(httpContext, id, expectedRevision, cancellationToken, undo, expectedTripId), cancellationToken);
         var access = await accessService.GetAsync(httpContext, cancellationToken);
         await RequireActiveTrialEditingAsync(access, cancellationToken);
         if (access is null || !access.Capabilities.CanEditItinerary || access.TripId is null)
         {
             throw new UnauthorizedAccessException();
         }
+        if (undo && !expectedTripId.HasValue) throw new UnauthorizedAccessException();
         await using var transaction = dbContext.Database.IsRelational()
-            ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken) : null;
-        await TripConcurrencyLock.LockAsync(dbContext, access.TripId.Value, cancellationToken);
+            ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken) : null;
+        await LockAndCheckAccessAsync(access, expectedTripId, cancellationToken);
 
         var trip = await dbContext.Trips.Include(item => item.Reservations)
             .Include(item => item.Reservations).ThenInclude(reservation => reservation.TripDayBlock)
             .SingleAsync(item => item.Id == access.TripId && item.AppUserId == access.User.Id, cancellationToken);
-        EnsureRevision(trip, expectedRevision);
         var item = trip.Reservations.SingleOrDefault(existing => existing.Id == id) ?? throw new KeyNotFoundException();
+        EnsureRevision(trip, expectedRevision);
         EnsureTravelerOwned(item);
+        if (undo)
+        {
+            if (item.CreationRequestHash is null || item.TransferDestinationCity is not null
+                || item.ItemSource is not (ItineraryItemSource.YukuRecommendation or ItineraryItemSource.GooglePlace))
+                throw new UnauthorizedAccessException();
+            if (item.CreationRevision != expectedRevision) throw new BuilderRevisionConflictException(trip.PlanRevision);
+        }
         if (access.Session.AccessMode == SessionAccessMode.FreeMapPreview)
             await freeTrialAccessService!.RequirePlanningDateAsync(access.User.Id, trip.Id, item.Date, cancellationToken);
+        BuilderSetupTransfers.Detach(trip, item);
         dbContext.Reservations.Remove(item);
         trip.PlanRevision++;
         trip.UpdatedAtUtc = DateTimeOffset.UtcNow;
         await JournalService.SyncLegacyAsync(dbContext, trip, item, cancellationToken);
+        await CheckAccessAsync(access, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
-        return new(true, "Item eliminado.", trip.PlanRevision, DeletedItemId: id);
+        return new(true, ProductLanguage.Text(httpContext, "Visit removed.", "Visita eliminada."),
+            trip.PlanRevision, DeletedItemId: id);
     }
 
     private async Task<(Trip Trip, TripDayBlock Block)> LoadEditableContextAsync(
@@ -354,10 +388,46 @@ public sealed class TravelerItineraryService(
 
     private static void EnsureTravelerOwned(Reservation item)
     {
-        if (item.Owner != ItineraryItemOwner.Traveler)
+        if (item.Owner != ItineraryItemOwner.Traveler || item.Type != ReservationType.Event
+            || item.PlanningKind == ScheduleItemKind.ConfirmedReservation
+            || item.Flexibility == ItineraryFlexibility.ConfirmedReservation
+            || !string.IsNullOrWhiteSpace(item.ConfirmationCode)
+                && !item.ConfirmationCode.Trim().Equals("AI-PLAN", StringComparison.OrdinalIgnoreCase))
         {
             throw new UnauthorizedAccessException("Curated itinerary items cannot be edited from the app.");
         }
+    }
+
+    private static ItineraryItemMutationResponse Overlap(HttpContext httpContext, Trip trip) =>
+        new(false, ProductLanguage.Text(httpContext, "This time overlaps another plan. Choose another time or confirm.",
+            "Ese horario coincide con otro plan. Elegí otra hora o confirmá."), trip.PlanRevision, HasOverlap: true);
+
+    private async Task LockAndCheckAccessAsync(TravelerAccessContext access, Guid? expectedTripId, CancellationToken ct)
+    {
+        if (access.TripId is not Guid tripId || expectedTripId.HasValue && expectedTripId != tripId)
+            throw new UnauthorizedAccessException();
+        await TripConcurrencyLock.LockAsync(dbContext, tripId, ct);
+        await CheckAccessAsync(access, ct);
+    }
+
+    // READ COMMITTED plus the trip row lock serializes writers while allowing
+    // this check to see a revocation committed during the wait.
+    private async Task CheckAccessAsync(TravelerAccessContext access, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var trial = access.Session.AccessMode == SessionAccessMode.FreeMapPreview;
+        var valid = await dbContext.AppUserSessions.AsNoTracking().AnyAsync(s =>
+            s.Id == access.Session.SessionId && s.UserId == access.User.Id && s.User!.DeletedAtUtc == null
+            && s.TripId == access.TripId && s.Trip!.AppUserId == s.UserId && !s.Trip.IsArchived
+            && s.Trip.ExperienceMode == ExperienceMode.SelfServiceBuilder
+            && s.AccessMode == access.Session.AccessMode && s.RevokedAt == null && s.ExpiresAt > now
+            && dbContext.BuilderAccessGrants.Any(g => g.AppUserId == s.UserId && g.TripId == s.TripId
+                && g.IsTrial == trial && g.Status == BuilderAccessStatus.Active && g.RevokedAtUtc == null
+                && (!g.ExpiresAtUtc.HasValue || g.ExpiresAtUtc > now)
+                && (!trial || g.FreePolicy == FreeAccessPolicy.PersistentFree
+                    || (!g.TrialEditingExpiresAtUtc.HasValue || g.TrialEditingExpiresAtUtc > now)
+                    && (!g.TrialDraftExpiresAtUtc.HasValue || g.TrialDraftExpiresAtUtc > now))), ct);
+        if (!valid) throw new UnauthorizedAccessException();
     }
 
     public static ScheduleItemDto ToDto(Reservation item) => new(

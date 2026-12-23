@@ -33,6 +33,16 @@ public sealed record TravelerCapabilitiesDto(
     bool RequiresTripSetup,
     bool CanCalculateRoutes = false);
 
+// Global presentation choices. They never grant access to a trip or an API operation.
+public sealed record MobileFeatureFlagsDto(
+    bool PlanNow = false,
+    bool Calendar = false,
+    bool ShareItinerary = false,
+    bool Tomorrow = false,
+    bool JournalPdf = false,
+    bool ExpensesCsv = false,
+    long Revision = 0);
+
 public sealed record MobileSyncStateDto(
     TravelerCapabilitiesDto Capabilities,
     DateTimeOffset AccessExpiresAtUtc,
@@ -47,7 +57,9 @@ public sealed record MobileSyncStateDto(
     int CacheFormatVersion = 1,
     TrialAccessStatusDto? TrialAccess = null,
     SessionAccessMode? AccessMode = null,
-    bool CatalogAvailable = true);
+    bool CatalogAvailable = true,
+    MobileFeatureFlagsDto? Features = null,
+    long PlacePhotoVersion = 0);
 
 public enum TrialAccessState
 {
@@ -110,8 +122,11 @@ public sealed record UpdateAnalyticsConsentDto(bool Granted);
 
 public sealed record RedeemTravelPassRequest(
     [param: Required]
-    [param: RegularExpression(@"^(\d{4}|\d{6})$")]
-    string Pin);
+    [param: RegularExpression(@"^(?:[0-9]{4}|[0-9]{6})\z")]
+    string Pin,
+    Guid? ActivationId = null,
+    Guid? ExpectedTripId = null,
+    Guid? ExpectedUserId = null);
 
 public sealed record ChangePasswordRequestDto(
     [param: MaxLength(256)]

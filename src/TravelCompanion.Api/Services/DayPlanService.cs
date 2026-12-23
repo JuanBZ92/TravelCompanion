@@ -90,6 +90,7 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
             {
                 Preferences = new(profile.TravelPace, profile.BudgetLevel, profile.Interests.ToList()),
                 Locale = request.Locale,
+                ThreeNearbyIdeas = request.ThreeNearbyIdeas,
                 Transfers = DayPlanProposalState.CaptureTransfers(trip, response),
                 SeenRecommendationIds = response.Days.SelectMany(day => day.Stops).Select(stop => stop.RecommendationId).ToHashSet()
             };
@@ -176,7 +177,8 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
         var profile = EffectiveProfile(await profiles.GetProfileAsync(access.User.Id, ct), access.User.Id, state.Preferences);
         var locale = request.Locale ?? state.Locale ?? "es";
         var replacement = await chat.ReplaceDayPlanStopAsync(access, request.OperationId, day, target, trip,
-            profile, planning, state.SeenRecommendationIds, state.SeenTitles, state.SeenProviderPlaceIds, locale, ct);
+            profile, planning, state.SeenRecommendationIds, state.SeenTitles, state.SeenProviderPlaceIds,
+            state.ThreeNearbyIdeas, locale, ct);
         // Access can be revoked while ranking/catalog I/O is in progress; reject before persisting.
         await RequireCurrentGrantAsync(access, request.TripId, ct);
         if (!await db.Trips.AsNoTracking().AnyAsync(item => item.Id == trip.Id && item.PlanRevision == request.ExpectedRevision, ct))
@@ -282,6 +284,8 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
             var hasTime = TimeOnly.TryParse(stop.Card.StartTime, out var time);
             if (city is null || !currentCities[date].SequenceEqual(cities, StringComparer.OrdinalIgnoreCase)
                 || transfer is not null && (!hasTime || !transfer.Allows(city, time))
+                || proposalState.ThreeNearbyIdeas && (!hasTime || RecommendationOpeningHours.IsOpenWhenKnown(
+                    recommendation.OpeningHours, time, time.AddMinutes(Math.Max(30, recommendation.SuggestedDurationMinutes))) == false)
                 || hasTime && TravelChatService.OverlapsExactReservation(trip.Reservations, date, time, recommendation.SuggestedDurationMinutes))
                 throw new DayPlanException(409, "stale", "El lugar o el horario cambió. Actualizá la propuesta.");
             var period = TripPlanPeriods.Find(stop.PeriodKey)
@@ -307,7 +311,8 @@ public sealed class DayPlanService(TravelCompanionDbContext db,
                 PlanningKind = ScheduleItemKind.Recommendation, Owner = ItineraryItemOwner.Traveler,
                 ItemSource = ItineraryItemSource.YukuRecommendation, TimePrecision = ItineraryTimePrecision.PeriodOnly,
                 Flexibility = ItineraryFlexibility.Flexible, DurationMinutes = recommendation.SuggestedDurationMinutes,
-                Date = date, StartsAt = transfer is null ? period.StartsAt : time, Title = recommendation.Title,
+                Date = date, StartsAt = transfer is null && !proposalState.ThreeNearbyIdeas ? period.StartsAt : time,
+                Title = recommendation.Title,
                 City = city,
                 LocationName = recommendation.Title, Address = recommendation.Neighborhood,
                 ConfirmationCode = "AI-PLAN", Notes = string.Empty, SourceName = "Yuku",

@@ -7,10 +7,16 @@ namespace TravelCompanion.Mobile.Services;
 
 public sealed class AuthSessionService
 {
+    internal event EventHandler? SyncRequested;
+    public void RequestSync() => SyncRequested?.Invoke(this, EventArgs.Empty);
+    public string SyncScope => $"{CurrentUserId}-{CurrentTripId}-{Token}";
+    public MobileFeatureFlagsDto Features { get; private set; } = new();
+    public bool HasFeatureSettings { get; private set; }
     public Guid? CurrentUserId { get; set; } = Guid.NewGuid();
     public bool HasSession => CurrentUserId.HasValue;
     public Guid? CurrentTripId { get; set; } = Guid.NewGuid();
     public long ContextVersion { get; set; } = 1;
+    internal long AccessDenials { get; private set; }
     public bool HasKnownValidAccess { get; set; } = true;
     public SessionAccessMode AccessMode { get; set; } = SessionAccessMode.Builder;
     public bool IsFreeMapPreview => AccessMode == SessionAccessMode.FreeMapPreview;
@@ -20,13 +26,29 @@ public sealed class AuthSessionService
     public Task<string?> GetTokenAsync() => Task.FromResult<string?>(Token);
     internal void ExpireIfCurrent(long expectedVersion)
     {
-        if (ContextVersion == expectedVersion) HasKnownValidAccess = false;
+        if (ContextVersion != expectedVersion) return;
+        AccessDenials++;
+        HasKnownValidAccess = false;
+        HasFeatureSettings = false;
+        Features = new();
     }
-    public void ApplySyncState(MobileSyncStateDto state)
+    internal void HideFeaturesIfCurrent(long expectedVersion)
     {
+        if (ContextVersion != expectedVersion) return;
+        AccessDenials++;
+        HasFeatureSettings = false;
+        Features = new();
+    }
+    internal long? TryApplySyncState(MobileSyncStateDto state, long expectedVersion, long expectedDenials)
+    {
+        if (ContextVersion != expectedVersion || AccessDenials != expectedDenials || !HasSession
+            || state.TripId.HasValue && state.TripId != CurrentTripId) return null;
         AccessMode = state.AccessMode ?? AccessMode;
         HasKnownValidAccess = state.AccessExpiresAtUtc > DateTimeOffset.UtcNow;
+        HasFeatureSettings = HasKnownValidAccess && state.TripId == CurrentTripId && state.Features is { Revision: >= 0 };
+        Features = HasFeatureSettings ? state.Features! : new();
         if (state.TrialAccess?.IsTrial == true) ContextVersion++;
+        return ContextVersion;
     }
 }
 
@@ -160,23 +182,31 @@ public static class MainThread
     }
 }
 
-public enum NetworkAccess { Internet }
-public sealed class ConnectivityChangedEventArgs : EventArgs { public NetworkAccess NetworkAccess => NetworkAccess.Internet; }
+public enum NetworkAccess { Internet, None }
+public sealed class ConnectivityChangedEventArgs(NetworkAccess access) : EventArgs { public NetworkAccess NetworkAccess => access; }
 public sealed class Connectivity
 {
-    public static Connectivity Current { get; } = new();
-    public NetworkAccess NetworkAccess => NetworkAccess.Internet;
-    public event EventHandler<ConnectivityChangedEventArgs> ConnectivityChanged { add { } remove { } }
+    private static readonly AsyncLocal<Connectivity?> Instance = new();
+    public static Connectivity Current => Instance.Value ??= new();
+    public NetworkAccess NetworkAccess { get; private set; } = NetworkAccess.Internet;
+    public event EventHandler<ConnectivityChangedEventArgs>? ConnectivityChanged;
+    public void Notify(NetworkAccess access)
+    {
+        NetworkAccess = access;
+        ConnectivityChanged?.Invoke(this, new(access));
+    }
 }
 public sealed class MobileDiscoverStore
 {
-    public void Invalidate() { }
+    public int Invalidations { get; private set; }
+    public void Invalidate() => Invalidations++;
     public Task<MobileDiscoverDto?> RefreshAsync(string token, string? slug, CancellationToken ct) => Task.FromResult<MobileDiscoverDto?>(null);
 }
 public sealed class MobileTodayStore { public Task InvalidateAllAsync() => Task.CompletedTask; }
 public sealed class FreeMapStore
 {
-    public Task ClearAsync() => Task.CompletedTask;
+    public int Clears { get; private set; }
+    public Task ClearAsync() { Clears++; return Task.CompletedTask; }
     public Task<OfflineCacheResult<IReadOnlyList<FreeMapCityDto>>?> GetCachedCitiesAsync(CancellationToken ct) =>
         Task.FromResult<OfflineCacheResult<IReadOnlyList<FreeMapCityDto>>?>(null);
 }

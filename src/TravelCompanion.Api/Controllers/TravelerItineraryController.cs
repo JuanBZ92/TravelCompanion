@@ -17,8 +17,9 @@ public sealed class TravelerItineraryController(TravelerItineraryService service
         Execute(() => service.UpdateAsync(HttpContext, id, request, cancellationToken));
 
     [HttpDelete("{id:guid}")]
-    public Task<ActionResult<ItineraryItemMutationResponse>> Delete(Guid id, [FromQuery] int expectedRevision, CancellationToken cancellationToken) =>
-        Execute(() => service.DeleteAsync(HttpContext, id, expectedRevision, cancellationToken));
+    public Task<ActionResult<ItineraryItemMutationResponse>> Delete(Guid id, [FromQuery] int expectedRevision,
+        CancellationToken cancellationToken, [FromQuery] bool undo = false, [FromQuery] Guid? expectedTripId = null) =>
+        Execute(() => service.DeleteAsync(HttpContext, id, expectedRevision, cancellationToken, undo, expectedTripId));
 
     private async Task<ActionResult<ItineraryItemMutationResponse>> Execute(Func<Task<ItineraryItemMutationResponse>> action)
     {

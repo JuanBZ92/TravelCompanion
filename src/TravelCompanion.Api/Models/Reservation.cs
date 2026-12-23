@@ -44,6 +44,7 @@ public sealed class Reservation
     public required string City { get; set; }
     public string? TransferDestinationCity { get; set; }
     public string? CreationRequestHash { get; set; }
+    public int? CreationRevision { get; set; }
     public required string LocationName { get; set; }
     public required string Address { get; set; }
     public required string ConfirmationCode { get; set; }

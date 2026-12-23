@@ -37,6 +37,7 @@ public sealed class AssistantExpressFlowTests
             ExperienceMode: ExperienceMode.SelfServiceBuilder,
             Capabilities: new(true, true, true, false, false, true));
         await sessions.SaveAsync(session);
+        AssistantFreeTimeViewModelTests.SetPlanNow(sessions, true);
         var bootstrap = new MobileBootstrapStore { Value = new(DateTimeOffset.UtcNow,
             new(Guid.NewGuid(), "Japan", "japan", "JP", "", ""),
             new(session.UserId, session.Email, session.DisplayName, [], [], [], []), [], [],
@@ -89,6 +90,101 @@ public sealed class AssistantExpressFlowTests
         Assert.Single(vm.Options);
     }
 
+    [Theory]
+    [InlineData("edit")]
+    [InlineData("return")]
+    [InlineData("old-row")]
+    [InlineData("event")]
+    public async Task Turning_off_plan_now_discards_previous_results_and_detail_before_reopening(string entry)
+    {
+        using var context = await OpenAsync(Next());
+        var vm = context.Vm;
+        await ChooseNextAsync(vm);
+        var requests = 0;
+        vm.Api.SendTravelChat = (_, _) =>
+        {
+            requests++;
+            return Task.FromResult<TravelChatResponse?>(Response(Card(Guid.NewGuid())));
+        };
+        await vm.SubmitExpressAsync();
+        Assert.True(vm.ShowAssistantProposal);
+        var row = Assert.Single(vm.ProposalRows);
+        Assert.Same(Assert.Single(vm.Options), row.Suggestion);
+        await vm.OpenProposalRowAsync(row);
+        Assert.Same(row.Suggestion, vm.SelectedDetailCard);
+        if (entry == "event") context.Sessions.StateChanged += (_, _) => vm.RefreshFreeTimeAccess();
+        AssistantFreeTimeViewModelTests.SetPlanNow(context.Sessions, false);
+        switch (entry)
+        {
+            case "edit": vm.EditFreeTimeSearchCommand.Execute(null); break;
+            case "return": await vm.RefreshAssistantProposalAsync(); break;
+            case "old-row": await vm.OpenProposalRowAsync(row); break;
+        }
+        Assert.False(vm.IsFreeTimeSearch);
+        Assert.True(vm.ShowAssistantHome);
+        Assert.Null(vm.SelectedDetailCard);
+        Assert.Empty(vm.ProposalRows);
+        Assert.Empty(vm.Options);
+        Assert.Empty(vm.Messages);
+        Assert.Empty(vm.ProposalMessage);
+        Assert.Null(vm.PendingRetryRequest);
+        await vm.OpenFreeTimeForDateAsync(Day);
+        await vm.ReplaceExpressAsync(row.Suggestion!);
+        await vm.ChooseFreeTimeCurrentAreaCommand.ExecuteAsync(null);
+        Assert.Equal(0, vm.Location.Requests);
+        Assert.Equal(1, requests);
+        Assert.True(vm.ShowAssistantHome);
+        AssistantFreeTimeViewModelTests.SetPlanNow(context.Sessions, true);
+        await vm.OpenProposalRowAsync(row);
+        vm.OpenAssistantCard(row.Suggestion);
+        Assert.Null(vm.SelectedDetailCard);
+        await vm.OpenFreeTimeCommand.ExecuteAsync(null);
+        Assert.True(vm.ShowFreeTimeInterests);
+        Assert.Empty(vm.ProposalRows);
+        Assert.Equal(1, requests);
+    }
+
+    [Fact]
+    public async Task Turning_off_plan_now_while_refreshing_previous_results_cannot_republish_old_rows()
+    {
+        using var context = await OpenAsync(Next());
+        var vm = context.Vm;
+        await ChooseNextAsync(vm);
+        vm.Api.SendTravelChat = (_, _) => Task.FromResult<TravelChatResponse?>(Response(Card(Guid.NewGuid())));
+        await vm.SubmitExpressAsync();
+        Assert.Single(vm.ProposalRows);
+        var read = new TaskCompletionSource<OfflineCacheResult<MobileBootstrapDto>?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        context.Bootstrap.ReadCached = _ => read.Task;
+        var pending = vm.RefreshAssistantProposalAsync();
+        Assert.False(pending.IsCompleted);
+        AssistantFreeTimeViewModelTests.SetPlanNow(context.Sessions, false);
+        read.SetResult(new(context.Bootstrap.Value!, DateTimeOffset.UtcNow));
+        await pending;
+        Assert.True(vm.ShowAssistantHome);
+        Assert.Empty(vm.ProposalRows);
+    }
+
+    [Fact]
+    public async Task The_standard_search_result_and_detail_survive_plan_now_changes()
+    {
+        using var context = await OpenAsync(Next());
+        var vm = context.Vm;
+        AssistantFreeTimeViewModelTests.SetPlanNow(context.Sessions, false);
+        vm.RefreshFreeTimeAccess();
+        var idea = new TravelChatCardViewModel(Card(Guid.NewGuid()));
+        await vm.ShowNormalSearchResultsAsync(idea);
+        Assert.True(vm.ShowAssistantProposal);
+        Assert.True(vm.IsStandardQuickSearch);
+        await vm.OpenProposalRowAsync(Assert.Single(vm.ProposalRows));
+        AssistantFreeTimeViewModelTests.SetPlanNow(context.Sessions, true);
+        vm.RefreshFreeTimeAccess();
+        AssistantFreeTimeViewModelTests.SetPlanNow(context.Sessions, false);
+        await vm.RefreshAssistantProposalAsync();
+        Assert.Same(idea, Assert.Single(vm.ProposalRows).Suggestion);
+        Assert.Same(idea, vm.SelectedDetailCard);
+        Assert.True(vm.ShowAssistantProposal);
+    }
+
     [Fact]
     public async Task Current_area_requests_location_only_after_choice_and_keeps_the_real_origin()
     {
@@ -129,6 +225,7 @@ public sealed class AssistantExpressFlowTests
     }
 
     [Theory]
+    [InlineData("feature")]
     [InlineData("page")]
     [InlineData("account")]
     [InlineData("trip")]
@@ -143,7 +240,8 @@ public sealed class AssistantExpressFlowTests
         vm.SelectInterest(GuidedTravelCategories.Walk);
         await vm.SubmitExpressAsync();
         var task = vm.ChooseFreeTimeCurrentAreaCommand.ExecuteAsync(null);
-        if (change == "page") vm.LeavePage();
+        if (change == "feature") AssistantFreeTimeViewModelTests.SetPlanNow(context.Sessions, false);
+        else if (change == "page") vm.LeavePage();
         else if (change == "surface") vm.ChangeSurface();
         else if (change == "date") vm.PlanningDate = Day.AddDays(1).ToDateTime(TimeOnly.MinValue);
         else await context.Sessions.SaveAsync(change == "trip" ? context.Session with { TripId = Guid.NewGuid() }
@@ -155,6 +253,7 @@ public sealed class AssistantExpressFlowTests
     }
 
     [Theory]
+    [InlineData("feature")]
     [InlineData("account")]
     [InlineData("trip")]
     [InlineData("date")]
@@ -167,7 +266,8 @@ public sealed class AssistantExpressFlowTests
         var delayed = new TaskCompletionSource<TravelChatResponse?>(TaskCreationOptions.RunContinuationsAsynchronously);
         vm.Api.SendTravelChat = (_, _) => delayed.Task;
         var request = vm.SubmitExpressAsync();
-        if (change == "page") vm.LeavePage();
+        if (change == "feature") AssistantFreeTimeViewModelTests.SetPlanNow(context.Sessions, false);
+        else if (change == "page") vm.LeavePage();
         else if (change == "date") vm.PlanningDate = Day.AddDays(1).ToDateTime(TimeOnly.MinValue);
         else await context.Sessions.SaveAsync(change == "trip" ? context.Session with { TripId = Guid.NewGuid() }
             : context.Session with { UserId = Guid.NewGuid() });

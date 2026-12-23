@@ -14,6 +14,7 @@ public sealed class MobileTodayStore(
     private static readonly TimeSpan FreshSnapshotLifetime = TimeSpan.FromMinutes(2);
     private bool _invalidated;
     private long _generation;
+    internal long Generation => Interlocked.Read(ref _generation);
     private TodayDto? _current;
     private DateTimeOffset? _currentSavedAt;
     private Guid? _currentUserId;
@@ -22,6 +23,7 @@ public sealed class MobileTodayStore(
     private string? _currentLocale;
     private static string Locale => System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
     private readonly InFlightRefresh<ApiCallResult<TodayDto>> _refresh = new();
+    internal event EventHandler<DateOnly>? DaySaved;
 
     public async Task<OfflineCacheResult<TodayDto>?> GetCachedAsync(
         DateOnly date,
@@ -149,6 +151,7 @@ public sealed class MobileTodayStore(
             metadata,
             cancellationToken).ConfigureAwait(false);
         if (!IsCurrent(context)) return ApiCallResult<TodayDto>.TransientFailure();
+        DaySaved?.Invoke(this, today.Date);
         stopwatch.Stop();
 
         logger.LogInformation(
@@ -174,8 +177,9 @@ public sealed class MobileTodayStore(
 
     public async Task InvalidateAllAsync()
     {
-        DetachActiveRefresh();
+        // A waiter may resume inline when its shared request is cancelled.
         Interlocked.Increment(ref _generation);
+        DetachActiveRefresh();
         _invalidated = true;
         _current = null;
         _currentSavedAt = null;
@@ -215,7 +219,7 @@ public sealed class MobileTodayStore(
         var tripId = sessionService.CurrentTripId;
         var locale = Locale;
         var contextVersion = sessionService.ContextVersion;
-        var generation = Interlocked.Read(ref _generation);
+        var generation = Generation;
         return new CacheContext(userId, tripId, locale, contextVersion, generation, $"{contextVersion}:{generation}:{userId}:{tripId}:{locale}:{date:yyyyMMdd}");
     }
 
@@ -223,7 +227,7 @@ public sealed class MobileTodayStore(
         context.UserId == sessionService.CurrentUserId
         && context.TripId == sessionService.CurrentTripId
         && context.ContextVersion == sessionService.ContextVersion
-        && context.Generation == Interlocked.Read(ref _generation)
+        && context.Generation == Generation
         && string.Equals(context.Locale, Locale, StringComparison.Ordinal);
 
     private void DetachActiveRefresh() => _refresh.CancelAndDetach();

@@ -30,14 +30,20 @@ namespace TravelCompanion.Mobile.Services
 {
     public sealed class SessionLogoutService
     {
-        public Task LogoutAsync() => throw new NotSupportedException();
+        public Func<Task> Logout { get; set; } = () => throw new NotSupportedException();
+        public Task LogoutAsync() => Logout();
         public Func<Task> Reset { get; set; } = () => Task.CompletedTask;
         public Task ResetContentAsync(Guid? userId, bool preservePendingItineraryAction = false,
-            long? expectedContextVersion = null, CancellationToken cancellationToken = default) => Reset();
+            long? expectedContextVersion = null, Guid? retainBuilderTrip = null,
+            CancellationToken cancellationToken = default) => Reset();
     }
     public static class BuilderSetupNavigation
     {
-        public static Task OpenAsync() => Task.CompletedTask;
+        public static Func<Task>? OnOpen { get; set; }
+        public static Task OpenAsync() => OnOpen?.Invoke() ?? Task.CompletedTask;
+        public static Func<RecommendationDto, DateOnly?, TimeOnly?, Task>? OnOpenForPlace { get; set; }
+        public static Task OpenForPlaceAsync(RecommendationDto place, DateOnly? date = null, TimeOnly? time = null) =>
+            OnOpenForPlace?.Invoke(place, date, time) ?? OpenAsync();
         public static Func<Task>? OnClose { get; set; }
         public static Task CloseAsync() => OnClose?.Invoke() ?? Task.CompletedTask;
     }

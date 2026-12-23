@@ -13,6 +13,7 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
     public DbSet<Destination> Destinations => Set<Destination>();
     public DbSet<TravelPackage> TravelPackages => Set<TravelPackage>();
     public DbSet<FavoritePlace> FavoritePlaces => Set<FavoritePlace>();
+    public DbSet<PlacePhoto> PlacePhotos => Set<PlacePhoto>();
     public DbSet<Recommendation> Recommendations => Set<Recommendation>();
     public DbSet<FreeMapCity> FreeMapCities => Set<FreeMapCity>();
     public DbSet<Trip> Trips => Set<Trip>();
@@ -29,6 +30,8 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
     public DbSet<UserEntitlement> UserEntitlements => Set<UserEntitlement>();
     public DbSet<AppUserSession> AppUserSessions => Set<AppUserSession>();
     public DbSet<BuilderAccessGrant> BuilderAccessGrants => Set<BuilderAccessGrant>();
+    public DbSet<BuilderSetupReceipt> BuilderSetupReceipts => Set<BuilderSetupReceipt>();
+    public DbSet<PassActivation> PassActivations => Set<PassActivation>();
     public DbSet<TravelPreferenceProfile> TravelPreferenceProfiles => Set<TravelPreferenceProfile>();
     public DbSet<TravelChatConversation> TravelChatConversations => Set<TravelChatConversation>();
     public DbSet<TravelAssistantFeedback> TravelAssistantFeedbackItems => Set<TravelAssistantFeedback>();
@@ -36,6 +39,7 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
     public DbSet<NotificationDeviceRegistration> NotificationDeviceRegistrations => Set<NotificationDeviceRegistration>();
     public DbSet<NotificationOutboxItem> NotificationOutboxItems => Set<NotificationOutboxItem>();
     public DbSet<MobileDataVersion> MobileDataVersions => Set<MobileDataVersion>();
+    public DbSet<MobileFeatureSettings> MobileFeatureSettings => Set<MobileFeatureSettings>();
     public DbSet<EmailVerificationChallenge> EmailVerificationChallenges => Set<EmailVerificationChallenge>();
     public DbSet<StorePurchaseIntent> StorePurchaseIntents => Set<StorePurchaseIntent>();
     public DbSet<StorePurchaseTransaction> StorePurchaseTransactions => Set<StorePurchaseTransaction>();
@@ -109,10 +113,26 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
             entity.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne<Trip>().WithMany().HasForeignKey(x => x.TripId).OnDelete(DeleteBehavior.Cascade);
         });
+        modelBuilder.Entity<PlacePhoto>(entity =>
+        {
+            entity.HasKey(photo => photo.PlaceId);
+            entity.Property(photo => photo.PlaceId).HasMaxLength(160);
+            entity.Property(photo => photo.Version).IsConcurrencyToken();
+            entity.ToTable(t => t.HasCheckConstraint("CK_PlacePhotos_Content",
+                $"octet_length(\"Content\") BETWEEN 1 AND {PlacePhoto.MaxBytes}"));
+        });
+
         modelBuilder.Entity<MobileDataVersion>(entity =>
         {
             entity.HasKey(version => version.Scope);
             entity.Property(version => version.Scope).HasMaxLength(160);
+        });
+        modelBuilder.Entity<MobileFeatureSettings>(entity =>
+        {
+            entity.ToTable(t => t.HasCheckConstraint("CK_MobileFeatureSettings_Singleton", "\"Id\" = 1"));
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.Revision).IsConcurrencyToken();
+            entity.HasData(new MobileFeatureSettings());
         });
 
         modelBuilder.Entity<Destination>(entity =>
@@ -365,7 +385,7 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
             entity.HasIndex(session => session.TokenHash).IsUnique();
             entity.HasIndex(session => new { session.UserId, session.RevokedAt });
             entity.HasIndex(session => new { session.TripId, session.RevokedAt });
-            entity.Property(session => session.TokenHash).HasMaxLength(128);
+            entity.Property(session => session.TokenHash).HasMaxLength(128).IsConcurrencyToken();
             entity.Property(session => session.AccessMode)
                 .HasConversion<string>()
                 .HasMaxLength(32)
@@ -380,15 +400,41 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
                 .OnDelete(DeleteBehavior.SetNull);
         });
 
+        modelBuilder.Entity<BuilderSetupReceipt>(entity =>
+        {
+            entity.HasKey(receipt => receipt.OperationId);
+            entity.Property(receipt => receipt.OperationId).ValueGeneratedNever();
+            entity.Property(receipt => receipt.RequestHash).HasMaxLength(64);
+            entity.HasOne<AppUserSession>().WithMany().HasForeignKey(receipt => receipt.SessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Trip>().WithMany().HasForeignKey(receipt => receipt.TripId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<PassActivation>(entity =>
+        {
+            entity.HasKey(receipt => receipt.SourceSessionId);
+            entity.Property(receipt => receipt.SourceSessionId).ValueGeneratedNever();
+            entity.HasOne(receipt => receipt.SourceSession).WithOne()
+                .HasForeignKey<PassActivation>(receipt => receipt.SourceSessionId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(receipt => receipt.PaidSession).WithOne()
+                .HasForeignKey<PassActivation>(receipt => receipt.PaidSessionId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(receipt => receipt.Grant).WithOne()
+                .HasForeignKey<PassActivation>(receipt => receipt.GrantId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Trip>().WithMany().HasForeignKey(receipt => receipt.TripId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<BuilderAccessGrant>(entity =>
         {
             entity.Property(grant => grant.TripId).IsConcurrencyToken();
             entity.Property(grant => grant.Status).IsConcurrencyToken();
             entity.Property(grant => grant.RevokedAtUtc).IsConcurrencyToken();
+            entity.Property(grant => grant.RedeemedAtUtc).IsConcurrencyToken();
+            entity.Property(grant => grant.ExpiresAtUtc).IsConcurrencyToken();
             entity.HasIndex(grant => new { grant.Status, grant.ExpiresAtUtc });
             entity.HasIndex(grant => new { grant.AppUserId, grant.IsTrial });
             entity.HasIndex(grant => grant.TripId).IsUnique();
-            entity.Property(grant => grant.PinHash).HasMaxLength(512);
+            entity.Property(grant => grant.PinHash).HasMaxLength(512).IsConcurrencyToken();
             entity.Property(grant => grant.OrderReference).HasMaxLength(120);
             entity.Property(grant => grant.Status)
                 .HasConversion<string>()

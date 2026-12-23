@@ -3,7 +3,7 @@ using TravelCompanion.Shared.Dtos;
 namespace TravelCompanion.Mobile.Services;
 
 // Controlled I/O for tests that execute the production FreeMapStore.
-public sealed class TravelCompanionApiClient
+public sealed partial class TravelCompanionApiClient
 {
     public Func<Task<ApiCallResult<MobileDiscoverDto>>> Discover { get; set; } =
         () => Task.FromResult(ApiCallResult<MobileDiscoverDto>.TransientFailure());
@@ -15,9 +15,13 @@ public sealed class TravelCompanionApiClient
     public Task<TravelDocsDto?> GetTravelDocsAsync(string token) => throw new NotSupportedException();
     public Task<RecommendationDto?> GetMobileRecommendationDetailAsync(string token, Guid id, CancellationToken ct = default) =>
         Task.FromResult<RecommendationDto?>(null);
-    public Task<ApiCallResult<RecommendationDto>> GetPlaceDetailResultAsync(string token, Guid id) =>
-        Task.FromResult(ApiCallResult<RecommendationDto>.TransientFailure());
-    public Task<AuthSessionDto?> LoginWithPinAsync(string pin) => throw new NotSupportedException();
+    public Func<Guid, CancellationToken, Task<ApiCallResult<RecommendationDto>>> PlaceDetail { get; set; }
+        = (_, _) => Task.FromResult(ApiCallResult<RecommendationDto>.TransientFailure());
+    public Task<ApiCallResult<RecommendationDto>> GetPlaceDetailResultAsync(string token, Guid id, CancellationToken ct = default) =>
+        PlaceDetail(id, ct);
+    public Func<string, CancellationToken, Task<AuthSessionDto?>> LoginWithPin { get; set; }
+        = (_, _) => throw new NotSupportedException();
+    public Task<AuthSessionDto?> LoginWithPinAsync(string pin, CancellationToken ct = default) => LoginWithPin(pin, ct);
     public Func<string, Task<TravelerAccountDto?>> FetchAccount { get; set; } = _ => throw new NotSupportedException();
     public Func<string, Guid, Task<AuthSessionDto?>> ArchiveTrip { get; set; } = (_, _) => throw new NotSupportedException();
     public Task<TravelerAccountDto?> GetAccountAsync(string token, CancellationToken ct) => FetchAccount(token);
@@ -43,13 +47,15 @@ public sealed class TravelCompanionApiClient
     public Task<BuilderTripSetupDto?> GetBuilderTripSetupAsync(string token, CancellationToken ct = default) => FetchBuilderSetup();
     public Func<Guid?, ItineraryItemMutationRequest, Task<ItineraryItemMutationResponse?>> SaveItinerary { get; set; } =
         (_, _) => throw new NotSupportedException();
-    public Task<ItineraryItemMutationResponse?> CreateItineraryItemAsync(string token, ItineraryItemMutationRequest request, CancellationToken ct) =>
+    public Task<ItineraryItemMutationResponse?> CreateItineraryItemAsync(string token, ItineraryItemMutationRequest request, CancellationToken ct, bool notifyChanged = true) =>
         SaveItinerary(null, request);
     public Task<ItineraryItemMutationResponse?> UpdateItineraryItemAsync(string token, Guid id, ItineraryItemMutationRequest request, CancellationToken ct) =>
         SaveItinerary(id, request);
     public Task<BuilderTripSetupDto?> SaveBuilderTripSetupAsync(string token, SaveBuilderTripSetupRequest request, CancellationToken ct)
     { BuilderSaveRequests.Add(request); return SaveBuilderSetup(request); }
-    public Task<TripScheduleDto?> GetScheduleAsync(string token, CancellationToken ct) => Task.FromResult<TripScheduleDto?>(null);
+    public Func<CancellationToken, Task<TripScheduleDto?>> ReadSchedule { get; set; } =
+        _ => Task.FromResult<TripScheduleDto?>(null);
+    public Task<TripScheduleDto?> GetScheduleAsync(string token, CancellationToken ct) => ReadSchedule(ct);
     public List<PlaceAutocompleteRequest> HotelSearches { get; } = [];
     public Func<string, PlaceAutocompleteRequest, CancellationToken, Task<IReadOnlyList<PlaceSuggestionDto>>> Autocomplete { get; set; }
         = (_, _, _) => Task.FromResult<IReadOnlyList<PlaceSuggestionDto>>([]);
@@ -91,10 +97,21 @@ public sealed class TravelCompanionApiClient
     { PassRestoreRequests++; return RestorePasses(); }
     public Task<AuthSessionDto?> SelectAccountTripAsync(string token, Guid trip, CancellationToken ct)
     { SelectTripRequests++; return SelectTrip(trip); }
-    public Task<EmailCodeRequestedDto?> RequestEmailCodeAsync(string? token, string email, string locale, CancellationToken ct) =>
-        Task.FromResult<EmailCodeRequestedDto?>(new(DateTimeOffset.UtcNow.AddMinutes(10), DateTimeOffset.UtcNow.AddMinutes(1)));
+    public int EmailCodeRequests;
+    public Task<EmailCodeRequestedDto?> RequestEmailCodeAsync(string? token, string email, string locale, CancellationToken ct)
+    {
+        EmailCodeRequests++;
+        return Task.FromResult<EmailCodeRequestedDto?>(new(DateTimeOffset.UtcNow.AddMinutes(10), DateTimeOffset.UtcNow.AddMinutes(1)));
+    }
     public Task<AuthSessionDto?> VerifyEmailCodeAsync(string? token, string email, string code, CancellationToken ct) => VerifyEmail(email);
-    public Task<AuthSessionDto?> RedeemTravelPassAsync(string token, string pin, CancellationToken ct) => Task.FromResult<AuthSessionDto?>(null);
+    // Exercise the production pass client with a controlled HTTP boundary.
+    internal HttpClient _httpClient = null!;
+    private static readonly System.Text.Json.JsonSerializerOptions JsonOptions = new(System.Text.Json.JsonSerializerDefaults.Web)
+    {
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+    };
+    private static HttpRequestMessage CreateAuthorizedRequest(HttpMethod method, string path, string token) =>
+        new(method, path) { Headers = { Authorization = new("Bearer", token) } };
     public int DocumentRequests;
     public Func<CancellationToken, Task<ApiCallResult<TravelDocsDto>>> FetchDocuments { get; set; } = _ =>
         Task.FromResult(ApiCallResult<TravelDocsDto>.TransientFailure());
@@ -123,7 +140,7 @@ public sealed class TravelCompanionApiClient
     public Func<SaveJournalNoteRequest, Task<JournalSaveResult>> SaveJournal = _ => throw new HttpRequestException();
     public Task<List<JournalNoteDto>> GetJournalAsync(string token, Guid trip, CancellationToken ct) => FetchJournal();
     public Task<JournalSaveResult> SaveJournalAsync(string token, Guid trip, Guid activity, SaveJournalNoteRequest request, CancellationToken ct) => SaveJournal(request);
-    public Uri BaseAddress { get; } = new("https://example.invalid/");
+    public Uri BaseAddress { get; init; } = new("https://example.invalid/");
     public int CityRequests;
     public int CitiesRequests;
     public Func<Task<FreeMapPreviewDto?>> FetchCity = () => Task.FromResult<FreeMapPreviewDto?>(null);

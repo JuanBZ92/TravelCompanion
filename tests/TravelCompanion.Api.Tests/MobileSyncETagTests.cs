@@ -11,7 +11,7 @@ public sealed class MobileSyncETagTests(ITestOutputHelper output)
     private static readonly TrialAccessStatusDto Trial = new(true, TrialAccessState.Editing, null, null, 2, 15m, "EUR", null);
     private static readonly MobileSyncStateDto State = new(new(true, false, false, false, false),
         DateTimeOffset.UnixEpoch, Guid.Empty, Guid.Empty, "japan", 4, 7, 3, 2, 1, TrialAccess: Trial,
-        AccessMode: SessionAccessMode.FreeMapPreview);
+        AccessMode: SessionAccessMode.FreeMapPreview, Features: new());
 
     [Fact]
     public void Validator_changes_with_owner_or_each_independent_trial_and_sync_field()
@@ -35,6 +35,13 @@ public sealed class MobileSyncETagTests(ITestOutputHelper output)
             State with { AccessMode = SessionAccessMode.Trip },
             State with { DestinationSlug = "japon" },
             State with { CatalogAvailable = false },
+            State with { Features = new(PlanNow: true) },
+            State with { Features = new(Calendar: true) },
+            State with { Features = new(ShareItinerary: true) },
+            State with { Features = new(Tomorrow: true) },
+            State with { Features = new(JournalPdf: true) },
+            State with { Features = new(ExpensesCsv: true) },
+            State with { Features = new(Revision: 1) },
             State with { CacheFormatVersion = 2 },
             State with { CatalogVersion = 5 },
             State with { FreeCatalogVersion = 2 },

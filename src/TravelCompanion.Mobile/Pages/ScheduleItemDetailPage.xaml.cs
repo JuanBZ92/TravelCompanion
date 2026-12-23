@@ -3,7 +3,7 @@ using TravelCompanion.Mobile.ViewModels;
 using TravelCompanion.Shared.Dtos;
 
 #if !WINDOWS
-using MauiMap = Microsoft.Maui.Controls.Maps.Map;
+using TravelCompanion.Mobile.Controls;
 using Microsoft.Maui.Controls.Maps;
 using Microsoft.Maui.Maps;
 #endif
@@ -14,24 +14,36 @@ public partial class ScheduleItemDetailPage : TripScopedPage
 {
     private async void OnExpenseClicked(object? sender, EventArgs e)
     {
-        if (_viewModel.ScheduleItem is not { } item) return;
+        if (_openingExpense || _viewModel.ExpenseActivity is not { } activity) return;
+        _openingExpense = true;
         try
         {
+            var ct = _visible.Token;
             var store = MauiProgram.Services.GetRequiredService<Services.ExpenseStore>(); var scope = store.Scope();
             var book = await store.ReadAsync(scope);
-            await Navigation.PushModalAsync(new ExpenseEditorPage(scope, book, activity: new ExpenseActivityDto(item.Id, item.Title, item.Date,
-                item.Type == Shared.ReservationType.Lodging ? ExpenseCategory.Accommodation : item.Type == Shared.ReservationType.Flight ? ExpenseCategory.Flights : ExpenseCategory.Other)));
+            if (book.Items.Count == 0 && book.Settings.Revision == 0 && book.PendingSettings is null)
+            {
+                var status = await store.SynchronizeAsync(scope, ct);
+                if (status is Services.ExpenseSyncStatus.Synced or Services.ExpenseSyncStatus.LocalOnly)
+                    await store.InitializeCurrencyAsync(scope);
+                book = await store.ReadAsync(scope);
+            }
+            if (ct.IsCancellationRequested || !store.IsCurrent(scope) || _viewModel.ExpenseActivity != activity) return;
+            await Navigation.PushModalAsync(new ExpenseEditorPage(scope, book, activity: activity));
         }
         catch (OperationCanceledException) { }
         catch (Exception exception) { Services.ClientDiagnostics.Record("expense_open_failed", exception: exception); await DisplayAlertAsync("YUKU", EditorialUi.TextResource("UxExpenseOpenFailed"), EditorialUi.TextResource("UxOk")); }
+        finally { _openingExpense = false; }
     }
     private readonly ScheduleItemDetailViewModel _viewModel;
     private CatalogAccessWatch? _accessWatch;
     private int _mapRequestVersion;
     private bool _isSubscribed;
+    private bool _openingExpense;
+    private CancellationTokenSource _visible = new();
 
 #if !WINDOWS
-    private readonly MauiMap _map;
+    private readonly BatchedMap _map;
 #endif
 
     public ScheduleItemDetailPage()
@@ -45,12 +57,13 @@ public partial class ScheduleItemDetailPage : TripScopedPage
         BindingContext = _viewModel = viewModel;
 
 #if !WINDOWS
-        _map = new MauiMap
+        _map = new BatchedMap
         {
             MapType = MapType.Street,
             IsShowingUser = false
         };
 
+        _map.BindNativeTheme();
         MapContainer.Children.Insert(0, _map);
 #if ANDROID
         MapContainer.Children.Add(new Platforms.Android.MapZoomControls(_map));
@@ -61,7 +74,9 @@ public partial class ScheduleItemDetailPage : TripScopedPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        if (_visible.IsCancellationRequested) { _visible.Dispose(); _visible = new(); }
         SubscribeToViewModel();
+        RefreshLanguage();
         (_accessWatch ??= new(this, _viewModel.CheckEditorialAccess)).Start();
         _ = _viewModel.RefreshLinkedDocumentAsync();
         _ = _viewModel.RefreshJournalAsync();
@@ -70,6 +85,8 @@ public partial class ScheduleItemDetailPage : TripScopedPage
 
     protected override void OnDisappearing()
     {
+        _visible.Cancel();
+        _viewModel.OpenJournalCommand.Cancel();
         _accessWatch?.Stop();
         base.OnDisappearing();
         UnsubscribeFromViewModel();
@@ -84,6 +101,7 @@ public partial class ScheduleItemDetailPage : TripScopedPage
         }
 
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        Services.LocalizationResourceManager.Instance.CultureChanged += OnCultureChanged;
         _isSubscribed = true;
     }
 
@@ -95,7 +113,19 @@ public partial class ScheduleItemDetailPage : TripScopedPage
         }
 
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        Services.LocalizationResourceManager.Instance.CultureChanged -= OnCultureChanged;
         _isSubscribed = false;
+    }
+
+    private void OnCultureChanged(object? sender, EventArgs e) => Dispatcher.Dispatch(() =>
+    {
+        if (_isSubscribed) RefreshLanguage();
+    });
+
+    private void RefreshLanguage()
+    {
+        _viewModel.RefreshLabels();
+        _ = _viewModel.RefreshBookingNoteAsync(_visible.Token);
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -104,6 +134,10 @@ public partial class ScheduleItemDetailPage : TripScopedPage
         {
             _ = RefreshMapAsync();
         }
+#if !WINDOWS
+        if (e.PropertyName == nameof(ScheduleItemDetailViewModel.MapDescription))
+            SemanticProperties.SetDescription(_map, _viewModel.MapDescription);
+#endif
     }
 
     private async Task RefreshMapAsync()

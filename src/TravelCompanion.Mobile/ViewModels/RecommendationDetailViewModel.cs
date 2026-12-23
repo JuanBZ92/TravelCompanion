@@ -9,187 +9,264 @@ public sealed partial class RecommendationDetailViewModel(
     FavoritesService favoritesService,
     TravelCompanionApiClient apiClient,
     AuthSessionService sessionService,
-    MobileBootstrapStore bootstrap) : ViewModelBase, IQueryAttributable
+    MobileBootstrapStore bootstrap,
+    FreeMapStore? freeMapStore = null,
+    HttpClient? httpClient = null) : ViewModelBase, IQueryAttributable
 {
+    private sealed record Visit(Guid Id, Guid Destination, string Scope, string Catalog, long Denials,
+        string? City, string? Marker, long? Generation);
+    private Visit? _visit;
+    private CancellationTokenSource? _loading;
+    private long _photoRevision;
+    private bool _paused;
     private RecommendationDto? _recommendation;
-    private long _detailContext;
-    private string? _catalogScope;
     private bool _isFavorite;
-    private bool _isUnlocked = true;
     private bool _isLoadingDetail;
     private bool _detailUnavailable;
-    public bool DetailUnavailable
-    {
-        get => _detailUnavailable;
-        private set => SetProperty(ref _detailUnavailable, value);
-    }
-    public bool ShowFavorite => IsUnlocked && !IsLoadingDetail && Recommendation is { Id: var id } && id != Guid.Empty;
-    public bool ShowBlocked => !IsUnlocked;
+    private byte[]? _photo;
 
     public RecommendationDto? Recommendation
     {
         get => _recommendation;
-        set
+        private set
         {
-            if (SetProperty(ref _recommendation, value))
-            {
-                IsFavorite = value is not null && favoritesService.IsFavorite(value.Id);
-                OnPropertyChanged(nameof(ShowFavorite));
-                OnPropertyChanged(nameof(RecommendationTags));
-                OnPropertyChanged(nameof(HasRecommendationTags));
-                OnPropertyChanged(nameof(CostLevelText));
-                OnPropertyChanged(nameof(EditorialStatus));
-            }
+            if (!SetProperty(ref _recommendation, value)) return;
+            IsFavorite = value is not null && favoritesService.IsFavorite(value.Id);
+            RefreshLabels();
+            OnPropertyChanged(nameof(IsUnlocked));
+            OnPropertyChanged(nameof(ShowFavorite));
+            OnPropertyChanged(nameof(ShowBlocked));
         }
+    }
+
+    public PlaceInformation? Information { get; private set; }
+    public void RefreshLabels()
+    {
+        Information = Recommendation is { } place ? PlaceInformation.From(place) : null;
+        OnPropertyChanged(nameof(Information));
+        OnPropertyChanged(nameof(FavoriteButtonText));
+        OnPropertyChanged(nameof(OfflineMessage));
+    }
+
+    public string OfflineMessage => Text(IsUnlocked ? "PlaceOffline" : "PlaceLoadFailed");
+    public byte[]? Photo { get => _photo; private set => SetProperty(ref _photo, value); }
+    public bool IsUnlocked => Recommendation is not null;
+    public bool ShowFavorite => IsUnlocked && !IsLoadingDetail && Recommendation!.Id != Guid.Empty;
+    public bool ShowBlocked => !IsUnlocked && !IsLoadingDetail && !DetailUnavailable;
+
+    public bool DetailUnavailable
+    {
+        get => _detailUnavailable;
+        private set { if (SetProperty(ref _detailUnavailable, value)) OnPropertyChanged(nameof(ShowBlocked)); }
     }
 
     public bool IsFavorite
     {
         get => _isFavorite;
-        set
-        {
-            if (SetProperty(ref _isFavorite, value))
-            {
-                OnPropertyChanged(nameof(FavoriteButtonText));
-            }
-        }
+        private set { if (SetProperty(ref _isFavorite, value)) OnPropertyChanged(nameof(FavoriteButtonText)); }
     }
 
-    public string FavoriteButtonText => LocalizationResourceManager.Instance[IsFavorite ? "PlaceRemoveFavorite" : "PlaceAddFavorite"];
+    public string FavoriteButtonText => Text(IsFavorite ? "PlaceRemoveFavorite" : "PlaceAddFavorite");
+    internal void RefreshFavorite() => IsFavorite = Recommendation is { } place && favoritesService.IsFavorite(place.Id);
     public bool IsLoadingDetail
     {
         get => _isLoadingDetail;
-        set { if (SetProperty(ref _isLoadingDetail, value)) OnPropertyChanged(nameof(ShowFavorite)); }
+        private set
+        {
+            if (!SetProperty(ref _isLoadingDetail, value)) return;
+            OnPropertyChanged(nameof(ShowFavorite));
+            OnPropertyChanged(nameof(ShowBlocked));
+        }
     }
 
-    public string AccessStatus => IsUnlocked ? "Incluido en tu acceso" : "Contenido bloqueado";
-    public string AccessLevelText => Recommendation is null
-        ? string.Empty
-        : GetAccessLevelText(Recommendation.AccessLevel);
-    public string CostLevelText => Recommendation is null
-        ? string.Empty
-        : RecommendationPriceFormatter.Format(Recommendation.PriceLevel);
-    public IReadOnlyList<string> RecommendationTags => Recommendation is null
-        ? []
-        : Recommendation.Tags.Count > 0
-            ? Recommendation.Tags
-            : [Recommendation.Category.ToLowerInvariant()];
-    public bool HasRecommendationTags => RecommendationTags.Count > 0;
-    public string EditorialStatus
-    {
-        get
-        {
-            var reviewed = Recommendation?.EditorialReviewedOn;
-            var text = LocalizationResourceManager.Instance;
-            return reviewed is null ? text["EditorialPending"] : string.Format(text[
-                EditorialReviewPolicy.NeedsReview(reviewed, DateOnly.FromDateTime(DateTime.UtcNow))
-                    ? "EditorialStale" : "EditorialReviewed"], reviewed.Value);
-        }
-    }
-    public bool IsUnlocked
-    {
-        get => _isUnlocked;
-        set
-        {
-            if (SetProperty(ref _isUnlocked, value))
-            {
-                OnPropertyChanged(nameof(ShowFavorite));
-                OnPropertyChanged(nameof(ShowBlocked));
-                OnPropertyChanged(nameof(AccessStatus));
-            }
-        }
-    }
+    private static string Text(string key) => LocalizationResourceManager.Instance[key];
 
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     {
-        IsUnlocked = sessionService.HasSession && sessionService.HasKnownValidAccess
-            && (!query.TryGetValue("IsUnlocked", out var unlockedValue) || unlockedValue is true);
-        DetailUnavailable = false;
+        Block();
+        _paused = false;
+        ErrorMessage = null;
+        if (!query.TryGetValue("Recommendation", out var value) || value is not RecommendationDto place
+            || query.TryGetValue("IsUnlocked", out var allowed) && allowed is not true
+            || !CanRead(place, DateTimeOffset.UtcNow)) return;
 
-        if (query.TryGetValue("Recommendation", out var value) && value is RecommendationDto selectedRecommendation)
+        string? city = null, marker = null;
+        if (query.TryGetValue("FreeMarker", out var rawMarker))
         {
-            _detailContext = sessionService.ContextVersion;
-            _catalogScope = sessionService.CatalogCachePrefix;
-            IsUnlocked = IsUnlocked && HasAccess(selectedRecommendation, DateTimeOffset.UtcNow);
-            Recommendation = IsUnlocked ? selectedRecommendation : null;
-            OnPropertyChanged(nameof(AccessLevelText));
-            OnPropertyChanged(nameof(CostLevelText));
-            if (selectedRecommendation.Id != Guid.Empty) _ = LoadFullRecommendationAsync(selectedRecommendation.Id);
+            if (rawMarker is not FreeMapMarkerDto { Access: FreeMapMarkerAccess.Unlocked, Recommendation: { } source } unlocked
+                || source.Id != place.Id || source.DestinationId != place.DestinationId
+                || !query.TryGetValue("FreeCity", out var rawCity) || rawCity is not string slug
+                || string.IsNullOrWhiteSpace(slug) || freeMapStore is null) return;
+            city = slug;
+            marker = unlocked.MarkerKey;
         }
+
+        var restricted = sessionService.CatalogCachePrefix.Length > 0;
+        if (restricted && place.Id == Guid.Empty) return;
+        _visit = new(place.Id, place.DestinationId, sessionService.SyncScope, sessionService.CatalogCachePrefix,
+            sessionService.AccessDenials, city, marker, marker is null ? null : freeMapStore!.Generation);
+        // A route argument alone cannot prove membership of the Free selection.
+        // Never start a photo load with metadata supplied by navigation.
+        if (!restricted && marker is null) Recommendation = place with { PhotoVersion = null };
+        if (place.Id != Guid.Empty) _ = LoadAsync(_visit);
     }
 
-    [RelayCommand]
-    private Task RetryDetailAsync() => Recommendation is { } place && _detailContext == sessionService.ContextVersion
-        ? LoadFullRecommendationAsync(place.Id) : Task.CompletedTask;
+    private bool HasAccess(DateTimeOffset now) =>
+        sessionService.HasSession && sessionService.HasKnownValidAccess && !sessionService.MustChangePassword
+        && (!sessionService.IsTrial
+            || sessionService.TrialState is not (TrialAccessState.Expired or TrialAccessState.Revoked or TrialAccessState.NoAccess)
+                && (sessionService.FreePolicy == FreeAccessPolicy.PersistentFree
+                    || sessionService.TrialDraftExpiresAtUtc is not { } expiry || expiry > now));
 
-    private bool HasAccess(RecommendationDto place, DateTimeOffset now) =>
-        _detailContext == sessionService.ContextVersion && _catalogScope == sessionService.CatalogCachePrefix
-        && sessionService.HasSession && sessionService.HasKnownValidAccess
+    private bool CanRead(RecommendationDto place, DateTimeOffset now) => HasAccess(now)
         && CatalogAccess.Allows(CatalogAccess.Active(sessionService, bootstrap.CurrentEntitlements, now), place);
+
+    private static RecommendationDto? FindMarker(Visit visit, FreeMapPreviewDto preview) =>
+        preview.Markers.FirstOrDefault(m => m.MarkerKey == visit.Marker && m.Access == FreeMapMarkerAccess.Unlocked
+            && m.Recommendation?.Id == visit.Id && m.Recommendation.DestinationId == visit.Destination)?.Recommendation;
+
+    private bool Current(Visit visit) => ReferenceEquals(_visit, visit) && HasAccess(DateTimeOffset.UtcNow)
+        && sessionService.SyncScope == visit.Scope && sessionService.CatalogCachePrefix == visit.Catalog
+        && sessionService.AccessDenials == visit.Denials
+        && (visit.Marker is null || visit.Generation == freeMapStore?.Generation
+            && (freeMapStore!.CurrentPreview is not { } preview || preview.City.Slug != visit.City
+                || FindMarker(visit, preview) is { } current && CanRead(current, DateTimeOffset.UtcNow)));
 
     public void CheckAccess() => CheckAccess(DateTimeOffset.UtcNow);
 
     internal void CheckAccess(DateTimeOffset now)
     {
-        if (Recommendation is { } place && HasAccess(place, now)) return;
-        IsUnlocked = false;
+        if (_visit is not { } visit) return;
+        if (!Current(visit) || Recommendation is { } place && !CanRead(place, now))
+        {
+            Block();
+            return;
+        }
+        if (!_paused && visit.Id != Guid.Empty && _photoRevision != sessionService.PlacePhotoVersion)
+            _ = LoadAsync(visit);
+    }
+
+    public void Resume()
+    {
+        if (!_paused) return;
+        _paused = false;
+        if (_visit is { } visit && Current(visit) && visit.Id != Guid.Empty)
+            _ = LoadAsync(visit);
+        else CheckAccess();
+    }
+
+    public void Pause()
+    {
+        _paused = true;
+        CancelLoad();
+    }
+
+    private void CancelLoad()
+    {
+        var old = _loading;
+        _loading = null;
+        old?.Cancel();
+        Photo = null;
+        IsLoadingDetail = false;
+    }
+
+    private void Block()
+    {
+        _visit = null;
+        CancelLoad();
         DetailUnavailable = false;
         Recommendation = null;
     }
 
-    private async Task LoadFullRecommendationAsync(Guid recommendationId)
+    [RelayCommand]
+    private Task RetryDetailAsync() => _visit is { } visit && !_paused && Current(visit)
+        ? LoadAsync(visit) : Task.CompletedTask;
+
+    private async Task LoadAsync(Visit visit)
     {
-        CheckAccess();
-        if (!IsUnlocked || sessionService.CurrentUserId is not Guid userId || !sessionService.HasKnownValidAccess)
-        {
-            return;
-        }
-
-        var context = _detailContext;
-        var token = await sessionService.GetTokenAsync();
-        if (context != sessionService.ContextVersion || string.IsNullOrWhiteSpace(token))
-        {
-            return;
-        }
-
+        CancelLoad();
+        using var operation = _loading = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = operation.Token;
+        _photoRevision = sessionService.PlacePhotoVersion;
+        bool Active() => ReferenceEquals(_loading, operation) && Current(visit)
+            && _photoRevision == sessionService.PlacePhotoVersion;
+        IsLoadingDetail = true;
+        DetailUnavailable = false;
+        ErrorMessage = null;
         try
         {
-            IsLoadingDetail = true;
-            DetailUnavailable = false;
-            var result = await apiClient.GetPlaceDetailResultAsync(token, recommendationId);
-            if (context != sessionService.ContextVersion || Recommendation?.Id != recommendationId) return;
-            if (!HasAccess(Recommendation, DateTimeOffset.UtcNow) || result.Status is ApiCallStatus.NotFound or ApiCallStatus.Unauthorized or ApiCallStatus.Forbidden)
+            if (visit.City is { } city)
             {
-                IsUnlocked = false;
-                Recommendation = null;
-                return;
-            }
-            if (result.Value is { } detail)
-            {
-                if (detail.IsFavorite is bool saved)
-                    await favoritesService.ObserveAsync(userId, recommendationId, saved, context);
-                if (context != sessionService.ContextVersion || Recommendation?.Id != recommendationId) return;
-                if (!HasAccess(detail, DateTimeOffset.UtcNow))
+                var preview = await freeMapStore!.GetCachedCityAsync(city, ct);
+                if (!Active()) return;
+                if (preview?.Value.City.Slug != city || FindMarker(visit, preview.Value) is not { } cached
+                    || !CanRead(cached, DateTimeOffset.UtcNow))
                 {
-                    IsUnlocked = false;
-                    Recommendation = null;
+                    Block();
                     return;
                 }
-                Recommendation = detail;
-                IsFavorite = favoritesService.IsFavorite(detail.Id);
-                OnPropertyChanged(nameof(AccessLevelText));
-                OnPropertyChanged(nameof(CostLevelText));
+                Recommendation = cached with { PhotoVersion = null };
             }
-            else DetailUnavailable = true;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
-        {
-            if (context == sessionService.ContextVersion && Recommendation?.Id == recommendationId)
+            if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet)
+            {
                 DetailUnavailable = true;
+                return;
+            }
+
+            var context = sessionService.ContextVersion;
+            var token = await sessionService.GetTokenAsync().WaitAsync(ct);
+            if (!Active()) return;
+            if (string.IsNullOrWhiteSpace(token)) { DetailUnavailable = true; return; }
+            var result = await apiClient.GetPlaceDetailResultAsync(token, visit.Id, ct);
+            if (!Active()) return;
+            if (result.Status is ApiCallStatus.NotFound or ApiCallStatus.Unauthorized or ApiCallStatus.Forbidden)
+            {
+                if (result.IsUnauthorized) sessionService.ExpireIfCurrent(context);
+                Block();
+                if (!result.IsUnauthorized && visit.City is { } deniedCity && visit.Generation is { } generation)
+                    await freeMapStore!.InvalidateCityAsync(deniedCity, generation);
+                return;
+            }
+            if (!result.IsSuccess || result.Value is not { } detail) { DetailUnavailable = true; return; }
+            if (detail.Id != visit.Id || detail.DestinationId != visit.Destination || !CanRead(detail, DateTimeOffset.UtcNow))
+            {
+                Block();
+                return;
+            }
+            if (detail.IsFavorite is bool saved && sessionService.CurrentUserId is { } user)
+                await favoritesService.ObserveAsync(user, visit.Id, saved, context);
+            if (!Active()) return;
+            if (!CanRead(detail, DateTimeOffset.UtcNow)) { Block(); return; }
+            Recommendation = detail;
+            IsFavorite = favoritesService.IsFavorite(visit.Id);
+            IsLoadingDetail = false;
+            if (httpClient is null || detail.PhotoVersion is not { } version || version == Guid.Empty
+                || !string.Equals(detail.Provider, "YUKU", StringComparison.OrdinalIgnoreCase)) return;
+
+            var photo = await PlacePhoto.LoadAsync(httpClient, token, detail.Id, version, ct);
+            if (!Active() || Recommendation?.PhotoVersion != version) return;
+            if (!CanRead(detail, DateTimeOffset.UtcNow) || photo.Status is ApiCallStatus.Unauthorized or ApiCallStatus.Forbidden)
+            {
+                if (photo.IsUnauthorized) sessionService.ExpireIfCurrent(context);
+                Block();
+                return;
+            }
+            if (photo.IsSuccess) Photo = photo.Value;
+        }
+        catch (Exception ex)
+        {
+            if (!Active()) return;
+            if (IsLoadingDetail) DetailUnavailable = true;
+            if (!IsConnectionError(ex)) ClientDiagnostics.Record("place_detail_load_failed", exception: ex);
         }
         finally
         {
-            IsLoadingDetail = false;
+            if (ReferenceEquals(_loading, operation))
+            {
+                _loading = null;
+                IsLoadingDetail = false;
+                CheckAccess();
+            }
         }
     }
 
@@ -197,25 +274,27 @@ public sealed partial class RecommendationDetailViewModel(
     private async Task ToggleFavoriteAsync()
     {
         CheckAccess();
-        if (Recommendation is not { } place || !IsUnlocked || _detailContext != sessionService.ContextVersion) return;
+        if (_paused || !ShowFavorite || _visit is not { } visit || Recommendation is not { } place) return;
         await favoritesService.ToggleAsync(place.Id);
-        if (_detailContext == sessionService.ContextVersion && Recommendation?.Id == place.Id)
-            IsFavorite = favoritesService.IsFavorite(place.Id);
+        if (Current(visit)) IsFavorite = favoritesService.IsFavorite(place.Id);
     }
 
     [RelayCommand]
     private async Task OpenMapsAsync()
     {
         CheckAccess();
-        if (Recommendation is null || !IsUnlocked || !sessionService.HasKnownValidAccess || _detailContext != sessionService.ContextVersion)
-        {
-            return;
-        }
-
-        await GoogleMapsLauncher.OpenAsync(Recommendation);
+        if (_paused || _visit is not { } visit || Recommendation is not { } place) return;
+        bool opened;
+        try { opened = await GoogleMapsLauncher.OpenDirectionsAsync(place); }
+        catch (Exception) { opened = false; }
+        if (!opened && Current(visit)) ErrorMessage = Text("MapOpenFailed");
     }
 
-    private static string GetAccessLevelText(ContentAccessLevel accessLevel) =>
-        ProductAccessModel.GetLabel(accessLevel);
-
+    [RelayCommand]
+    private async Task AddAsync()
+    {
+        CheckAccess();
+        if (_paused || Recommendation is not { } place) return;
+        await MauiProgram.Services.GetRequiredService<MapViewModel>().AddToItineraryCommand.ExecuteAsync(place);
+    }
 }

@@ -10,17 +10,7 @@ namespace TravelCompanion.Mobile.ViewModels;
 
 public sealed partial class TravelChatViewModel
 {
-    private string _assistantSurface = "home";
-    private int _assistantSurfaceVersion;
-    private readonly Stack<string> _assistantHistory = new();
     private bool _quickSearchSubmission;
-    private bool _proposalIsQuickSearch;
-    private string _proposalMessage = string.Empty;
-    private TravelChatCardViewModel? _selectedDetailCard;
-    private readonly List<TravelChatCardViewModel> _proposalCards = [];
-    private Guid? _proposalTripId;
-    private int? _proposalRevision;
-    private Guid? _pendingProposalSaveRecommendationId;
     private bool _assistantDateSelectedByTraveler;
     private DateTime _assistantMinimumDate = new(2020, 1, 1);
     private DateTime _assistantMaximumDate = new(2100, 12, 31);
@@ -29,18 +19,12 @@ public sealed partial class TravelChatViewModel
     private readonly HashSet<int> _quickWalking = [];
     private bool _savingProposal;
 
-    public ObservableCollection<AssistantProposalRow> ProposalRows { get; } = [];
     public ObservableCollection<TravelChatGuidedOptionViewModel> QuickCategories { get; } =
         new(CreateCategoryOptions(includeContinue: false));
     public ObservableCollection<TravelChatGuidedOptionViewModel> QuickBudgets { get; } =
         new(CreateBudgetOptions().Where(option => option.Id != "budget.continue"));
     public ObservableCollection<TravelChatGuidedOptionViewModel> QuickWalking { get; } =
         new(CreateDistanceOptions().Where(option => option.Id != "distance.continue"));
-    public bool ShowAssistantHome => _assistantSurface == "home";
-    public bool ShowAssistantSearch => _assistantSurface == "search";
-    public bool ShowAssistantProposal => _assistantSurface == "proposal";
-    public bool ShowAssistantConversation => _assistantSurface == "conversation";
-    public bool HasProposalRows => ProposalRows.Count > 0;
     public DateTime AssistantMinimumDate
     {
         get => _assistantMinimumDate;
@@ -51,7 +35,6 @@ public sealed partial class TravelChatViewModel
         get => _assistantMaximumDate;
         private set => SetProperty(ref _assistantMaximumDate, value);
     }
-    public string ProposalMessage => _proposalMessage;
     public string AssistantContext => $"{DateOnly.FromDateTime(PlanningDate).ToString("d MMMM", CultureInfo.CurrentCulture)} · {City ?? Resource("AssistantDestinationFallback")}";
     public string AssistantQuotaNote => sessionService.IsTrial
         ? string.Format(CultureInfo.CurrentCulture, Resource("AssistantHomeQuota"),
@@ -92,40 +75,12 @@ public sealed partial class TravelChatViewModel
     public string AssistantAdjust => Resource("AssistantAdjust");
     public string AssistantClose => Resource("AssistantClose");
     public bool ShowAssistantQuotaNote => sessionService.IsTrial;
-    public TravelChatCardViewModel? SelectedDetailCard
-    {
-        get => _selectedDetailCard;
-        private set
-        {
-            if (SetProperty(ref _selectedDetailCard, value)) OnPropertyChanged(nameof(HasSelectedDetailCard));
-        }
-    }
-    public bool HasSelectedDetailCard => SelectedDetailCard is not null;
-
-    private void SetAssistantSurface(string surface, bool remember = true)
-    {
-        if (_assistantSurface == surface) return;
-        if (remember) _assistantHistory.Push(_assistantSurface);
-        _assistantSurface = surface;
-        _assistantSurfaceVersion++;
-        OnPropertyChanged(nameof(ShowAssistantHome));
-        OnPropertyChanged(nameof(ShowAssistantSearch));
-        OnPropertyChanged(nameof(ShowAssistantProposal));
-        OnPropertyChanged(nameof(ShowAssistantConversation));
-    }
-
     private void RefreshAssistantContext()
     {
         OnPropertyChanged(nameof(AssistantContext));
         OnPropertyChanged(nameof(AssistantQuotaNote));
         OnPropertyChanged(nameof(AssistantSearchQuotaNote));
         OnPropertyChanged(nameof(ShowAssistantQuotaNote));
-    }
-
-    private void RestoreAssistantSearch()
-    {
-        if (_assistantHistory.TryPeek(out var previous) && previous == "search") _assistantHistory.Pop();
-        SetAssistantSurface("search", remember: false);
     }
 
     private void SetAssistantDateRange(TripScheduleDto schedule)
@@ -214,7 +169,7 @@ public sealed partial class TravelChatViewModel
     [RelayCommand]
     private void OpenQuickSearch()
     {
-        _isFreeTimeSearch = false;
+        LeaveFreeTime();
         _pendingRetryRequest = null;
         NotifyFreeTimeLabels();
         ErrorMessage = null;
@@ -236,7 +191,7 @@ public sealed partial class TravelChatViewModel
     [RelayCommand]
     private void OpenAssistantConversation()
     {
-        _isFreeTimeSearch = false;
+        LeaveFreeTime();
         _pendingRetryRequest = null;
         _pendingGuidedAction = null;
         _pendingReplacementCard = null;
@@ -269,6 +224,7 @@ public sealed partial class TravelChatViewModel
         }
         if (ShowAssistantHome) return false;
         if (TryFreeTimeBack()) return true;
+        if (IsFreeTimeSearch) { LeaveFreeTime(); return true; }
         _quickSearchSubmission = false;
         if (IsBusy) CancelActiveOperations();
         SetAssistantSurface(_assistantHistory.TryPop(out var previous) ? previous : "home", remember: false);
@@ -319,7 +275,7 @@ public sealed partial class TravelChatViewModel
     [RelayCommand]
     private async Task SubmitQuickSearchAsync()
     {
-        if (IsBusy) return;
+        if (IsBusy || !ShowAssistantSearch) return;
         if (IsFreeTimeSearch) { await SubmitFreeTimeAsync(); return; }
         var categories = _quickCategories.Count == 0
             ? new[] { GuidedTravelCategories.Food, GuidedTravelCategories.Relax, GuidedTravelCategories.Culture,
@@ -346,92 +302,13 @@ public sealed partial class TravelChatViewModel
         finally { if (contextVersion == sessionService.ContextVersion && !IsBusy) _quickSearchSubmission = false; }
     }
 
-    private async Task ShowAssistantProposalAsync(IReadOnlyList<TravelChatCardViewModel> cards,
-        string message, bool isQuickSearch = false, AssistantRequestScope? operation = null)
-    {
-        operation?.Verify();
-        StatusMessage = null;
-        ProposalRows.Clear();
-        _proposalCards.Clear();
-        _proposalCards.AddRange(cards);
-        _proposalTripId = null;
-        _proposalRevision = null;
-        _pendingProposalSaveRecommendationId = null;
-        _proposalIsQuickSearch = isQuickSearch;
-        _proposalMessage = message;
-        OnPropertyChanged(nameof(ProposalMessage));
-        await RefreshAssistantProposalAsync(operation);
-        operation?.Verify();
-        SetAssistantSurface("proposal", remember: false);
-        if (cards.Count > 0)
-            await analytics.TrackAsync("proposal_previewed", "assistant", tripId: sessionService.CurrentTripId);
-        operation?.Verify();
-    }
-
-    public async Task RefreshAssistantProposalAsync(AssistantRequestScope? operation = null)
-    {
-        if (string.IsNullOrWhiteSpace(_proposalMessage)
-            || !ShowAssistantProposal && _assistantSurface != "conversation") return;
-        var contextVersion = sessionService.ContextVersion;
-        var pageVersion = _assistantPageOperationVersion;
-        var date = DateOnly.FromDateTime(PlanningDate);
-        var cached = await bootstrapStore.GetCachedAsync();
-        operation?.Verify();
-        if (contextVersion != sessionService.ContextVersion || pageVersion != _assistantPageOperationVersion
-            || date != DateOnly.FromDateTime(PlanningDate)) return;
-        var schedule = cached?.Value.Schedule;
-        if (schedule is null || schedule.TripId != sessionService.CurrentTripId)
-        {
-            ErrorMessage = Resource("AssistantProposalNeedsRefresh");
-            return;
-        }
-        var savedThroughEditor = _pendingProposalSaveRecommendationId is { } pendingId
-            && schedule.Items.Any(item => item.RecommendationId == pendingId
-                && item.Date == DateOnly.FromDateTime(PlanningDate));
-        if (!savedThroughEditor && _proposalTripId == schedule.TripId && _proposalRevision.HasValue
-            && schedule.Revision != _proposalRevision.Value && _proposalCards.Any(card => !card.IsSaved))
-        {
-            ErrorMessage = Resource("AssistantProposalNeedsRefresh");
-            return;
-        }
-        _proposalTripId = schedule.TripId;
-        _proposalRevision = schedule.Revision;
-        _pendingProposalSaveRecommendationId = null;
-        ProposalRows.Clear();
-        var rows = _proposalIsQuickSearch
-            ? AssistantDayProposalBuilder.BuildQuickSearch(schedule.Items, _proposalCards, date,
-                preserveOptionPositions: IsFreeTimeSearch)
-            : AssistantDayProposalBuilder.Build(schedule.Items, _proposalCards, date);
-        foreach (var row in rows) ProposalRows.Add(row);
-        OnPropertyChanged(nameof(HasProposalRows));
-    }
-
-    public async Task OpenProposalRowAsync(AssistantProposalRow? row)
-    {
-        if (row?.Suggestion is { } card) { SelectedDetailCard = card; return; }
-        if (row?.SavedItem is { } item)
-            await Shell.Current.GoToAsync(nameof(ScheduleItemDetailPage),
-                new Dictionary<string, object> { ["ScheduleItem"] = item });
-    }
-
-    public void OpenAssistantCard(TravelChatCardViewModel? card) => SelectedDetailCard = card;
-
-    [RelayCommand]
-    private void CloseAssistantCard()
-    {
-        SelectedDetailCard = null;
-        // A period choice is local until Save; refresh its label without regenerating ideas.
-        var rows = ProposalRows.ToArray();
-        ProposalRows.Clear();
-        foreach (var row in rows) ProposalRows.Add(row);
-    }
-
     [RelayCommand]
     private Task SaveAssistantCardAsync() => SaveProposalCardAsync(SelectedDetailCard);
 
     public async Task SaveProposalCardAsync(TravelChatCardViewModel? card)
     {
-        if (_savingProposal || card is null || !card.CanSave) return;
+        RefreshFreeTimeAccess();
+        if (_savingProposal || card is null || !card.CanSave || !ActiveCards().Contains(card)) return;
         _savingProposal = true;
         try { await SaveProposalCardCoreAsync(card); }
         finally { _savingProposal = false; }
@@ -486,7 +363,8 @@ public sealed partial class TravelChatViewModel
 
     public async Task ReplaceProposalCardAsync(TravelChatCardViewModel? card)
     {
-        if (card is null || !card.CanFindAlternative || IsBusy) return;
+        RefreshFreeTimeAccess();
+        if (card is null || !card.CanFindAlternative || IsBusy || !ActiveCards().Contains(card)) return;
         if (IsFreeTimeSearch) { await ReplaceFreeTimeOptionAsync(card); return; }
         var message = Messages.FirstOrDefault(item => item.Cards.Contains(card));
         var previousCards = message?.Cards.ToList();
@@ -501,6 +379,8 @@ public sealed partial class TravelChatViewModel
     [RelayCommand]
     private void AdjustAssistantCard()
     {
+        RefreshFreeTimeAccess();
+        if (SelectedDetailCard is null) return;
         SelectedDetailCard = null;
         if (IsFreeTimeSearch)
         {

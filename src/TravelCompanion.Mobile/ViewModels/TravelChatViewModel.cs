@@ -138,6 +138,7 @@ public sealed partial class TravelChatViewModel(
         {
             if (_planningDate.Date != value.Date)
             {
+                ReleaseNearbyDraft();
                 _assistantOperation?.Cancel();
                 if (_assistantOperation is not null) IsBusy = false;
                 _pendingRetryRequest = null;
@@ -182,7 +183,7 @@ public sealed partial class TravelChatViewModel(
         var pageVersion = _assistantPageOperationVersion;
         bool IsCurrent() => contextVersion == sessionService.ContextVersion && pageVersion == _assistantPageOperationVersion;
         OnPropertyChanged(nameof(CanPlanItinerary));
-        EnsureLocalizationSubscription();
+        EnsureSubscriptions();
         ApplyCachedPreferencesForCurrentUser();
         if (_hasLoadedContext)
         {
@@ -414,6 +415,7 @@ public sealed partial class TravelChatViewModel(
 
     public void ResetForNewSession()
     {
+        _nearbyDraft = null;
         CancelActiveOperations();
         ResetLoadState();
         _pendingRetryRequest = null;
@@ -437,17 +439,9 @@ public sealed partial class TravelChatViewModel(
         PlanningDate = DateTime.Today;
         City = null;
         Messages.Clear();
-        ProposalRows.Clear();
-        _proposalCards.Clear();
-        _proposalMessage = string.Empty;
-        _proposalIsQuickSearch = false;
-        OnPropertyChanged(nameof(ProposalMessage));
-        _proposalTripId = null;
-        _proposalRevision = null;
-        _pendingProposalSaveRecommendationId = null;
+        ClearAssistantProposal();
         _assistantDateSelectedByTraveler = false;
         _quickSearchSubmission = false;
-        SelectedDetailCard = null;
         _assistantHistory.Clear();
         SetAssistantSurface("home", remember: false);
         ResetDefaultSuggestedReplies();
@@ -629,7 +623,7 @@ public sealed partial class TravelChatViewModel(
     [RelayCommand(CanExecute = nameof(CanSendMessage))]
     private async Task SendMessageAsync()
     {
-        if (IsBusy)
+        if (IsBusy || !ValidateNearbyDraft())
         {
             return;
         }
@@ -703,11 +697,13 @@ public sealed partial class TravelChatViewModel(
             var outbound = retry ? _pendingRetryRequest! : new TravelChatRequest(
                 message, conversationId, city, activeRequest.Date, currentLocation, locale,
                 guidedAction, guidedAction is null ? null : guidedCriteria, Guid.NewGuid());
+            if (!ValidateNearbyDraft()) return;
             _pendingRetryRequest = outbound;
             _pendingRetryMessage = message;
             _pendingRetryInput = retryInput;
             activeRequest.SetNetworkTimeout(TravelChatNetworkTimeout);
             var response = await activeRequest.AwaitAsync(ct => apiClient.SendTravelChatAsync(token, outbound, ct));
+            if (!ValidateNearbyDraft()) return;
 
             if (response is null)
             {
@@ -719,6 +715,7 @@ public sealed partial class TravelChatViewModel(
             _pendingRetryRequest = null;
             _pendingRetryMessage = null;
             _lastFailedMessage = null;
+            ReleaseNearbyDraft();
             if (response.TrialAccess is not null)
             {
                 sessionService.ApplyTrialAccess(response.TrialAccess);
@@ -969,10 +966,9 @@ public sealed partial class TravelChatViewModel(
                 return;
             }
 
-            if (sessionService.RequiresTripSetup)
+            if (sessionService.RequiresTripSetup || !sessionService.CurrentTripId.HasValue)
             {
-                pendingItineraryActionStore.Set(recommendation);
-                await BuilderSetupNavigation.OpenAsync();
+                await BuilderSetupNavigation.OpenForPlaceAsync(recommendation, scope.Date, card.StartsAt);
                 return;
             }
 
@@ -1586,7 +1582,7 @@ public sealed partial class TravelChatViewModel(
         OnPropertyChanged(nameof(ShowEmptyState));
     }
 
-    private void EnsureLocalizationSubscription()
+    private void EnsureSubscriptions()
     {
         if (_isLocalizationSubscribed)
         {
@@ -1595,7 +1591,12 @@ public sealed partial class TravelChatViewModel(
 
         _isLocalizationSubscribed = true;
         LocalizationResourceManager.Instance.CultureChanged += OnCultureChanged;
+        // The assistant survives page navigation, including a return from the editor.
+        sessionService.StateChanged += OnAssistantAccessChanged;
     }
+
+    private void OnAssistantAccessChanged(object? sender, EventArgs e) =>
+        MainThread.BeginInvokeOnMainThread(RefreshFreeTimeAccess);
 
     private void OnCultureChanged(object? sender, EventArgs e) =>
         MainThread.BeginInvokeOnMainThread(RefreshLocalizedContent);

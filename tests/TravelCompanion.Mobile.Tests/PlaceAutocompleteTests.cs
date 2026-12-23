@@ -18,7 +18,7 @@ public sealed class PlaceAutocompleteTests
         f.Bootstrap.Value = new(DateTimeOffset.UtcNow, new(place.DestinationId, "Japan", "japon", "Japan", "", ""),
             new(f.Session.CurrentUserId!.Value, "", "", [], [], [], []), [place], [], null);
 
-    private static BuilderSetupViewModel Hotels(ItineraryEditorFixture f) => new(f.Api, f.Session, new(), f.Bootstrap,
+    private static BuilderSetupViewModel Hotels(ItineraryEditorFixture f) => new(f.Api, f.Session, f.Bootstrap,
         new(), new(f.Api, f.Session, new(), new(), NullLogger<BuilderTripStore>.Instance), new());
 
     [Theory]

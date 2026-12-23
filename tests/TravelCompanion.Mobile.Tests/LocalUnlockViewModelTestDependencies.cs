@@ -6,7 +6,8 @@ namespace TravelCompanion.Mobile
         public static string GetAuthenticatedLandingRoute(Services.AuthSessionService _) => "//main/schedule";
         public int SessionTabUpdates { get; private set; }
         public void ApplySessionTabs(Services.AuthSessionService _) => SessionTabUpdates++;
-        public Task SignOutAsync() => Task.CompletedTask;
+        public int SignOutRequests { get; private set; }
+        public Task SignOutAsync() { SignOutRequests++; return Task.CompletedTask; }
     }
 }
 

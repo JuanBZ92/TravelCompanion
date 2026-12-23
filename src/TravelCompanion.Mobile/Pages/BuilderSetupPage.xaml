@@ -5,89 +5,204 @@
              xmlns:viewModels="clr-namespace:TravelCompanion.Mobile.ViewModels"
              xmlns:dto="clr-namespace:TravelCompanion.Shared.Dtos;assembly=TravelCompanion.Shared"
              x:Class="TravelCompanion.Mobile.Pages.BuilderSetupPage"
-             x:Name="PageRoot"
              x:DataType="viewModels:BuilderSetupViewModel"
-             Title="{Binding [SetupCreateTitle], Source={x:Static services:LocalizationResourceManager.Instance}}"
+             Title="{Binding [RevSetupTitle], Source={x:Static services:LocalizationResourceManager.Instance}}"
              SafeAreaEdges="All"
-             BackgroundColor="{StaticResource Mist}">
+             BackgroundColor="{DynamicResource RevBase}">
+    <ContentPage.Resources>
+        <Style x:Key="SetupChip" TargetType="Button" BasedOn="{StaticResource RevTextButton}">
+            <Setter Property="BackgroundColor" Value="{DynamicResource RevCard}" />
+            <Setter Property="HorizontalOptions" Value="Start" />
+            <Setter Property="Padding" Value="16,9" />
+            <Setter Property="TextTransform" Value="None" />
+            <Setter Property="CharacterSpacing" Value="0" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="CornerRadius" Value="24" />
+        </Style>
+        <Style x:Key="SetupEntry" TargetType="Entry">
+            <Setter Property="MinimumHeightRequest" Value="48" />
+            <Setter Property="TextColor" Value="{DynamicResource RevInk}" />
+            <Setter Property="PlaceholderColor" Value="{DynamicResource RevMuted}" />
+            <Setter Property="FontFamily" Value="Outfit" />
+            <Setter Property="FontSize" Value="16" />
+        </Style>
+        <Style x:Key="SetupDate" TargetType="DatePicker">
+            <Setter Property="MinimumHeightRequest" Value="48" />
+            <Setter Property="FontFamily" Value="OutfitLight" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Format" Value="dd MMM yyyy" />
+            <Setter Property="TextColor" Value="{DynamicResource RevInk}" />
+        </Style>
+    </ContentPage.Resources>
+
     <Grid RowDefinitions="*,Auto">
-        <ScrollView x:Name="FormScroll">
-            <VerticalStackLayout Padding="24,20" Spacing="22">
-                <VerticalStackLayout Spacing="6">
-                    <Label Text="{Binding HeaderEyebrow}" CharacterSpacing="3" FontSize="11" TextColor="#8E867D" />
-                    <Label Text="{Binding HeaderTitle}" Style="{StaticResource EditorialHeading}" />
-                    <Label Text="{Binding HeaderDescription}" FontSize="15" TextColor="#6E675F" />
-                </VerticalStackLayout>
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                    <VerticalStackLayout><Label Text="{Binding [SetupArrival], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}"/><DatePicker MinimumHeightRequest="48" Date="{Binding ArrivalDate}" /></VerticalStackLayout>
-                    <VerticalStackLayout Grid.Column="1"><Label Text="{Binding [SetupDeparture], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}"/><DatePicker MinimumHeightRequest="48" Date="{Binding DepartureDate}" MinimumDate="{Binding ArrivalDate}" /></VerticalStackLayout>
-                </Grid>
-                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Segments}" Spacing="14">
-                    <BindableLayout.ItemTemplate>
-                        <DataTemplate x:DataType="viewModels:BuilderSegmentViewModel">
-                            <Border Style="{StaticResource EditorialCard}">
-                                <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="12">
-                                    <Entry MinimumHeightRequest="48" Placeholder="{Binding [SetupCity], Source={x:Static services:LocalizationResourceManager.Instance}}" Text="{Binding City}" FontSize="18" Focused="OnCityFocused" Unfocused="OnCityUnfocused" TextChanged="OnCityTextChanged" />
-                                    <Button Grid.Column="1" Text="×" Command="{Binding RemoveSegmentCommand, Source={RelativeSource AncestorType={x:Type viewModels:BuilderSetupViewModel}}, x:DataType=viewModels:BuilderSetupViewModel}" CommandParameter="{Binding .}" Style="{StaticResource EditorialSecondaryButton}" MinimumWidthRequest="48" MinimumHeightRequest="48" SemanticProperties.Description="{Binding [UxRemoveCity], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                                    <VerticalStackLayout Grid.Row="1" Grid.ColumnSpan="2" BindableLayout.ItemsSource="{Binding CitySuggestions}" SizeChanged="OnSuggestionsSizeChanged">
-                                        <BindableLayout.ItemTemplate>
-                                            <DataTemplate x:DataType="x:String">
-                                                <Label Text="{Binding .}" Padding="4,10" TextColor="#1A1714" FontSize="15" MinimumHeightRequest="48">
-                                                    <Label.GestureRecognizers><TapGestureRecognizer Tapped="OnCitySuggestionTapped" /></Label.GestureRecognizers>
-                                                </Label>
-                                            </DataTemplate>
-                                        </BindableLayout.ItemTemplate>
-                                    </VerticalStackLayout>
-                                    <Grid Grid.Row="2" Grid.ColumnSpan="2" ColumnDefinitions="*,*" ColumnSpacing="10"><DatePicker MinimumHeightRequest="48" Date="{Binding StartsOn}"/><DatePicker MinimumHeightRequest="48" Grid.Column="1" Date="{Binding EndsOn}"/></Grid>
-                                    <Entry MinimumHeightRequest="48" Grid.Row="3"
-                                           Grid.ColumnSpan="2"
-                                           Placeholder="{Binding [SetupHotel], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                           Text="{Binding HotelName}"
-                                           Focused="OnSuggestionFocused" TextChanged="OnHotelTextChanged" />
-                                    <VerticalStackLayout Grid.Row="4" Grid.ColumnSpan="2">
-                                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding HotelSuggestions}" SizeChanged="OnSuggestionsSizeChanged">
-                                            <BindableLayout.ItemTemplate>
-                                                <DataTemplate x:DataType="dto:PlaceSuggestionDto">
-                                                    <Grid Padding="4,10" RowDefinitions="Auto,Auto,Auto" MinimumHeightRequest="48">
-                                                        <Grid.GestureRecognizers>
-                                                            <TapGestureRecognizer Tapped="OnHotelSuggestionTapped"
-                                                                                  CommandParameter="{Binding .}" />
-                                                        </Grid.GestureRecognizers>
-                                                        <Label Text="{Binding Name}" FontSize="14" TextColor="#1A1714" />
-                                                        <Label Grid.Row="1" Text="{Binding Address}" FontSize="12" TextColor="#6E675F" />
-                                                        <Label Grid.Row="2" Text="{Binding Provider}" FontSize="10" TextColor="#8E867D" />
-                                                    </Grid>
-                                                </DataTemplate>
-                                            </BindableLayout.ItemTemplate>
+        <ScrollView x:Name="FormScroll" VerticalScrollBarVisibility="Never">
+            <VerticalStackLayout Padding="24,16,24,24" Spacing="22">
+                <ImageButton HorizontalOptions="Start" WidthRequest="48" HeightRequest="48" Padding="12" CornerRadius="24"
+                             BackgroundColor="{DynamicResource RevCard}"
+                             Source="{AppThemeBinding Light=rev_back.png, Dark=rev_back_night.png}"
+                             SemanticProperties.Description="{Binding [RevSetupClose], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                             IsEnabled="{Binding IsNotBusy}" Command="{Binding CancelCommand}" />
+                <Label Style="{StaticResource RevTitle}" Text="{Binding [RevSetupTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                <VerticalStackLayout Spacing="24" IsEnabled="{Binding IsNotBusy}" IsVisible="{Binding CanChangeTrip}">
+                    <Border BackgroundColor="{DynamicResource RevCard}" StrokeThickness="0" StrokeShape="RoundRectangle 22"
+                            Padding="16,18,16,14">
+                        <Grid ColumnDefinitions="*,Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="6">
+                            <VerticalStackLayout>
+                                <Label Text="{Binding [SetupArrival], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
+                                <DatePicker Date="{Binding ArrivalDate}" Style="{StaticResource SetupDate}"
+                                            SemanticProperties.Description="{Binding [SetupArrival], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                            </VerticalStackLayout>
+                            <Label Grid.Column="1" Text="→" FontSize="20" VerticalOptions="Center" TextColor="{DynamicResource RevAccent}" />
+                            <VerticalStackLayout Grid.Column="2">
+                                <Label Text="{Binding [SetupDeparture], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
+                                <DatePicker Date="{Binding DepartureDate}" MinimumDate="{Binding ArrivalDate}"
+                                            Style="{StaticResource SetupDate}" SemanticProperties.Description="{Binding [SetupDeparture], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                            </VerticalStackLayout>
+                            <Label Grid.Row="1" Grid.ColumnSpan="3" Style="{StaticResource RevData}" Text="{Binding NightSummary}"
+                                   HorizontalTextAlignment="Center" TextColor="{DynamicResource RevAccent}" />
+                        </Grid>
+                    </Border>
+                    <VerticalStackLayout Spacing="10">
+                        <Label Style="{StaticResource RevLabel}" Text="{Binding [RevSetupRoute], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                        <VerticalStackLayout Spacing="0" BindableLayout.ItemsSource="{Binding Segments}">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="viewModels:BuilderSegmentViewModel">
+                                    <Grid ColumnDefinitions="16,*" ColumnSpacing="14">
+                                        <BoxView WidthRequest="1" HorizontalOptions="Center" Margin="0,24,0,-24"
+                                                 Color="{DynamicResource RevLine}" IsVisible="{Binding HasNextCity}" />
+                                        <Border HeightRequest="12" WidthRequest="12" Margin="0,18,0,0" VerticalOptions="Start"
+                                                HorizontalOptions="Center" StrokeThickness="0" StrokeShape="RoundRectangle 6"
+                                                BackgroundColor="{DynamicResource RevAccent}" />
+                                        <VerticalStackLayout Grid.Column="1" Padding="0,0,0,22" Spacing="10">
+                                            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="6">
+                                                <Button Text="{Binding CityCaption}" Command="{Binding ToggleDatesCommand}"
+                                                        Style="{StaticResource RevTextButton}" FontFamily="OutfitLight"
+                                                        HorizontalOptions="Start" FontSize="21" Padding="0"
+                                                        SemanticProperties.Hint="{Binding [RevSetupEditCity], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                                <Button Grid.Column="1" Text="{Binding DateRange}" Command="{Binding ToggleDatesCommand}"
+                                                        Style="{StaticResource RevTextButton}" FontFamily="Outfit" CharacterSpacing="0"
+                                                        TextColor="{DynamicResource RevMuted}" TextTransform="None" Padding="0"
+                                                        HorizontalOptions="End" SemanticProperties.Hint="{Binding [RevSetupEditCity], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                                <Label Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding NightSummary}" Style="{StaticResource RevData}" />
+                                            </Grid>
+                                            <VerticalStackLayout Spacing="8" IsVisible="{Binding DatesExpanded}">
+                                                <Grid ColumnDefinitions="*,Auto">
+                                                    <Entry Style="{StaticResource SetupEntry}" Text="{Binding City}" MaxLength="120"
+                                                           Focused="OnCityFocused" Unfocused="OnCityUnfocused" TextChanged="OnCityTextChanged"
+                                                           Placeholder="{Binding [SetupCity], Source={x:Static services:LocalizationResourceManager.Instance}}" SemanticProperties.Description="{Binding [SetupCity], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                                    <ImageButton Grid.Column="1" WidthRequest="48" HeightRequest="48" Padding="13"
+                                                                 BackgroundColor="Transparent" IsVisible="{Binding CanRemove}"
+                                                                 Source="{AppThemeBinding Light=rev_delete.png, Dark=rev_delete_night.png}"
+                                                                 SemanticProperties.Description="{Binding [UxRemoveCity], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                                                 Command="{Binding RemoveSegmentCommand, Source={RelativeSource AncestorType={x:Type viewModels:BuilderSetupViewModel}}, x:DataType=viewModels:BuilderSetupViewModel}"
+                                                                 CommandParameter="{Binding .}" />
+                                                </Grid>
+                                                <VerticalStackLayout BindableLayout.ItemsSource="{Binding CitySuggestions}" SizeChanged="OnSuggestionsSizeChanged">
+                                                    <BindableLayout.ItemTemplate>
+                                                        <DataTemplate x:DataType="x:String">
+                                                            <Label Text="{Binding .}" Style="{StaticResource RevRow}" Padding="4,10" MinimumHeightRequest="48">
+                                                                <Label.GestureRecognizers>
+                                                                    <TapGestureRecognizer Tapped="OnCitySuggestionTapped" />
+                                                                </Label.GestureRecognizers>
+                                                            </Label>
+                                                        </DataTemplate>
+                                                    </BindableLayout.ItemTemplate>
+                                                </VerticalStackLayout>
+                                                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                                                    <VerticalStackLayout>
+                                                        <Label Text="{Binding [RevSetupFrom], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
+                                                        <DatePicker Date="{Binding StartsOn}" Style="{StaticResource SetupDate}" Format="dd/MM/yy"
+                                                                    SemanticProperties.Description="{Binding [RevSetupFrom], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                                    </VerticalStackLayout>
+                                                    <VerticalStackLayout Grid.Column="1">
+                                                        <Label Text="{Binding [RevSetupTo], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
+                                                        <DatePicker Date="{Binding EndsOn}" Style="{StaticResource SetupDate}" Format="dd/MM/yy"
+                                                                    SemanticProperties.Description="{Binding [RevSetupTo], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                                    </VerticalStackLayout>
+                                                </Grid>
+                                            </VerticalStackLayout>
+                                            <Button Text="{Binding HotelCaption}" Style="{StaticResource SetupChip}"
+                                                    Command="{Binding ToggleHotelCommand}" SemanticProperties.Hint="{Binding [SetupHotel], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                            <VerticalStackLayout Spacing="6" IsVisible="{Binding HotelExpanded}">
+                                                <Entry Text="{Binding HotelName}" Style="{StaticResource SetupEntry}" MaxLength="180"
+                                                       Placeholder="{Binding [SetupHotel], Source={x:Static services:LocalizationResourceManager.Instance}}" SemanticProperties.Description="{Binding [SetupHotel], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                                       Focused="OnSuggestionFocused" TextChanged="OnHotelTextChanged" />
+                                                <VerticalStackLayout BindableLayout.ItemsSource="{Binding HotelSuggestions}" SizeChanged="OnSuggestionsSizeChanged">
+                                                    <BindableLayout.ItemTemplate>
+                                                        <DataTemplate x:DataType="dto:PlaceSuggestionDto">
+                                                            <VerticalStackLayout Padding="4,10" Spacing="2" MinimumHeightRequest="48">
+                                                                <VerticalStackLayout.GestureRecognizers>
+                                                                    <TapGestureRecognizer Tapped="OnHotelSuggestionTapped" CommandParameter="{Binding .}" />
+                                                                </VerticalStackLayout.GestureRecognizers>
+                                                                <Label Text="{Binding Name}" Style="{StaticResource RevRow}" />
+                                                                <Label Text="{Binding Address}" Style="{StaticResource RevData}" />
+                                                                <Label Text="{Binding Provider}" Style="{StaticResource RevLabel}" />
+                                                            </VerticalStackLayout>
+                                                        </DataTemplate>
+                                                    </BindableLayout.ItemTemplate>
+                                                </VerticalStackLayout>
+                                                <Entry Text="{Binding HotelAddress}" Style="{StaticResource SetupEntry}" MaxLength="300"
+                                                       Placeholder="{Binding [SetupAddress], Source={x:Static services:LocalizationResourceManager.Instance}}" SemanticProperties.Description="{Binding [SetupAddress], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                                <Label IsVisible="{Binding HasHotelNotice}" Text="{Binding HotelNotice}" Style="{StaticResource RevData}" />
+                                            </VerticalStackLayout>
+                                            <VerticalStackLayout IsVisible="{Binding HasNextCity}" Spacing="8">
+                                                <Button Text="{Binding TransportCaption}" Style="{StaticResource SetupChip}"
+                                                        Command="{Binding ToggleTransportCommand}" SemanticProperties.Hint="{Binding [RevSetupMode], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                                <VerticalStackLayout IsVisible="{Binding TransportExpanded}" Spacing="6">
+                                                    <Label Text="{Binding [RevSetupMode], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
+                                                    <Picker Title="{Binding [RevSetupMode], Source={x:Static services:LocalizationResourceManager.Instance}}" ItemsSource="{Binding TransportChoices}"
+                                                            SelectedIndex="{Binding TransportIndex}" MinimumHeightRequest="48"
+                                                            TextColor="{DynamicResource RevInk}" FontFamily="Outfit" />
+                                                    <VerticalStackLayout IsVisible="{Binding HasTransport}" Spacing="8">
+                                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                                            <Label Style="{StaticResource RevData}" Text="{Binding [RevSetupTimed], Source={x:Static services:LocalizationResourceManager.Instance}}" VerticalOptions="Center" />
+                                                            <Switch Grid.Column="1" IsToggled="{Binding HasTimes}" OnColor="{DynamicResource RevAccent}"
+                                                                    MinimumHeightRequest="48" MinimumWidthRequest="48" SemanticProperties.Description="{Binding [RevSetupTimed], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                                        </Grid>
+                                                        <VerticalStackLayout IsVisible="{Binding HasTimes}" Spacing="8">
+                                                            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                                                                <VerticalStackLayout>
+                                                                    <Label Text="{Binding [SetupDeparture], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
+                                                                    <TimePicker Time="{Binding LeaveTime}" Format="HH:mm" MinimumHeightRequest="48"
+                                                                                TextColor="{DynamicResource RevInk}" SemanticProperties.Description="{Binding [SetupDeparture], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                                                </VerticalStackLayout>
+                                                                <VerticalStackLayout Grid.Column="1">
+                                                                    <Label Text="{Binding [SetupArrival], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
+                                                                    <TimePicker Time="{Binding ArriveTime}" Format="HH:mm" MinimumHeightRequest="48"
+                                                                                TextColor="{DynamicResource RevInk}" SemanticProperties.Description="{Binding [SetupArrival], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                                                </VerticalStackLayout>
+                                                            </Grid>
+                                                            <Label Style="{StaticResource RevData}"
+                                                                   Text="{Binding TransferInfo, Source={RelativeSource AncestorType={x:Type viewModels:BuilderSetupViewModel}}, x:DataType=viewModels:BuilderSetupViewModel}" />
+                                                        </VerticalStackLayout>
+                                                    </VerticalStackLayout>
+                                                </VerticalStackLayout>
+                                            </VerticalStackLayout>
                                         </VerticalStackLayout>
-                                    </VerticalStackLayout>
-                                    <Entry MinimumHeightRequest="48" Grid.Row="5" Grid.ColumnSpan="2" Placeholder="{Binding [SetupAddress], Source={x:Static services:LocalizationResourceManager.Instance}}" Text="{Binding HotelAddress}" />
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </BindableLayout.ItemTemplate>
+                                    </Grid>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                        <Button Text="{Binding [SetupAddCity], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding AddSegmentCommand}"
+                                Style="{StaticResource RevTextButton}" TextTransform="None" CharacterSpacing="0"
+                                FontSize="16" HorizontalOptions="Start" TextColor="{DynamicResource RevAccent}" Padding="0,6" />
+                        <Label Style="{StaticResource RevData}" Text="{Binding [RevSetupReview], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                    </VerticalStackLayout>
                 </VerticalStackLayout>
-                <Button LineBreakMode="WordWrap" Text="{Binding [SetupAddCity], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding AddSegmentCommand}" Style="{StaticResource GhostButton}" />
-                <Border IsVisible="{Binding HasError}" Style="{StaticResource ErrorPanel}">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                        <Label x:Name="ValidationMessage" Text="{Binding ErrorMessage}" VerticalTextAlignment="Center" />
-                        <Button LineBreakMode="WordWrap" Grid.Column="1"
-                                Text="{Binding [SetupRetry], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                Command="{Binding RetryCommand}"
-                                IsEnabled="{Binding IsNotBusy}"
-                                Style="{StaticResource GhostButton}"
-                                FontSize="12"
-                                Padding="10,6"
-                                MinimumHeightRequest="48" />
-                    </Grid>
-                </Border>
-                <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
-                <Label Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}" FontSize="13" TextColor="#6E675F" />
+                <Label IsVisible="{Binding IsSaved}" Text="{Binding [RevSetupSaved], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevRow}" />
+                <VerticalStackLayout IsVisible="{Binding HasError}" Spacing="6">
+                    <Label x:Name="ValidationMessage" Text="{Binding ErrorMessage}" Style="{StaticResource RevData}" TextColor="{DynamicResource RevError}" />
+                    <Button Text="{Binding [SetupRetry], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding RetryCommand}"
+                            Style="{StaticResource RevTextButton}" IsEnabled="{Binding IsNotBusy}"
+                            IsVisible="{Binding CanChangeTrip}" HorizontalOptions="Start" />
+                </VerticalStackLayout>
             </VerticalStackLayout>
         </ScrollView>
-        <Grid Grid.Row="1" Padding="20,12" ColumnDefinitions="*,*" ColumnSpacing="12" BackgroundColor="#FFFDF9">
-            <Button LineBreakMode="WordWrap" Text="{Binding [CommonCancel], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding CancelCommand}" Style="{StaticResource GhostButton}" />
-            <Button LineBreakMode="WordWrap" Grid.Column="1" Text="{Binding PrimaryButtonText}" Command="{Binding SaveSetupCommand}" IsEnabled="{Binding IsNotBusy}" />
+        <Grid Grid.Row="1" RowDefinitions="Auto,Auto" Padding="24,8,24,16" RowSpacing="6" BackgroundColor="{DynamicResource RevBase}">
+            <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" Color="{DynamicResource RevAccent}" />
+            <Button Grid.Row="1" Text="{Binding PrimaryButtonText}" Style="{StaticResource RevPrimary}"
+                    Command="{Binding SaveSetupCommand}" IsEnabled="{Binding IsNotBusy}" />
         </Grid>
     </Grid>
 </ContentPage>

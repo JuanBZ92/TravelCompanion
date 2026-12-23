@@ -13,16 +13,20 @@ public sealed class MobileSyncStateStore(
     private readonly object _checkLock = new();
     // Checks and local acknowledgements share one cache entry. Only serialize the disk update.
     private readonly SemaphoreSlim _entryWrites = new(1, 1);
-    private Task<MobileSyncComparison?>? _checkTask;
+    internal sealed record SyncCheck(MobileSyncComparison Comparison, bool Revalidated, long ContextVersion);
+    private Task<SyncCheck?>? _checkTask;
     private string? _checkKey;
     private bool _checkForce;
 
     public async Task<MobileSyncComparison?> CheckAsync(
         bool force = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        (await CheckWithStatusAsync(force, cancellationToken).ConfigureAwait(false))?.Comparison;
+
+    internal async Task<SyncCheck?> CheckWithStatusAsync(bool force, CancellationToken cancellationToken)
     {
         var context = CaptureContext();
-        Task<MobileSyncComparison?> checkTask;
+        Task<SyncCheck?> checkTask;
         var forceFollowUp = false;
         lock (_checkLock)
         {
@@ -42,10 +46,10 @@ public sealed class MobileSyncStateStore(
             checkTask = _checkTask;
         }
 
-        MobileSyncComparison? comparison;
+        SyncCheck? check;
         try
         {
-            comparison = await checkTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+            check = await checkTask.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -63,9 +67,9 @@ public sealed class MobileSyncStateStore(
             }
         }
 
-        return forceFollowUp
-            ? await CheckAsync(force: true, cancellationToken).ConfigureAwait(false)
-            : comparison;
+        return forceFollowUp && check is { Revalidated: false } && IsCurrent(context)
+            ? await CheckWithStatusAsync(force: true, cancellationToken).ConfigureAwait(false)
+            : check;
     }
 
     internal Task AcknowledgeItineraryVersionAsync(
@@ -117,8 +121,15 @@ public sealed class MobileSyncStateStore(
     {
         var context = CaptureContext();
         var cached = await offlineCacheService.GetAsync<MobileSyncCacheEntry>(context.CacheKey, cancellationToken);
-        return IsCurrent(context) ? cached?.Value.State : null;
+        return IsCurrent(context) && cached is not null ? FilterCachedFeatures(cached.Value.State) : null;
     }
+
+    private bool MatchesFeatures(MobileSyncStateDto state) => state.Features is null
+        ? !sessionService.HasFeatureSettings
+        : sessionService.HasFeatureSettings && state.Features == sessionService.Features;
+
+    private MobileSyncStateDto FilterCachedFeatures(MobileSyncStateDto state) =>
+        MatchesFeatures(state) ? state : state with { Features = null };
 
     public async Task<OfflineCacheMetadata> CreateCacheMetadataAsync(
         string dataScope,
@@ -142,7 +153,7 @@ public sealed class MobileSyncStateStore(
             ResolveDataVersion(dataScope, state) ?? fallbackDataVersion);
     }
 
-    private async Task<MobileSyncComparison?> CheckCoreAsync(
+    private async Task<SyncCheck?> CheckCoreAsync(
         SyncContext context,
         bool force,
         CancellationToken cancellationToken)
@@ -151,29 +162,30 @@ public sealed class MobileSyncStateStore(
             .GetAsync<MobileSyncCacheEntry>(context.CacheKey, cancellationToken)
             .ConfigureAwait(false);
         if (!IsCurrent(context)) return null;
-        if (!force && cached is not null && DateTimeOffset.UtcNow - cached.Value.CheckedAtUtc < BackgroundCheckInterval)
+        var matchesAccess = sessionService.HasKnownValidAccess && cached is not null && MatchesFeatures(cached.Value.State);
+        if (!force && matchesAccess && cached is not null && DateTimeOffset.UtcNow - cached.Value.CheckedAtUtc < BackgroundCheckInterval)
         {
-            return cached.Value.Compare(cached.Value.State);
+            return new(cached.Value.Compare(cached.Value.State), false, context.ContextVersion);
         }
 
         var token = await sessionService.GetTokenAsync().ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(token) || !IsCurrent(context)) return null;
         var result = await apiClient
-            .GetMobileSyncStateAsync(token, cached?.Value.ETag, cancellationToken)
+            .GetMobileSyncStateAsync(token, matchesAccess ? cached?.Value.ETag : null, cancellationToken)
             .ConfigureAwait(false);
         if (!IsCurrent(context)) return null;
         if (result.Status is ApiCallStatus.Unauthorized or ApiCallStatus.Forbidden)
         {
             if (result.Status == ApiCallStatus.Unauthorized)
                 sessionService.ExpireIfCurrent(context.ContextVersion);
+            else
+                sessionService.HideFeaturesIfCurrent(context.ContextVersion);
             return null;
         }
         if (result is { Status: ApiCallStatus.Success, NotModified: false, State: { } state })
         {
-            sessionService.ApplySyncState(state);
-            // ApplyTrialAccess advances the session version even for the same trip.
-            if (state.TrialAccess?.IsTrial == true)
-                context = context with { ContextVersion = context.ContextVersion + 1 };
+            if (sessionService.TryApplySyncState(state, context.ContextVersion, context.AccessDenials) is not { } applied) return null;
+            context = context with { ContextVersion = applied };
         }
 
         await _entryWrites.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -186,15 +198,17 @@ public sealed class MobileSyncStateStore(
             if (result.Status != ApiCallStatus.Success)
             {
                 logger.LogInformation("Sync-state check kept cached content. Status={Status}.", result.Status);
-                return latest is null ? null
-                    : new MobileSyncComparison(latest.State, latest.State, false, false, false, false, false, false);
+                if (latest is null) return null;
+                var fallback = FilterCachedFeatures(latest.State);
+                return new(new MobileSyncComparison(fallback, fallback, false, false, false, false, false, false),
+                    false, context.ContextVersion);
             }
 
             MobileSyncCacheEntry entry;
             if (result.NotModified)
             {
-                if (latest is null) return null;
-                if (latest.ETag != cached?.Value.ETag) return latest.Compare(latest.State);
+                if (!matchesAccess || latest is null || cached?.Value.ETag is null) return null;
+                if (latest.ETag != cached.Value.ETag) return new(latest.Compare(latest.State), true, context.ContextVersion);
                 entry = latest with { CheckedAtUtc = DateTimeOffset.UtcNow, ETag = result.ETag ?? latest.ETag };
             }
             else
@@ -214,29 +228,28 @@ public sealed class MobileSyncStateStore(
             }
             await offlineCacheService.SaveAsync(context.CacheKey, entry,
                 CreateSyncMetadata(context, entry.State), cancellationToken).ConfigureAwait(false);
-            return entry.Compare(latest?.State);
+            return IsCurrent(context) ? new(entry.Compare(latest?.State), true, context.ContextVersion) : null;
         }
         finally { _entryWrites.Release(); }
     }
 
     private SyncContext CaptureContext()
     {
+        var contextVersion = sessionService.ContextVersion;
+        var denials = sessionService.AccessDenials;
         var userId = sessionService.CurrentUserId;
         var tripId = sessionService.CurrentTripId;
-        var contextVersion = sessionService.ContextVersion;
-        var cacheKey = GetCacheKey(userId, tripId);
-        return new SyncContext(userId, tripId, contextVersion, cacheKey, $"{contextVersion}:{userId}:{tripId}");
+        var cacheKey = GetCacheKey();
+        return new SyncContext(userId, tripId, contextVersion, denials, cacheKey, $"{contextVersion}:{denials}:{cacheKey}");
     }
 
     private bool IsCurrent(SyncContext context) =>
         context.ContextVersion == sessionService.ContextVersion
+        && context.AccessDenials == sessionService.AccessDenials
         && context.UserId == sessionService.CurrentUserId
         && context.TripId == sessionService.CurrentTripId;
 
-    private string GetCacheKey() => GetCacheKey(sessionService.CurrentUserId, sessionService.CurrentTripId);
-
-    private static string GetCacheKey(Guid? userId, Guid? tripId) =>
-        $"mobile-sync-state-v1-{userId?.ToString() ?? "anonymous"}-{tripId?.ToString() ?? "auto"}";
+    private string GetCacheKey() => $"mobile-sync-state-v2-{sessionService.SyncScope}";
 
     private static OfflineCacheMetadata CreateSyncMetadata(SyncContext context, MobileSyncStateDto state) => new(
         context.UserId,
@@ -262,5 +275,5 @@ public sealed class MobileSyncStateStore(
         };
     }
 
-    private sealed record SyncContext(Guid? UserId, Guid? TripId, long ContextVersion, string CacheKey, string Key);
+    private sealed record SyncContext(Guid? UserId, Guid? TripId, long ContextVersion, long AccessDenials, string CacheKey, string Key);
 }

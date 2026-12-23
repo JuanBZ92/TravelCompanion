@@ -21,6 +21,53 @@ public sealed partial class FreeMapViewModel(
     private static string Text(string key) => LocalizationResourceManager.Instance[key];
 
     public ObservableCollection<FreeMapCityDto> Cities { get; } = [];
+    // The cover page only needs the public counts. Defer the preview until a city is chosen.
+    internal Task LoadCityIndexAsync(bool refresh)
+    {
+        if (_loadedContext != freeMapStore.ContextKey)
+        {
+            ResetForNewSession();
+            _loadedContext = freeMapStore.ContextKey;
+        }
+        return LoadAsync(async ct =>
+        {
+            var context = freeMapStore.ContextKey;
+            var cached = await freeMapStore.GetCachedCitiesAsync(ct);
+            if (context != freeMapStore.ContextKey || ct.IsCancellationRequested) return;
+            var cities = UsableCities(cached?.Value);
+            if (cities.Length > 0) ApplyCities(cities, SelectedCity?.Slug);
+            if (refresh || cities.Length == 0 || cities.Any(c => c.PlaceCount is null)
+                || cached is not null && DateTimeOffset.UtcNow - cached.SavedAt > TimeSpan.FromMinutes(5))
+                await RefreshCitiesAsync(ct);
+            if (!ct.IsCancellationRequested && context == freeMapStore.ContextKey && Cities.Count == 0)
+                throw new InvalidOperationException(Text("MapNoCities"));
+        });
+    }
+
+    internal void ExploreCity(FreeMapCityDto city)
+    {
+        if (_loadedContext != freeMapStore.ContextKey || !Cities.Contains(city)) return;
+        if (SelectedCity != city) SelectedCity = city;
+        else if (Preview?.City.Slug != city.Slug || !freeMapStore.HasFreshSnapshot(city.Slug))
+            _ = LoadSelectedCityAsync(city);
+    }
+
+    internal async Task RefreshCitiesAsync(CancellationToken cancellationToken)
+    {
+        var context = freeMapStore.ContextKey;
+        var token = await RequireTokenAsync(cancellationToken);
+        var remote = await freeMapStore.RefreshCitiesAsync(token, cancellationToken);
+        if (context != freeMapStore.ContextKey || cancellationToken.IsCancellationRequested) return;
+        if (remote is null)
+        {
+            if (Cities.Count == 0) throw new InvalidOperationException(Text("MapLoadError"));
+            return;
+        }
+        var cities = UsableCities(remote);
+        if (cities.SequenceEqual(Cities)) return;
+        if (Preview is not null && !cities.Any(city => city.Slug == Preview.City.Slug)) Preview = null;
+        ApplyCities(cities, SelectedCity?.Slug);
+    }
 
     public FreeMapCityDto? SelectedCity
     {

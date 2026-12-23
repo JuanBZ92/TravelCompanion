@@ -10,12 +10,15 @@ public sealed class ReservationDocumentLinkStore(OfflineCacheService cache, Auth
         && sessions.CurrentTripId is { } trip ? (user, trip) : throw new UnauthorizedAccessException();
     private static string Key((Guid User, Guid Trip) scope) => $"document-links-{scope.User:N}-{scope.Trip:N}";
 
-    public async Task<ReservationDocumentLink?> GetAsync(Guid reservationId, CancellationToken ct = default)
+    public async Task<ReservationDocumentLink?> GetAsync(Guid reservationId, CancellationToken ct = default) =>
+        (await ListAsync(ct)).FirstOrDefault(link => link.ReservationId == reservationId);
+
+    internal async Task<IReadOnlyList<ReservationDocumentLink>> ListAsync(CancellationToken ct)
     {
         var scope = Scope();
         var links = (await cache.GetAsync<List<ReservationDocumentLink>>(Key(scope), cancellationToken: ct))?.Value ?? [];
         if (Scope() != scope) throw new OperationCanceledException("The active trip changed.");
-        return links.FirstOrDefault(link => link.ReservationId == reservationId);
+        return links;
     }
 
     public async Task SetAsync(ReservationDocumentLink link, CancellationToken ct = default)
@@ -29,6 +32,27 @@ public sealed class ReservationDocumentLinkStore(OfflineCacheService cache, Auth
             var links = (await cache.GetAsync<List<ReservationDocumentLink>>(Key(scope), cancellationToken: ct))?.Value ?? [];
             if (Scope() != scope) throw new OperationCanceledException("The active trip changed.");
             await cache.SaveAsync(Key(scope), links.Where(item => item.ReservationId != link.ReservationId).Append(link).ToList(), ct);
+        }
+        finally { _gate.Release(); }
+    }
+
+    internal async Task UpdateIncludedAsync((Guid User, Guid Trip) expected,
+        IReadOnlyDictionary<string, Shared.Dtos.TravelDocumentDto> replacements, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (Scope() != expected) throw new OperationCanceledException();
+            var before = await ListAsync(ct);
+            var updated = new List<ReservationDocumentLink>();
+            foreach (var link in before)
+            {
+                if (link.CuratedUrl is null) updated.Add(link);
+                else if (replacements.TryGetValue(link.CuratedUrl, out var document))
+                    updated.Add(link with { CuratedUrl = document.FileUrl, Title = document.Title });
+            }
+            if (Scope() != expected || !sessions.HasCuratedDocs) throw new OperationCanceledException();
+            if (!before.SequenceEqual(updated)) await cache.SaveAsync(Key(expected), updated, ct);
         }
         finally { _gate.Release(); }
     }

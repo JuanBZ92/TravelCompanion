@@ -7,6 +7,209 @@ namespace TravelCompanion.Mobile.Tests;
 [Collection("Free map session")]
 public sealed class ExpenseStoreTests
 {
+    private static ExpenseDto UnconvertedYen(Guid trip) => Item(trip) with
+    {
+        Amount = 3400m, ActivityId = Guid.NewGuid(), Category = ExpenseCategory.Activities,
+        Date = new(2026, 12, 25), Rate = null, RateDate = null, RateSource = null
+    };
+
+    private static void AssertYen(ExpenseBook book, ExpenseDto original)
+    {
+        var summary = ExpenseSummary.Build(book, original.TripId, original.Date, true);
+        var row = Assert.Single(summary.Rows);
+        Assert.Equal(original.Id, row.Value.Id);
+        Assert.Equal(original.ActivityId, row.Value.ActivityId);
+        Assert.False(row.Conflict || row.NeedsEdit);
+        Assert.Equal(3400m, summary.Total);
+        Assert.Equal(3400m, summary.TripTotal);
+        Assert.Equal(0, summary.PendingConversions);
+        Assert.Equal(0, summary.PendingTripConversions);
+        Assert.Equal("JPY", summary.Breakdown!.Currency);
+        Assert.Equal(new ExpenseDayTotal(original.Date, 3400m, 0), Assert.Single(summary.Breakdown.Days));
+        Assert.Equal(new ExpenseCategoryTotal(ExpenseCategory.Activities, 3400m, 0), Assert.Single(summary.Breakdown.Categories));
+        var detail = ExpenseSummary.InCurrency(row.Value, "JPY");
+        Assert.Equal("identity", detail.RateSource);
+        Assert.Equal(original.Date, detail.RateDate);
+        Assert.Equal(3400m, ExpensePolicy.Converted(detail));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Switch_to_expense_currency_counts_the_reservation_before_sync_and_does_not_duplicate_on_retry(bool localOnly)
+    {
+        var sessions = new AuthSessionService();
+        var disk = new OfflineCacheService();
+        var api = new TravelCompanionApiClient();
+        try
+        {
+            await sessions.SaveAsync(SyncSession());
+            var store = new ExpenseStore(disk, sessions, api);
+            var scope = store.Scope();
+            var item = UnconvertedYen(scope.TripId) with { Revision = localOnly ? 0 : 1 };
+            if (localOnly) await store.SaveAsync(scope, item, null, 0);
+            else await disk.SaveAsync($"personal-expenses-{scope.UserId}-{scope.TripId}",
+                new ExpenseBook(new("EUR", null, 0, Guid.Empty), [new(item)]));
+            var before = await store.ReadAsync(scope);
+            Assert.Equal(1, ExpenseSummary.Build(before, scope.TripId, null, true).PendingConversions);
+            var originalRequest = Assert.Single(before.Items).Pending;
+            await store.SaveBudgetAsync(scope, before.Settings, "JPY", 20000m);
+            AssertYen(await store.ReadAsync(scope), item);
+            var settings = new ExpenseSettingsDto("JPY", 20000m, 1, Guid.NewGuid());
+            var server = item with { Rate = 1m, RateSource = "identity", RateDate = item.Date, BaseCurrency = "JPY",
+                Revision = item.Revision + 1, MutationId = originalRequest?.MutationId ?? Guid.Empty };
+            var attempts = new List<Guid>();
+            var budgets = 0;
+            api.SaveExpenseSettings = request =>
+            {
+                budgets++;
+                settings = settings with { MutationId = request.MutationId };
+                return Task.FromResult<ExpenseSettingsDto?>(settings);
+            };
+            api.FetchRate = () => throw new InvalidOperationException("Identity conversion does not use a provider");
+            api.SaveExpense = (id, request) =>
+            {
+                Assert.True(localOnly);
+                Assert.Equal(item.Id, id);
+                Assert.Equal(originalRequest!.MutationId, request.MutationId);
+                Assert.Equal(settings.Revision, request.SettingsRevision);
+                Assert.Null(request.CachedRate);
+                ExpensePolicy.Validate(request);
+                attempts.Add(request.MutationId);
+                if (attempts.Count == 1) throw new HttpRequestException("Acknowledgement lost");
+                return Task.FromResult(new SaveExpenseResult(true, server));
+            };
+            api.FetchExpenses = () => throw new HttpRequestException("Offline after settings update");
+            Assert.Equal(ExpenseSyncStatus.Offline, await store.SynchronizeAsync(scope));
+            var reopened = new ExpenseStore(disk, sessions, api);
+            AssertYen(await reopened.ReadAsync(scope), item);
+            api.FetchExpenses = () => Task.FromResult(new ExpensesDto(settings, [server], true, "Asia/Tokyo", []));
+            Assert.Equal(ExpenseSyncStatus.Synced, await reopened.SynchronizeAsync(scope));
+            await reopened.ReplayPendingAsync(default);
+            var saved = await reopened.ReadAsync(scope);
+            AssertYen(saved, item);
+            Assert.Equal(server, Assert.Single(saved.Items).Value);
+            Assert.Null(saved.Items[0].Pending);
+            Assert.Equal(1, budgets);
+            Assert.Equal(localOnly ? 2 : 0, attempts.Count);
+            Assert.Equal(localOnly ? 1 : 0, attempts.Distinct().Count());
+        }
+        finally { sessions.Clear(); }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reopen_recovers_only_a_generated_identity_quote_not_a_real_rejected_edit(bool generated)
+    {
+        var sessions = new AuthSessionService();
+        var disk = new OfflineCacheService();
+        var api = new TravelCompanionApiClient();
+        try
+        {
+            await sessions.SaveAsync(SyncSession());
+            var store = new ExpenseStore(disk, sessions, api);
+            var scope = store.Scope();
+            var item = UnconvertedYen(scope.TripId) with { Revision = 1 };
+            var settings = new ExpenseSettingsDto("JPY", null, 1, Guid.NewGuid());
+            var retry = new SaveExpenseRequest(item.Amount, item.Currency, item.Date, item.Category, item.Concept,
+                item.ActivityId, null, 1, 1, Guid.NewGuid(),
+                CachedRate: generated ? new("JPY", "JPY", 1m, item.Date, "identity") : null);
+            await disk.SaveAsync($"personal-expenses-{scope.UserId}-{scope.TripId}",
+                new ExpenseBook(settings, [new(item, retry, NeedsEdit: true)]));
+            var server = item with { Revision = 2, Rate = 1m, RateDate = item.Date, RateSource = "identity", BaseCurrency = "JPY" };
+            api.SaveExpense = (_, _) => throw new InvalidOperationException("Do not repeat a rejected write");
+            api.FetchRate = () => throw new InvalidOperationException("Do not look up an identity quote");
+            api.FetchExpenses = () => Task.FromResult(new ExpensesDto(settings, [server], true, "Asia/Tokyo", []));
+            var local = await store.ReadAsync(scope);
+            if (generated) AssertYen(local, item);
+            await store.SyncAsync(scope);
+            var updated = await new ExpenseStore(disk, sessions, api).ReadAsync(scope);
+            var saved = Assert.Single(updated.Items);
+            Assert.Equal(!generated, saved.NeedsEdit);
+            Assert.Equal(generated ? null : retry, saved.Pending);
+            Assert.Equal(generated ? server : item, saved.Value);
+            if (generated) AssertYen(updated, item);
+        }
+        finally { sessions.Clear(); }
+    }
+
+    [Fact]
+    public async Task Free_initial_currency_is_yen_once_and_never_replaces_chosen_currency_or_budget()
+    {
+        var sessions = new AuthSessionService();
+        var api = new TravelCompanionApiClient { FetchExpenses = () => throw new InvalidOperationException("Free is local") };
+        var store = new ExpenseStore(new(), sessions, api);
+        try
+        {
+            await sessions.SaveAsync(Session());
+            var scope = store.Scope();
+            Assert.Equal(ExpenseSyncStatus.LocalOnly, await store.SynchronizeAsync(scope));
+            await store.InitializeCurrencyAsync(scope);
+            var book = await store.ReadAsync(scope);
+            Assert.Equal("JPY", ExpenseSummary.Effective(book).Settings.Currency);
+            await store.InitializeCurrencyAsync(scope);
+            Assert.Equal(book.PendingSettings, (await store.ReadAsync(scope)).PendingSettings);
+            await store.SaveAsync(scope, Item(scope.TripId) with { BaseCurrency = "JPY", Rate = 1m }, null, 0);
+            await store.SaveBudgetAsync(scope, book.Settings, "JPY", 20000m);
+            Assert.Equal(20000m, ExpenseSummary.Effective(await store.ReadAsync(scope)).Settings.Budget);
+            await sessions.SaveAsync(Session());
+            scope = store.Scope();
+            book = await store.ReadAsync(scope);
+            await store.SaveBudgetAsync(scope, book.Settings, "USD", 145.50m);
+            await store.InitializeCurrencyAsync(scope);
+            var choice = ExpenseSummary.Effective(await store.ReadAsync(scope));
+            Assert.Equal("USD", choice.Settings.Currency);
+            Assert.Equal(145.50m, choice.Settings.Budget);
+        }
+        finally { sessions.Clear(); }
+    }
+
+    [Fact]
+    public async Task Failed_sync_retries_the_original_mutation_and_refuses_a_receipt_from_another_trip()
+    {
+        var sessions = new AuthSessionService();
+        var api = new TravelCompanionApiClient();
+        var store = new ExpenseStore(new(), sessions, api);
+        try
+        {
+            await sessions.SaveAsync(SyncSession());
+            var scope = store.Scope();
+            var item = Item(scope.TripId);
+            await store.SaveAsync(scope, item, null, 0);
+            var pending = Assert.Single((await store.ReadAsync(scope)).Items).Pending!;
+            var attempts = new List<Guid>();
+            api.SaveExpense = (_, request) =>
+            {
+                attempts.Add(request.MutationId);
+                if (attempts.Count == 1) throw new HttpRequestException("offline");
+                return Task.FromResult(new SaveExpenseResult(true, item with
+                {
+                    TripId = attempts.Count == 2 ? Guid.NewGuid() : scope.TripId,
+                    Revision = 1, MutationId = request.MutationId
+                }));
+            };
+            api.FetchExpenses = () => Task.FromResult(new ExpensesDto(new("EUR", null, 0, Guid.Empty), [], true, "Asia/Tokyo", []));
+            Assert.Equal(ExpenseSyncStatus.Offline, await store.SynchronizeAsync(scope));
+            Assert.Equal(ExpenseSyncStatus.Denied, await store.SynchronizeAsync(scope));
+            var local = await store.ReadAsync(scope);
+            Assert.Equal(pending, Assert.Single(local.Items).Pending);
+            Assert.Equal(scope.TripId, local.Items[0].Value.TripId);
+            Assert.Equal(ExpenseSyncStatus.Synced, await store.SynchronizeAsync(scope));
+            var latest = await store.ReadAsync(scope);
+            Assert.Null(Assert.Single(latest.Items).Pending);
+            Assert.Equal(3, attempts.Count);
+            Assert.All(attempts, id => Assert.Equal(pending.MutationId, id));
+            Assert.True(store.CanUsePremiumOffline(scope, latest));
+            api.FetchExpenses = () => Task.FromResult(new ExpensesDto(new("EUR", null, 0, Guid.Empty),
+                [Item(Guid.NewGuid())], true, "Asia/Tokyo", []));
+            Assert.Equal(ExpenseSyncStatus.Denied, await store.SynchronizeAsync(scope));
+            Assert.False(store.CanUsePremiumOffline(scope, latest));
+            Assert.Single((await store.ReadAsync(scope)).Items);
+        }
+        finally { sessions.Clear(); }
+    }
+
     [Theory]
     [InlineData(System.Net.HttpStatusCode.Forbidden)]
     [InlineData(System.Net.HttpStatusCode.Unauthorized)]

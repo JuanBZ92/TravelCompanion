@@ -16,7 +16,9 @@ public sealed partial class ItineraryItemEditorViewModel(
     MapViewModel mapViewModel,
     BuilderTripStore builderTripStore,
     DayPlannerStore drafts,
-    ILocalReservationNotifications notifications) : ViewModelBase
+    ILocalReservationNotifications notifications,
+    FavoritesService? favorites = null,
+    TimeProvider? clock = null) : ViewModelBase
 {
     private RecommendationDto? _recommendation;
     private DateTime _date = DateTime.Today;
@@ -100,15 +102,16 @@ public sealed partial class ItineraryItemEditorViewModel(
     public bool IsNewItem => _existingItem is null;
     public bool IsExistingItem => _existingItem is not null;
     [RelayCommand]
-    private async Task OpenJournalAsync()
+    private async Task OpenJournalAsync(CancellationToken ct)
     {
         if (_existingItem is null) return;
         var store = MauiProgram.Services.GetRequiredService<JournalStore>();
         var scope = store.Scope();
-        var entries = await store.LoadAsync(scope, [_existingItem], false, default);
-        var memory = entries.FirstOrDefault(x => x.Note.ActivityId == _existingItem.Id)
-            ?? new JournalMemory(new(_existingItem.Id, scope.TripId, _existingItem.Title, _existingItem.City,
-                _existingItem.Date, "", 0, DateTimeOffset.UtcNow));
+        var item = _existingItem;
+        JournalMemory memory;
+        try { memory = await store.OpenActivityAsync(scope, item, ct); }
+        catch (OperationCanceledException) { return; }
+        if (!store.IsCurrent(scope) || !ReferenceEquals(item, _existingItem)) return;
         await Shell.Current.Navigation.PushModalAsync(new Pages.JournalMemoryPage(scope, memory, _existingItem));
     }
     private IReadOnlyList<BuilderTripSetupSegmentDto> _segments = [];
@@ -214,6 +217,7 @@ public sealed partial class ItineraryItemEditorViewModel(
                 CancelPlaceSearch();
                 RefreshCurrentCity();
                 RefreshReminderPreview();
+                if (IsPlaceSheet) RefreshSlots();
             }
         }
     }
@@ -311,6 +315,7 @@ public sealed partial class ItineraryItemEditorViewModel(
 
         if (suggestedStartTime.HasValue)
         {
+            UseExactTime = true;
             Time = suggestedStartTime.Value.ToTimeSpan();
             SelectPeriod(PeriodAt(suggestedStartTime.Value.Hour));
         }
@@ -564,6 +569,7 @@ public sealed partial class ItineraryItemEditorViewModel(
     [RelayCommand]
     private Task SaveAsync() => LoadAsync(async ct =>
     {
+        if (_closed || IsPlaceSheet && !PlaceSessionCurrent) return;
         if (string.IsNullOrWhiteSpace(TitleText))
         {
             ErrorMessage = LocalizationResourceManager.Instance["ItemNameRequired"];
@@ -583,7 +589,8 @@ public sealed partial class ItineraryItemEditorViewModel(
             ErrorMessage = LocalizationResourceManager.Instance["ItemUnknownTimeZone"];
             return;
         }
-        var periodKey = IsTransfer ? PeriodAt(Time.Hours) : PeriodKeys[_selectedPeriodIndex];
+        var periodKey = IsPlaceSheet ? PlacePeriod(Time.Hours)
+            : IsTransfer ? PeriodAt(Time.Hours) : PeriodKeys[_selectedPeriodIndex];
         Guid? recommendationId = _selectedCatalogId ?? (_recommendation is not null && _recommendation.Id != Guid.Empty
             ? _recommendation.Id
             : _placeWasChanged ? null : _existingItem?.RecommendationId);
@@ -621,13 +628,15 @@ public sealed partial class ItineraryItemEditorViewModel(
             _revision, _existingItem is null ? string.Empty : Guid.NewGuid().ToString("N"),
             Flexibility: IsTransfer ? ItineraryFlexibility.FixedByTraveler : _flexibility, DurationMinutes: duration,
             ReminderEnabled: UseExactTime && ReminderEnabled, TimeZoneId: UseExactTime ? ReservationTimeZone : null,
-            PreservePersonalNotes: _existingItem is not null, TransferDestinationCity: IsTransfer ? _transferRoute[1] : null);
+            PreservePersonalNotes: _existingItem is not null, TransferDestinationCity: IsTransfer ? _transferRoute[1] : null)
+            { ExpectedTripId = sessionService.CurrentTripId };
+        if (IsPlaceSheet && !ValidateSlot(mutation)) return;
         var editing = _existingItem?.Id;
         ItineraryItemMutationResponse? result;
         try
         {
             result = await _editorContext.SubmitAsync(mutation, editing is null, sessionService, drafts,
-                SaveMutationAsync, () => Shell.Current.DisplayAlertAsync(
+                SaveMutationAsync, () => IsPlaceSheet ? Task.FromResult(false) : Shell.Current.DisplayAlertAsync(
                     LocalizationResourceManager.Instance["CalendarOverlapTitle"],
                     string.Format(CultureInfo.CurrentUICulture,
                         LocalizationResourceManager.Instance["CalendarOverlapMessage"], mutation.Title),
@@ -640,13 +649,33 @@ public sealed partial class ItineraryItemEditorViewModel(
                 ErrorMessage = LocalizationResourceManager.Instance["ItemCreationStorageFailed"];
             return;
         }
-        if (version != sessionService.ContextVersion || !_editorContext.IsCurrent(version) || result?.HasOverlap == true) return;
+        catch (Exception ex) when (IsPlaceSheet && _attempt is not null && IsConnectionError(ex))
+        {
+            if (PlaceSessionCurrent && !ct.IsCancellationRequested) ErrorMessage = Text("VisitPending");
+            return;
+        }
+        bool Current() => !_closed && !ct.IsCancellationRequested && version == sessionService.ContextVersion
+            && _editorContext.IsCurrent(version) && sessionService.CanEditItinerary && !sessionService.MustChangePassword
+            && mutation.ExpectedTripId == sessionService.CurrentTripId && (!IsPlaceSheet || PlaceSessionCurrent);
+        if (!Current()) return;
+        if (IsPlaceSheet && result is null)
+        {
+            ErrorMessage ??= Text(_attempt is not null ? "VisitPending" : "ItemSaveFailed");
+            return;
+        }
+        if (IsPlaceSheet && result is { Success: false })
+        {
+            await ReloadSlotsAsync(ct);
+            if (Current()) ErrorMessage = Text(result.HasOverlap ? "VisitSlotTaken" : "VisitScheduleChanged");
+            return;
+        }
+        if (result?.HasOverlap == true) return;
 
         if (result is null || !result.Success)
         {
             if (result is not null && result.Revision != _revision)
             {
-                var currentSchedule = await apiClient.GetScheduleAsync(token, ct);
+                var currentSchedule = (await apiClient.GetBuilderTripSetupAsync(token, ct))?.Schedule;
                 if (!_editorContext.IsCurrent(sessionService.ContextVersion)) return;
                 if (currentSchedule is not null)
                 {
@@ -664,19 +693,46 @@ public sealed partial class ItineraryItemEditorViewModel(
             ErrorMessage = string.IsNullOrWhiteSpace(result?.Message) ? LocalizationResourceManager.Instance["ItemSaveFailed"] : result.Message;
             return;
         }
+        if (IsPlaceSheet && (result.Item is null || result.Item.Id == Guid.Empty || !result.Item.IsTravelerOwned))
+        {
+            ErrorMessage = Text("ItemSaveFailed");
+            return;
+        }
         _revision = result.Revision;
         var savedVersion = sessionService.ContextVersion;
         await bootstrapStore.ApplyConfirmedAsync(savedVersion, result.Revision, async () =>
         {
             await todayStore.InvalidateAllAsync();
-            if (savedVersion != sessionService.ContextVersion || result.Item is null
-                || !await bootstrapStore.UpsertScheduleItemAsync(result.Item, result.Revision, ct)
-                || savedVersion != sessionService.ContextVersion) return false;
+            if (!Current() || result.Item is null) return false;
+            if (result.CreationRevision is { } created && created != result.Revision)
+            {
+                var latest = (await apiClient.GetBuilderTripSetupAsync(token, ct))?.Schedule;
+                if (!Current() || latest is null || latest.TripId != mutation.ExpectedTripId || latest.Revision < result.Revision
+                    || !await bootstrapStore.ReplaceScheduleAsync(latest, ct)) return false;
+            }
+            else if (!await bootstrapStore.UpsertScheduleItemAsync(result.Item, result.Revision, ct)) return false;
+            if (!Current()) return false;
             await builderTripStore.UpdateRevisionAsync(result.Revision, ct);
-            return savedVersion == sessionService.ContextVersion;
+            return Current();
         });
-        if (!_editorContext.IsCurrent(sessionService.ContextVersion) || ct.IsCancellationRequested) return;
+        if (!Current()) return;
+        if (editing is null)
+        {
+            await apiClient.NotifyItineraryChangedAsync();
+            if (!Current()) return;
+        }
         mapViewModel.ResetSelection();
+        if (editing is null && _recommendation is not null && result.Item is { } item)
+        {
+            if (result.CreationRevision is null || result.CreationRevision == result.Revision)
+                RecentItineraryAddition.Remember(sessionService, item, result.Revision);
+            _closed = true;
+            await Shell.Current.Navigation.PopToRootAsync(animated: false);
+            if (sessionService.ContextVersion == version && sessionService.CurrentTripId == mutation.ExpectedTripId
+                && sessionService.CanEditItinerary && !sessionService.MustChangePassword)
+                await Shell.Current.GoToAsync("//main/schedule", new ShellNavigationQueryParameters { ["InitialDate"] = item.Date });
+            return;
+        }
         if (ReturnToDayReview && Shell.Current.Navigation.NavigationStack.Reverse().Skip(1).FirstOrDefault() is DayConflictPage)
         {
             await Shell.Current.GoToAsync("..");
@@ -687,23 +743,34 @@ public sealed partial class ItineraryItemEditorViewModel(
 
         void RequireEditAccess()
         {
-            if (!sessionService.CanEditItinerary)
+            if (!sessionService.CanEditItinerary || sessionService.MustChangePassword)
                 throw new InvalidOperationException(LocalizationResourceManager.Instance["ItemEditingUnavailable"]);
         }
 
-        Task<ItineraryItemMutationResponse?> SaveMutationAsync(ItineraryItemMutationRequest request)
+        async Task<ItineraryItemMutationResponse?> SaveMutationAsync(ItineraryItemMutationRequest request)
         {
             // Permission can expire during draft persistence or overlap confirmation.
             RequireEditAccess();
-            return editing is { } id
-                ? apiClient.UpdateItineraryItemAsync(token, id, request, ct)
-                : apiClient.CreateItineraryItemAsync(token, request, ct);
+            if (editing is { } id) return await apiClient.UpdateItineraryItemAsync(token, id, request, ct);
+            if (IsPlaceSheet && (!PlaceSessionCurrent || !ValidateSlot(request))) return null;
+            if (IsPlaceSheet) RememberAttempt(request);
+            var response = await apiClient.CreateItineraryItemAsync(token, request, ct, notifyChanged: false);
+            if (IsPlaceSheet && response is not null) RememberAttempt(null);
+            return response;
         }
     });
 
     [RelayCommand]
     private async Task CancelAsync()
     {
+        if (_closed) return;
+        if (IsPlaceSheet)
+        {
+            StopSheet();
+            if (DismissSheet is not null) DismissSheet();
+            else await Shell.Current.GoToAsync("..");
+            return;
+        }
         CancelLoading();
         CancelPlaceSearch();
         if (ReturnToDayReview && Shell.Current.Navigation.NavigationStack.Reverse().Skip(1).FirstOrDefault() is DayConflictPage)
@@ -740,6 +807,7 @@ public sealed partial class ItineraryItemEditorViewModel(
         }
         SetTripTimeZone(setup.TimeZoneId);
         _segments = setup?.Segments ?? [];
+        if (IsPlaceSheet) _sheetSchedule = setup?.Schedule;
         if (setup?.ArrivalDate is { } arrivalDate)
         {
             MinimumDate = arrivalDate.ToDateTime(TimeOnly.MinValue);

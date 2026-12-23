@@ -35,18 +35,26 @@ public sealed class ReservationTransferMigrationTests
         await migrator.MigrateAsync(Previous);
         Assert.Equal(original.Id, await db.Reservations.Select(item => item.Id).SingleAsync());
         await migrator.MigrateAsync(Migration);
-        var restored = await db.Reservations.SingleAsync();
+        // Only query fields that existed at this point in the migration history.
+        var restored = await db.Reservations.Select(item => new
+        {
+            item.Id, item.Title, item.TransferDestinationCity, item.CreationRequestHash
+        }).SingleAsync();
         Assert.Equal(original.Id, restored.Id);
         Assert.Equal(original.Title, restored.Title);
         Assert.Null(restored.TransferDestinationCity);
         Assert.Null(restored.CreationRequestHash);
 
-        restored.TransferDestinationCity = "Kyoto";
-        restored.CreationRequestHash = new string('a', 64);
-        await db.SaveChangesAsync();
-        db.ChangeTracker.Clear();
+        var hash = new string('a', 64);
+        Assert.Equal(1, await db.Reservations.Where(item => item.Id == restored.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.TransferDestinationCity, "Kyoto")
+                .SetProperty(item => item.CreationRequestHash, hash)));
+        await db.Database.MigrateAsync();
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         var updated = await db.Reservations.SingleAsync();
+        Assert.Equal(original.Id, updated.Id);
         Assert.Equal("Kyoto", updated.TransferDestinationCity);
-        Assert.Equal(restored.CreationRequestHash, updated.CreationRequestHash);
+        Assert.Equal(hash, updated.CreationRequestHash);
+        Assert.Null(updated.CreationRevision);
     }
 }

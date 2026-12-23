@@ -164,7 +164,7 @@ public sealed class DayPersonalizationPage : ContentPage, IQueryAttributable
                 await PaywallNavigation.OpenAsync(PaywallEntryPoint.Today, limitReached: true);
                 return;
             }
-            await Shell.Current.GoToAsync("//main/assistant", new ShellNavigationQueryParameters
+            await Shell.Current.GoToAsync("assistant", new ShellNavigationQueryParameters
             {
                 ["ReviewDate"] = _date, ["ReviewCity"] = _city ?? string.Empty,
                 ["PersonalizedCriteria"] = criteria

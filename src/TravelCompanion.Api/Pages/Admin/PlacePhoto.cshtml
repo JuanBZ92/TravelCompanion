@@ -1,0 +1,44 @@
+@page "/admin/recommendations/{id:guid}/photo"
+@model TravelCompanion.Api.Pages.Admin.PlacePhotoModel
+@{
+    ViewData["Title"] = Model.Text("YUKU photo", "Foto de YUKU");
+}
+<a asp-page="./Recommendations">@Model.Text("Back to recommendations", "Volver a recomendaciones")</a>
+<h1>@ViewData["Title"] · @Model.Place.Title</h1>
+<p>@Model.Place.Neighborhood · <code>@Model.Place.ProviderPlaceId</code></p>
+@if (Model.StatusMessage is not null)
+{
+    <p class="notice" role="status">@Model.StatusMessage</p>
+}
+<div asp-validation-summary="All" role="alert"></div>
+@if (Model.Version != Guid.Empty)
+{
+    <figure>
+        <img src="@Url.Page("./PlacePhoto", "Preview", new { id = Model.Place.Id, version = Model.Version })"
+             alt="@Model.Place.Title" width="320" />
+    </figure>
+}
+else
+{
+    <p>@Model.Text("No photo. The app will show the map.", "Sin foto. La app mostrará el mapa.")</p>
+}
+<form method="post" enctype="multipart/form-data" asp-antiforgery="true" class="panel">
+    <input type="hidden" name="version" value="@Model.Version" />
+    <label for="photo">@Model.Text("YUKU photo", "Foto de YUKU")</label>
+    <p id="limits">@Model.Text("PNG, RGB or RGBA, 8-bit, non-interlaced. Up to 4 MiB, 4 megapixels and 4096 px per side.",
+        "PNG RGB o RGBA de 8 bits sin entrelazar. Máximo de 4 MiB, 4 megapíxeles y 4096 px por lado.")</p>
+    <input type="file" id="photo" name="photo" accept="image/png" aria-describedby="limits" required />
+    <label><input type="checkbox" name="owned" value="yes" required />
+        @Model.Text("I confirm that YUKU owns this photo and it shows this place.",
+            "Confirmo que esta foto pertenece a YUKU y corresponde a este lugar.")</label>
+    <button type="submit" name="action" value="upload">
+        @(Model.Version == Guid.Empty ? Model.Text("Upload photo", "Subir foto") : Model.Text("Replace photo", "Reemplazar foto"))
+    </button>
+</form>
+@if (Model.Version != Guid.Empty)
+{
+    <form method="post" asp-antiforgery="true" class="panel">
+        <input type="hidden" name="version" value="@Model.Version" />
+        <button type="submit" name="action" value="remove">@Model.Text("Remove photo and show map", "Retirar foto y mostrar el mapa")</button>
+    </form>
+}

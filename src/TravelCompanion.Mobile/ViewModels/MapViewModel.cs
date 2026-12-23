@@ -80,6 +80,14 @@ public sealed partial class MapViewModel(
     }
 
     public IReadOnlyList<RecommendationDto> MapRecommendations => _mapRecommendations;
+    internal bool CatalogUnavailable => _appliedBootstrap?.CatalogAvailable == false;
+
+    internal async Task<IReadOnlyList<RecommendationDto>> SearchInCityAsync(string city, string query)
+    {
+        SearchText = query;
+        await SearchCoreAsync(city);
+        return SearchText == query && CanSearchGoogle ? _searchResults : [];
+    }
 
     public bool HasSelectedRecommendation => SelectedRecommendation is not null;
     public bool ShowRecommendationBrowser => !HasSelectedRecommendation;
@@ -313,8 +321,19 @@ public sealed partial class MapViewModel(
     [RelayCommand]
     private async Task AddToItineraryAsync(RecommendationDto? recommendation)
     {
-        if (recommendation is null || !IsUnlocked(recommendation))
+        if (recommendation is null) return;
+        if (sessionService.HasSession && sessionService.HasKnownValidAccess &&
+            (_loadedMapScope != MapScope || sessionService.IsFreeMapPreview && !_allNearbyRecommendations.Any(p => p.Id == recommendation.Id)))
         {
+            var version = sessionService.ContextVersion;
+            await EnsureLoadedAsync();
+            if (version != sessionService.ContextVersion) return;
+        }
+        if (!IsUnlocked(recommendation) || sessionService.IsFreeMapPreview &&
+            (recommendation.Id == Guid.Empty || !_allNearbyRecommendations.Any(p => p.Id == recommendation.Id)))
+        {
+            if (sessionService.HasSession && sessionService.HasKnownValidAccess)
+                await Shell.Current.DisplayAlertAsync(Text("RevExplore"), Text("MapLoadError"), Text("CommonCancel"));
             return;
         }
 
@@ -325,16 +344,17 @@ public sealed partial class MapViewModel(
             return;
         }
 
-        if (sessionService.RequiresTripSetup)
+        if (sessionService.RequiresTripSetup || !sessionService.CurrentTripId.HasValue)
         {
-            pendingStore.Set(recommendation);
-            await BuilderSetupNavigation.OpenAsync();
+            await BuilderSetupNavigation.OpenForPlaceAsync(recommendation);
             return;
         }
 
-        await Shell.Current.GoToAsync(
-            nameof(ItineraryItemEditorPage),
-            new Dictionary<string, object> { ["Recommendation"] = recommendation });
+        if (Shell.Current.Navigation.NavigationStack.LastOrDefault() is RecommendationDetailPage detail)
+            await detail.ShowTimeSheetAsync(recommendation);
+        else
+            await Shell.Current.GoToAsync(nameof(ItineraryItemEditorPage),
+                new ShellNavigationQueryParameters { ["Recommendation"] = recommendation, ["PlaceSheet"] = true });
     }
 
     [RelayCommand]
@@ -353,7 +373,9 @@ public sealed partial class MapViewModel(
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
-    private async Task SearchAsync()
+    private Task SearchAsync() => SearchCoreAsync(null);
+
+    private async Task SearchCoreAsync(string? city)
     {
         CheckAccess(DateTimeOffset.UtcNow);
         CancelSearch();
@@ -367,7 +389,7 @@ public sealed partial class MapViewModel(
 
         var searchQuery = SearchText.Trim();
         _activeSearchQuery = searchQuery;
-        _searchResults = SearchCatalog(searchQuery);
+        _searchResults = city == null ? SearchCatalog(searchQuery) : [];
         StatusMessage = null;
         ApplySearchPage(1);
 
@@ -383,7 +405,7 @@ public sealed partial class MapViewModel(
             return;
         }
 
-        var searchKey = $"google:{sessionService.ContextVersion}:{sessionService.CurrentUserId}:{sessionService.CurrentTripId}:{System.Globalization.CultureInfo.CurrentUICulture.Name}:{searchQuery}";
+        var searchKey = $"google:{sessionService.ContextVersion}:{sessionService.CurrentUserId}:{sessionService.CurrentTripId}:{System.Globalization.CultureInfo.CurrentUICulture.Name}:{city}:{searchQuery}";
         if (_externalSearchCache.TryGetValue(searchKey, out var cachedResults))
         {
             _searchResults = cachedResults.Where(IsUnlocked).ToArray();
@@ -403,7 +425,7 @@ public sealed partial class MapViewModel(
             if (string.IsNullOrWhiteSpace(token) || !Current()) return;
             var result = await apiClient.SearchPlacesResultAsync(
                 token,
-                new PlaceSearchRequest(searchQuery, IncludeGoogle: true),
+                new PlaceSearchRequest(searchQuery, City: city, IncludeGoogle: true),
                 operation.Token);
             if (!Current()) return;
             if (result.IsUnauthorized)

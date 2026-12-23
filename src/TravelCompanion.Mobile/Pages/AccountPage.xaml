@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<ContentPage BackgroundColor="{StaticResource Mist}" xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+<ContentPage BackgroundColor="{DynamicResource RevBase}" xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:viewModels="clr-namespace:TravelCompanion.Mobile.ViewModels"
              xmlns:services="clr-namespace:TravelCompanion.Mobile.Services"
@@ -7,138 +7,231 @@
              x:DataType="viewModels:AccountViewModel" Title="{Binding PageTitle}" Shell.NavBarIsVisible="False">
     <ContentPage.Resources>
         <Style x:Key="AccountPanel" TargetType="Border">
-            <Setter Property="BackgroundColor" Value="#FFFDF9" />
-            <Setter Property="Stroke" Value="#E6DFD6" />
+            <Setter Property="BackgroundColor" Value="{DynamicResource RevCard}" />
+            <Setter Property="StrokeThickness" Value="0" />
             <Setter Property="StrokeShape" Value="RoundRectangle 20" />
             <Setter Property="Padding" Value="18" />
         </Style>
-        <Style x:Key="AccountSection" TargetType="Label">
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="CharacterSpacing" Value="2" />
-            <Setter Property="TextColor" Value="{StaticResource InkSoft}" />
-            <Setter Property="Margin" Value="0,10,0,0" />
-            <Setter Property="SemanticProperties.HeadingLevel" Value="Level2" />
+        <Style x:Key="AccountRow" TargetType="Label" BasedOn="{StaticResource RevRow}">
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="LineHeight" Value="1.15" />
+            <Setter Property="VerticalOptions" Value="Center" />
+            <Setter Property="Margin" Value="0,10" />
+            <Setter Property="AutomationProperties.IsInAccessibleTree" Value="False" />
         </Style>
-        <Style x:Key="AccountAction" TargetType="Button">
-            <Setter Property="BackgroundColor" Value="Transparent" />
-            <Setter Property="TextColor" Value="{StaticResource Ink}" />
-            <Setter Property="BorderWidth" Value="0" />
-            <Setter Property="CornerRadius" Value="12" />
-            <Setter Property="MinimumHeightRequest" Value="48" />
+        <Style x:Key="AccountValue" TargetType="Label" BasedOn="{StaticResource RevData}">
+            <Setter Property="HorizontalTextAlignment" Value="End" />
+            <Setter Property="VerticalOptions" Value="Center" />
+            <Setter Property="LineBreakMode" Value="WordWrap" />
+            <Setter Property="Margin" Value="0,10" />
+            <Setter Property="AutomationProperties.IsInAccessibleTree" Value="False" />
+        </Style>
+        <Style x:Key="AccountIcon" TargetType="Path">
+            <Setter Property="WidthRequest" Value="24" />
+            <Setter Property="HeightRequest" Value="24" />
+            <Setter Property="VerticalOptions" Value="Center" />
+            <Setter Property="Stroke" Value="{DynamicResource RevAccentBrush}" />
+            <Setter Property="StrokeThickness" Value="1.5" />
+            <Setter Property="AutomationProperties.IsInAccessibleTree" Value="False" />
+        </Style>
+        <Style x:Key="AccountChevron" TargetType="Image">
+            <Setter Property="Source" Value="{AppThemeBinding Light=rev_chevron.png, Dark=rev_chevron_night.png}" />
+            <Setter Property="WidthRequest" Value="18" />
+            <Setter Property="HeightRequest" Value="18" />
+            <Setter Property="Opacity" Value="0.65" />
+            <Setter Property="AutomationProperties.IsInAccessibleTree" Value="False" />
+        </Style>
+        <Style x:Key="AccountHit" TargetType="Button" BasedOn="{StaticResource RevTextButton}">
+            <Setter Property="HorizontalOptions" Value="Fill" />
+            <Setter Property="VerticalOptions" Value="Fill" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+        <Style x:Key="AccountLine" TargetType="BoxView">
+            <Setter Property="HeightRequest" Value="1" />
+            <Setter Property="Color" Value="{DynamicResource RevLine}" />
+            <Setter Property="Margin" Value="36,0,0,0" />
+        </Style>
+        <Style x:Key="AccountSegment" TargetType="Button" BasedOn="{StaticResource RevTextButton}">
+            <Setter Property="TextTransform" Value="None" />
+            <Setter Property="CharacterSpacing" Value="0" />
             <Setter Property="FontSize" Value="14" />
-            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="TextColor" Value="{DynamicResource RevInk}" />
+            <Setter Property="Padding" Value="4,8" />
+            <Setter Property="CornerRadius" Value="24" />
         </Style>
     </ContentPage.Resources>
     <RefreshView IsRefreshing="{Binding IsRefreshing}" Command="{Binding LoadAccountCommand}">
         <ScrollView>
-            <VerticalStackLayout Padding="24,20,24,32" Spacing="16">
-                <VerticalStackLayout Spacing="8">
-                    <Label Text="YUKU · JAPAN" Style="{StaticResource Eyebrow}" />
-                    <Label Text="{Binding [TabAccount], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                           FontFamily="serif" FontSize="36" TextColor="{StaticResource Ink}" SemanticProperties.HeadingLevel="Level1" />
-                    <Label Text="{Binding [AccountIntro], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                           Style="{StaticResource EditorialBody}" TextColor="{StaticResource InkSoft}" />
-                </VerticalStackLayout>
-
-                <Border Style="{StaticResource AccountPanel}">
-                    <Grid ColumnDefinitions="32,*,48" ColumnSpacing="12">
-                        <Image Source="tab_account.svg" WidthRequest="26" HeightRequest="26" VerticalOptions="Start" Margin="0,6,0,0" AutomationProperties.IsInAccessibleTree="False" />
-                        <VerticalStackLayout Grid.Column="1" Spacing="6" VerticalOptions="Center">
-                            <Label Text="{Binding Email}" Style="{StaticResource EditorialBody}" LineBreakMode="WordWrap" />
-                            <Label Text="{Binding [AccountVerified], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                   IsVisible="{Binding EmailVerified}" FontSize="12" TextColor="#8A6F49" />
-                            <Label Text="{Binding [AccountVerifyEmail], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                   IsVisible="{Binding CanVerifyEmail}" FontSize="12" TextColor="{StaticResource InkSoft}" />
+            <VerticalStackLayout Padding="24,22,24,32" Spacing="12">
+                <Label Text="{Binding PageTitle}" Style="{StaticResource RevTitle}" Margin="0,0,0,4" />
+                <Border Style="{StaticResource AccountPanel}" IsVisible="{Binding HasCurrentTrip}">
+                    <Grid ColumnDefinitions="54,*" ColumnSpacing="12">
+                        <Label Text="ユク" FontSize="23" TextColor="{DynamicResource RevAccent}" VerticalOptions="Center"
+                               HorizontalTextAlignment="Center" AutomationProperties.IsInAccessibleTree="False" />
+                        <VerticalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
+                            <Label Text="{Binding TripTitle}" Style="{StaticResource RevRow}" SemanticProperties.HeadingLevel="Level2" />
+                            <Label Text="{Binding TripNote}" Style="{StaticResource RevData}" />
                         </VerticalStackLayout>
-                        <ImageButton Grid.Column="2" Source="action_edit.svg" Command="{Binding VerifyEmailCommand}" BackgroundColor="Transparent"
-                                     IsVisible="{Binding CanVerifyEmail}"
-                                     WidthRequest="48" HeightRequest="48" Padding="13" VerticalOptions="Center"
-                                     SemanticProperties.Description="{Binding [AccountVerifyEmail], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                     </Grid>
                 </Border>
+                <Label Text="{Binding [AccountNoTrips], Source={x:Static services:LocalizationResourceManager.Instance}}" IsVisible="{Binding HasNoTrips}" Style="{StaticResource RevBody}" />
+                <VerticalStackLayout Spacing="0">
+                <Grid ColumnDefinitions="24,3*,2*,18" ColumnSpacing="12" MinimumHeightRequest="58">
+                    <Path Style="{StaticResource AccountIcon}" Data="M2 9 A3 3 0 0 1 2 15 V17 Q2 19 4 19 H20 Q22 19 22 17 V15 A3 3 0 0 1 22 9 V7 Q22 5 20 5 H4 Q2 5 2 7 Z M14 5 V8 M14 11 V13 M14 16 V19" />
+                    <Label Grid.Column="1" Text="{Binding [AccountPass], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource AccountRow}" />
+                    <Label Grid.Column="2" Text="{Binding PassStatus}" Style="{StaticResource AccountValue}" />
+                    <Image Grid.Column="3" Style="{StaticResource AccountChevron}" />
+                    <Button Grid.ColumnSpan="4" Style="{StaticResource AccountHit}" AutomationId="account-pass"
+                            Command="{Binding OpenPassCommand}"
+                            SemanticProperties.Description="{Binding [AccountPass], Source={x:Static services:LocalizationResourceManager.Instance}}" SemanticProperties.Hint="{Binding PassStatus}" />
+                </Grid>
+                <BoxView Style="{StaticResource AccountLine}" />
+                <Grid ColumnDefinitions="24,3*,2*,18" ColumnSpacing="12" MinimumHeightRequest="58">
+                    <Path Style="{StaticResource AccountIcon}" Data="M2 18 L10 10 A6 6 0 1 1 14 14 L12 16 H9 V19 H6 V22 H2 Z M17 7 L18 8" />
+                    <Label Grid.Column="1" Text="{Binding [RevAccountPin], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource AccountRow}" />
+                    <Label Grid.Column="2" Text="{Binding UnlockSummary}" Style="{StaticResource AccountValue}" />
+                    <Image Grid.Column="3" Style="{StaticResource AccountChevron}" />
+                    <Button Grid.ColumnSpan="4" Style="{StaticResource AccountHit}" AutomationId="account-pin"
+                            Command="{Binding ChooseUnlockMethodCommand}"
+                            SemanticProperties.Description="{Binding [RevAccountPin], Source={x:Static services:LocalizationResourceManager.Instance}}" SemanticProperties.Hint="{Binding UnlockSummary}" />
+                </Grid>
+                <BoxView Style="{StaticResource AccountLine}" />
+                <Grid ColumnDefinitions="24,3*,2*,18" ColumnSpacing="12" MinimumHeightRequest="58">
+                    <Path Style="{StaticResource AccountIcon}" Data="M2 12 A10 10 0 1 1 22 12 A10 10 0 1 1 2 12 M2 12 H22 M12 2 C6 8 6 16 12 22 C18 16 18 8 12 2" />
+                    <Label Grid.Column="1" Text="{Binding [RevAccountLanguage], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource AccountRow}" />
+                    <Label Grid.Column="2" Text="{Binding Language}" Style="{StaticResource AccountValue}" />
+                    <Image Grid.Column="3" Style="{StaticResource AccountChevron}" />
+                    <Button Grid.ColumnSpan="4" Style="{StaticResource AccountHit}" AutomationId="account-language"
+                            Command="{Binding ChooseLanguageCommand}"
+                            SemanticProperties.Description="{Binding [RevAccountLanguage], Source={x:Static services:LocalizationResourceManager.Instance}}" SemanticProperties.Hint="{Binding Language}" />
+                </Grid>
+                <BoxView Style="{StaticResource AccountLine}" IsVisible="{Binding HasCurrentTrip}" />
+                <Grid ColumnDefinitions="24,3*,2*,18" ColumnSpacing="12" MinimumHeightRequest="58" IsVisible="{Binding HasCurrentTrip}">
+                    <Path Style="{StaticResource AccountIcon}" Data="M12 3 V15 M7 10 L12 15 L17 10 M3 15 V19 Q3 21 5 21 H19 Q21 21 21 19 V15" />
+                    <Label Grid.Column="1" Text="{Binding [RevAccountDevice], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource AccountRow}" />
+                    <Label Grid.Column="2" Text="{Binding LocalSaveStatus}" Style="{StaticResource AccountValue}" />
+                    <Image Grid.Column="3" Style="{StaticResource AccountChevron}" />
+                    <Button Grid.ColumnSpan="4" Style="{StaticResource AccountHit}" AutomationId="account-saved"
+                            Clicked="OnSavedClicked"
+                            SemanticProperties.Description="{Binding [RevAccountDevice], Source={x:Static services:LocalizationResourceManager.Instance}}" SemanticProperties.Hint="{Binding LocalSaveStatus}" />
+                </Grid>
+                <BoxView Style="{StaticResource AccountLine}" />
+                <Grid ColumnDefinitions="24,*,18" ColumnSpacing="12" MinimumHeightRequest="58">
+                    <Path Style="{StaticResource AccountIcon}" Data="M3 19 V6 Q3 3 6 3 H18 Q21 3 21 6 V14 Q21 17 18 17 H8 L3 21 Z M12 6 V11 M12 13 V14" />
+                    <Label Grid.Column="1" Text="{Binding [RevAccountReport], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource AccountRow}" />
+                    <Image Grid.Column="2" Style="{StaticResource AccountChevron}" />
+                    <Button Grid.ColumnSpan="3" Style="{StaticResource AccountHit}" AutomationId="account-report"
+                            Clicked="OnDiagnosticsClicked"
+                            SemanticProperties.Description="{Binding [RevAccountReport], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                </Grid>
+                </VerticalStackLayout>
 
-                <Label Text="{Binding [AccountTripsTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource AccountSection}" />
-                <Label Text="{Binding [AccountNoTrips], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                       IsVisible="{Binding HasNoTrips}" FontSize="14" TextColor="{StaticResource InkSoft}" />
+                <Label Text="{Binding [RevAppearance], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" SemanticProperties.HeadingLevel="Level2" />
+                <Border StrokeThickness="0" StrokeShape="RoundRectangle 28" BackgroundColor="{DynamicResource RevSoft}" Padding="4">
+                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="2">
+                        <Button Grid.Column="0" Text="{Binding [RevAccountAuto], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource AccountSegment}"
+                                Command="{Binding SelectAppearanceCommand}" CommandParameter="Automatic" AutomationId="account-theme-Automatic">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding Automatic}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="{DynamicResource RevSelected}" />
+                                    <Setter Property="SemanticProperties.Hint" Value="{Binding [RevAccountSelected], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
+                        <Button Grid.Column="1" Text="{Binding [RevAppearanceDay], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource AccountSegment}"
+                                Command="{Binding SelectAppearanceCommand}" CommandParameter="Day" AutomationId="account-theme-Day">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding Day}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="{DynamicResource RevSelected}" />
+                                    <Setter Property="SemanticProperties.Hint" Value="{Binding [RevAccountSelected], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
+                        <Button Grid.Column="2" Text="{Binding [RevAppearanceNight], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource AccountSegment}"
+                                Command="{Binding SelectAppearanceCommand}" CommandParameter="Night" AutomationId="account-theme-Night">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding Night}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="{DynamicResource RevSelected}" />
+                                    <Setter Property="SemanticProperties.Hint" Value="{Binding [RevAccountSelected], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
+                    </Grid>
+                </Border>
+                <Label Text="{Binding [RevAccountAppearanceNote], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevBody}" FontSize="16"
+                       TextColor="{DynamicResource RevMuted}" />
+                <Grid ColumnDefinitions="24,*,18" ColumnSpacing="12" MinimumHeightRequest="58">
+                    <Path Style="{StaticResource AccountIcon}" Data="M10 3 H5 Q3 3 3 5 V19 Q3 21 5 21 H10 M9 12 H21 M16 7 L21 12 L16 17" />
+                    <Label Grid.Column="1" Text="{Binding [AccountSignOut], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource AccountRow}" />
+                    <Image Grid.Column="2" Style="{StaticResource AccountChevron}" />
+                    <Button Grid.ColumnSpan="3" Style="{StaticResource AccountHit}" AutomationId="account-logout"
+                            Command="{Binding SignOutCommand}"
+                            SemanticProperties.Description="{Binding [AccountSignOut], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                </Grid>
+                <BoxView Style="{StaticResource AccountLine}" Margin="0" />
+
+                <Label Text="{Binding [RevAccountSettings], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" SemanticProperties.HeadingLevel="Level2" />
+                <Button Text="{Binding [TabDocs], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding OpenDocumentsCommand}" IsVisible="{Binding CanOpenDocuments}"
+                        Style="{StaticResource RevTextButton}" BackgroundColor="{DynamicResource RevCard}" />
+                <Button x:Name="RefreshSettingsButton" Text="{Binding [AccountRefreshSettings], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                        Clicked="OnRefreshSettingsClicked" Style="{StaticResource RevTextButton}" BackgroundColor="{DynamicResource RevCard}" />
+                <ActivityIndicator x:Name="RefreshingSettings" IsVisible="False" Color="{DynamicResource RevAccent}" />
+                <Label x:Name="RefreshSettingsStatus" IsVisible="False" LineBreakMode="WordWrap"
+                       Style="{StaticResource RevData}" HorizontalTextAlignment="Center" />
+                <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" Color="{DynamicResource RevAccent}" />
+                <Label Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}" Style="{StaticResource RevData}" />
+                <Border Style="{StaticResource AccountPanel}" IsVisible="{Binding HasError}">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{Binding ErrorMessage}" Style="{StaticResource RevData}" TextColor="{DynamicResource RevError}" />
+                        <Button Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding LoadAccountCommand}"
+                                IsEnabled="{Binding IsNotBusy}" Style="{StaticResource RevTextButton}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Label Text="{Binding [RevAccountDetails], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" SemanticProperties.HeadingLevel="Level2" />
+                <Border Style="{StaticResource AccountPanel}">
+                    <VerticalStackLayout Spacing="8">
+                        <VerticalStackLayout IsVisible="{Binding HasEmail}" Spacing="8">
+                            <Label Text="{Binding Email}" Style="{StaticResource RevBody}" LineBreakMode="CharacterWrap" />
+                            <Label Text="{Binding [AccountVerified], Source={x:Static services:LocalizationResourceManager.Instance}}" IsVisible="{Binding EmailVerified}" Style="{StaticResource RevData}" />
+                        </VerticalStackLayout>
+                        <Button Text="{Binding EmailActionLabel}" IsVisible="{Binding CanVerifyEmail}"
+                                Command="{Binding VerifyEmailCommand}" Style="{StaticResource RevTextButton}" />
+                        <Label Text="{Binding UnlockMethodDescription}" Style="{StaticResource RevData}" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <Label Text="{Binding [AccountAnalyticsTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevBody}" VerticalOptions="Center" />
+                            <Switch Grid.Column="1" IsToggled="{Binding BehaviorAnalyticsEnabled}" OnColor="{DynamicResource RevAccent}"
+                                    MinimumWidthRequest="48" MinimumHeightRequest="48" SemanticProperties.Description="{Binding [AccountAnalyticsTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                        </Grid>
+                        <Label Text="{Binding [AccountAnalyticsDescription], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevData}" />
+                    </VerticalStackLayout>
+                </Border>
+                <Label Text="{Binding [AccountTripsTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" IsVisible="{Binding HasTrips}" SemanticProperties.HeadingLevel="Level2" />
                 <VerticalStackLayout BindableLayout.ItemsSource="{Binding Trips}" Spacing="12">
                     <BindableLayout.ItemTemplate>
                         <DataTemplate x:DataType="viewModels:AccountTripItem">
                             <Border Style="{StaticResource AccountPanel}">
-                                <VerticalStackLayout Spacing="8">
-                                    <Label Text="{Binding [AccountCurrentTrip], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                           IsVisible="{Binding IsCurrent}" FontSize="11" TextColor="#8A6F49" CharacterSpacing="1" />
-                                    <Label Text="{Binding Name}" FontFamily="serif" FontSize="24" TextColor="{StaticResource Ink}" />
-                                    <Label Text="{Binding DateRange}" FontSize="13" TextColor="{StaticResource InkSoft}" />
-                                    <Label Text="{Binding AccessLabel}" FontSize="13" TextColor="#8A6F49" />
-                                    <Label Text="{Binding ExpiryLabel}" IsVisible="{Binding HasExpiry}" FontSize="12" TextColor="{StaticResource InkSoft}" />
-                                    <BoxView HeightRequest="1" Color="#E6DFD6" Margin="0,6,0,0" />
-                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                        <Button Text="{Binding [AccountOpenTrip], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                                HorizontalOptions="Start" Style="{StaticResource AccountAction}"
-                                                Command="{Binding Source={x:Reference AccountPageRoot}, Path=BindingContext.SelectTripCommand}" CommandParameter="{Binding .}" />
-                                        <Button Grid.Column="1" Text="{Binding [AccountArchive], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                                IsVisible="{Binding CanArchive}" Style="{StaticResource AccountAction}" TextColor="{StaticResource InkSoft}"
-                                                Command="{Binding Source={x:Reference AccountPageRoot}, Path=BindingContext.ArchiveTripCommand}" CommandParameter="{Binding .}" />
+                                <VerticalStackLayout Spacing="6">
+                                    <Label Text="{Binding [AccountCurrentTrip], Source={x:Static services:LocalizationResourceManager.Instance}}" IsVisible="{Binding IsCurrent}"
+                                           Style="{StaticResource RevLabel}" TextColor="{DynamicResource RevAccent}" />
+                                    <Label Text="{Binding Name}" Style="{StaticResource RevRow}" />
+                                    <Label Text="{Binding DateRange}" Style="{StaticResource RevData}" />
+                                    <Label Text="{Binding AccessLabel}" Style="{StaticResource RevData}" TextColor="{DynamicResource RevAccent}" />
+                                    <Label Text="{Binding ExpiryLabel}" IsVisible="{Binding HasExpiry}" Style="{StaticResource RevData}" />
+                                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                        <Button Text="{Binding [AccountOpenTrip], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevTextButton}"
+                                                Command="{Binding SelectTripCommand, Source={RelativeSource AncestorType={x:Type viewModels:AccountViewModel}}, x:DataType=viewModels:AccountViewModel}" CommandParameter="{Binding .}" />
+                                        <Button Grid.Column="1" Text="{Binding [AccountArchive], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevTextButton}"
+                                                IsVisible="{Binding CanArchive}" TextColor="{DynamicResource RevMuted}"
+                                                Command="{Binding ArchiveTripCommand, Source={RelativeSource AncestorType={x:Type viewModels:AccountViewModel}}, x:DataType=viewModels:AccountViewModel}" CommandParameter="{Binding .}" />
                                     </Grid>
                                 </VerticalStackLayout>
                             </Border>
                         </DataTemplate>
                     </BindableLayout.ItemTemplate>
                 </VerticalStackLayout>
-
-                <Border Style="{StaticResource AccountPanel}" Padding="8">
-                    <VerticalStackLayout Spacing="0">
-                        <Grid ColumnDefinitions="40,*" Padding="8,0">
-                            <Image Source="tab_docs.svg" WidthRequest="22" HeightRequest="22" AutomationProperties.IsInAccessibleTree="False" />
-                            <Button Grid.Column="1" Text="{Binding [TabDocs], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                    Clicked="OnDocumentsClicked" Style="{StaticResource AccountAction}" />
-                        </Grid>
-                        <BoxView HeightRequest="1" Color="#E6DFD6" Margin="16,4" />
-                        <Grid ColumnDefinitions="40,*" Padding="8,0">
-                            <Image Source="tab_pass.svg" WidthRequest="22" HeightRequest="22" AutomationProperties.IsInAccessibleTree="False" />
-                            <Button Grid.Column="1" Text="{Binding [AccountPass], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                    Clicked="OnPassClicked" Style="{StaticResource AccountAction}" />
-                        </Grid>
-                    </VerticalStackLayout>
-                </Border>
-
-                <Label Text="{Binding [AccountPreferences], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource AccountSection}" />
-                <Border Style="{StaticResource EditorialCard}">
-                    <VerticalStackLayout Spacing="12">
-                        <Label Text="{Binding [AccountUnlockTitle], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                               Style="{StaticResource EditorialEyebrow}" SemanticProperties.HeadingLevel="Level2" />
-                        <Label Text="{Binding UnlockMethodLabel}" Style="{StaticResource EditorialBody}" FontAttributes="Bold" />
-                        <Label Text="{Binding UnlockMethodDescription}" Style="{StaticResource EditorialCaption}" />
-                        <Button Text="{Binding [AccountUnlockChoose], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                Command="{Binding ChooseUnlockMethodCommand}" IsEnabled="{Binding IsNotBusy}"
-                                Style="{StaticResource EditorialSecondaryButton}" MinimumHeightRequest="48" />
-                    </VerticalStackLayout>
-                </Border>
-                <Border Style="{StaticResource AccountPanel}">
-                    <VerticalStackLayout Spacing="8">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                            <Label Text="{Binding [AccountAnalyticsTitle], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                   Style="{StaticResource EditorialBody}" VerticalOptions="Center" />
-                            <Switch Grid.Column="1" IsToggled="{Binding BehaviorAnalyticsEnabled}" OnColor="#B49468"
-                                    SemanticProperties.Description="{Binding [AccountAnalyticsTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                        </Grid>
-                        <Label Text="{Binding [AccountAnalyticsDescription], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                               FontSize="12" TextColor="{StaticResource InkSoft}" LineHeight="1.2" />
-                    </VerticalStackLayout>
-                </Border>
-                <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
-                <Label Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}" Style="{StaticResource EditorialCaption}" />
-                <Button Text="{Binding [DiagnosticsShare], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                        Clicked="OnDiagnosticsClicked" Style="{StaticResource AccountAction}" />
-                <Border Style="{StaticResource ErrorPanel}" IsVisible="{Binding HasError}">
-                    <VerticalStackLayout Spacing="8">
-                        <Label Text="{Binding ErrorMessage}" />
-                        <Button Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding LoadAccountCommand}" IsEnabled="{Binding IsNotBusy}" Style="{StaticResource AccountAction}" />
-                    </VerticalStackLayout>
-                </Border>
-                <Button Text="{Binding [AccountSignOut], Source={x:Static services:LocalizationResourceManager.Instance}}" Clicked="OnLogoutClicked" Style="{StaticResource AccountAction}" />
-                <Button Text="{Binding [AccountDelete], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                        Command="{Binding DeleteAccountCommand}" Style="{StaticResource AccountAction}" TextColor="#985C55" FontSize="12" />
+                <Button Text="{Binding [AccountDelete], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding DeleteAccountCommand}"
+                        Style="{StaticResource RevTextButton}" TextColor="{DynamicResource RevError}" />
             </VerticalStackLayout>
         </ScrollView>
     </RefreshView>

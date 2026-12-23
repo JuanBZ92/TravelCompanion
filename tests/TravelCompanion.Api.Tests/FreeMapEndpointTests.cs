@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using TravelCompanion.Api.Data;
 using TravelCompanion.Api.Models;
+using TravelCompanion.Api.Options;
 using TravelCompanion.Api.Services;
 using TravelCompanion.Shared;
 using TravelCompanion.Shared.Dtos;
@@ -47,7 +48,14 @@ public sealed class FreeMapEndpointTests
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/mobile/today")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/mobile/docs")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/me/schedule")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/mobile/places/autocomplete", new PlaceAutocompleteRequest("hotel", "Tokyo", Guid.NewGuid().ToString()))).StatusCode);
+        using var visit = await client.PostAsJsonAsync("/api/mobile/places/autocomplete",
+            new PlaceAutocompleteRequest("ramen", "Tokyo", Guid.NewGuid().ToString(), Mode: PlaceAutocompleteMode.Place));
+        Assert.Equal(HttpStatusCode.OK, visit.StatusCode);
+        Assert.Contains("Inside ramen", await visit.Content.ReadAsStringAsync());
+        using var hotel = await client.PostAsJsonAsync("/api/mobile/places/autocomplete",
+            new PlaceAutocompleteRequest("hotel", "Tokyo", Guid.NewGuid().ToString(), Mode: PlaceAutocompleteMode.Hotel));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, hotel.StatusCode);
+        Assert.Contains("hotel_provider_unavailable", await hotel.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync("/api/mobile/places/details", new PlaceDetailsRequest("ChIJtest", Guid.NewGuid().ToString()))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync(
             "/api/ai/travel-chat",
@@ -73,7 +81,8 @@ public sealed class FreeMapEndpointTests
             "/api/mobile/free-map/tokyo",
             JsonOptions);
 
-        Assert.Single(cities!);
+        Assert.Equal(2, Assert.Single(cities!).PlaceCount);
+        Assert.Equal(1, cities![0].FreeCount);
         Assert.NotNull(first);
         Assert.NotNull(second);
         Assert.Equal(1, first.UnlockedCount);
@@ -83,6 +92,7 @@ public sealed class FreeMapEndpointTests
         Assert.NotNull(unlocked.Recommendation);
         Assert.Equal(seed.InsideRecommendationId, unlocked.Recommendation.Id);
         Assert.Equal("Inside ramen", unlocked.Recommendation.Title);
+        Assert.Equal("tokyo", unlocked.Recommendation.CitySlug);
         Assert.Equal(unlocked.Recommendation.Latitude, unlocked.Latitude);
         Assert.Equal(unlocked.Recommendation.Longitude, unlocked.Longitude);
 
@@ -163,6 +173,7 @@ public sealed class FreeMapEndpointTests
             {
                 services.RemoveAll<DbContextOptions<TravelCompanionDbContext>>();
                 services.RemoveAll<IDbContextOptionsConfiguration<TravelCompanionDbContext>>();
+                services.PostConfigure<GooglePlacesOptions>(options => options.Enabled = false);
                 services.AddDbContext<TravelCompanionDbContext>(options =>
                     options.UseInMemoryDatabase(databaseName));
             });

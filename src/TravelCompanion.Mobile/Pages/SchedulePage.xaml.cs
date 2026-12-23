@@ -13,12 +13,23 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     private bool _openingTodayDetail;
     private bool _openingItineraryMenu;
     private int _appearanceVersion;
-    private async void OnExpensesSectionClicked(object? sender, EventArgs e) => await ShowExpensesAsync();
+    private DayMapPanel? _dayMap;
+    private bool _openingReservations;
     private async void OnItinerarySectionClicked(object? sender, EventArgs e)
     {
+        _viewModel.DismissDepartureCover();
         var returningToItinerary = !ItineraryContent.IsVisible;
+        var leavingMap = MapHost.IsVisible;
+        LeaveDayMap();
+        MapHost.IsVisible = false;
+        AgendaRefresh.IsVisible = true;
+        if (leavingMap && _viewModel.ActiveStopId is { } active)
+        {
+            var row = _viewModel.Agenda.FirstOrDefault(r => r.Item?.Id == active);
+            if (row is not null) Dispatcher.Dispatch(() => AgendaList.ScrollTo(row, position: ScrollToPosition.Center, animate: false));
+        }
         FolderPanelView.Deactivate(); FolderPanelView.IsVisible = false;
-        ExpensesPanelView.Deactivate(); ExpensesPanelView.IsVisible = false; ItineraryContent.IsVisible = true;
+        ItineraryContent.IsVisible = true;
         UpdateSectionButtons();
         // A panel can stay selected while session reset clears the itinerary behind it.
         if (!_viewModel.HasLoaded && !_isHandlingAppearance)
@@ -28,16 +39,101 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
         }
         else if (returningToItinerary) await _viewModel.UpdateOfflineStatusAsync();
     }
-    private async Task ShowExpensesAsync()
+    private void OnMapClicked(object? sender, EventArgs e) => ShowDayMap();
+
+    private void ShowDayMap(DayGap? gap = null)
     {
-        FolderPanelView.Deactivate(); FolderPanelView.IsVisible = false;
-        ItineraryContent.IsVisible = false; ExpensesPanelView.IsVisible = true;
+        if (!_dayStripActive || !_viewModel.HasDaySelector) return;
+        _viewModel.DismissDepartureCover();
+        CloseNearby();
+        FolderPanelView.Deactivate();
+        FolderPanelView.IsVisible = false;
+        ItineraryContent.IsVisible = true;
+        AgendaRefresh.IsVisible = false;
+        MapHost.IsVisible = true;
+        if (_dayMap is null)
+        {
+            _dayMap = new DayMapPanel();
+            _dayMap.NearbyRequested += OnNearbyRequested;
+            MapHost.Add(_dayMap);
+        }
+        _dayMap.Reframe(gap);
         UpdateSectionButtons();
-        await ExpensesPanelView.ActivateAsync();
     }
-    private async void OnFolderSectionClicked(object? sender, EventArgs e)
+
+    private async void OnReservationsClicked(object? sender, EventArgs e)
     {
-        ExpensesPanelView.Deactivate(); ExpensesPanelView.IsVisible = false;
+        if (_openingReservations || !_dayStripActive) return;
+        _viewModel.DismissDepartureCover();
+        _openingReservations = true;
+        try { await Shell.Current.GoToAsync(nameof(DocsPage)); }
+        finally { _openingReservations = false; }
+    }
+
+    private async void OnAssistantClicked(object? sender, EventArgs e)
+    {
+        if (_dayStripActive) await OpenAssistantAsync();
+    }
+
+    private Task OpenAssistantAsync() => _viewModel.SelectedDayFilter is { } day && !day.IsLocked
+        ? Shell.Current.GoToAsync("assistant", new ShellNavigationQueryParameters { ["AgendaDate"] = day.Date })
+        : Shell.Current.GoToAsync("assistant");
+
+    private async void OnGapClicked(object? sender, EventArgs e)
+    {
+        if (sender is not Button { BindingContext: AgendaRow { Gap: { } gap } } ||
+            _viewModel.SelectedDayFilter?.Date != DateOnly.FromDateTime(gap.Start)) return;
+        ShowDayMap(gap);
+        await OpenNearbyAsync(gap);
+    }
+
+    private async void OnStopMenuClicked(object? sender, EventArgs e)
+    {
+        if (_openingTodayDetail || sender is not Button { BindingContext: AgendaRow { Stop: { } stop } }
+            || !_viewModel.IsVisibleStop(stop.Item)) return;
+        var version = _appearanceVersion;
+        _openingTodayDetail = true;
+        try
+        {
+            var l = LocalizationResourceManager.Instance;
+            var options = new List<string> { l["RevAgendaOpenMap"] };
+            if (stop.HasDestination) options.Add(l["RevAgendaDirections"]);
+            if (stop.IsNext && _viewModel.HasFocusDocument) options.Add(l["UxOpenDocument"]);
+            if (_viewModel.CanEditSelectedDay && stop.Item.IsTravelerOwned)
+            {
+                options.Add(l["UXAuditEditEvent"]);
+                options.Add(l["UXAuditRemovePlan"]);
+            }
+            var choice = await DisplayActionSheetAsync(stop.Item.Title, l["CommonCancel"], null, options.ToArray());
+            if (version != _appearanceVersion || !_viewModel.IsVisibleStop(stop.Item)) return;
+            if (choice == l["RevAgendaOpenMap"])
+            {
+                _viewModel.ActiveStopId = stop.Item.Id;
+                OnMapClicked(this, EventArgs.Empty);
+            }
+            else if (choice == l["RevAgendaDirections"]) await _viewModel.DirectionsCommand.ExecuteAsync(stop.Item);
+            else if (choice == l["UxOpenDocument"] && _viewModel.DayStops.Any(s => s.IsNext && s.Item.Id == stop.Item.Id))
+                await _viewModel.OpenFocusDocumentCommand.ExecuteAsync(null);
+            else if (_viewModel.CanEditSelectedDay && stop.Item.IsTravelerOwned)
+            {
+                var reservation = new TodayReservationViewModel(stop.Item);
+                if (choice == l["UXAuditEditEvent"]) await _viewModel.EditPersonalItemCommand.ExecuteAsync(reservation);
+                else if (choice == l["UXAuditRemovePlan"]) await _viewModel.DeletePersonalItemCommand.ExecuteAsync(reservation);
+            }
+        }
+        finally { _openingTodayDetail = false; }
+    }
+
+    private Task ShowExpensesAsync()
+    {
+        var query = new ShellNavigationQueryParameters { ["ShowExpenses"] = true };
+        if (_viewModel.SelectedDayFilter is { IsLocked: false } day) query["InitialDate"] = day.Date;
+        return Shell.Current.GoToAsync("//main/journal", query);
+    }
+
+    private async Task ShowFolderAsync()
+    {
+        LeaveDayMap();
         ItineraryContent.IsVisible = false; FolderPanelView.IsVisible = true;
         UpdateSectionButtons();
         await FolderPanelView.ActivateAsync();
@@ -46,21 +142,22 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     {
         var sections = new[]
         {
-            (ItinerarySectionButton, ItineraryContent.IsVisible),
-            (FolderSectionButton, FolderPanelView.IsVisible),
-            (ExpensesSectionButton, ExpensesPanelView.IsVisible)
+            (ItinerarySectionButton, ItineraryContent.IsVisible && AgendaRefresh.IsVisible),
+            (MapSectionButton, ItineraryContent.IsVisible && MapHost.IsVisible)
         };
         foreach (var (button, selected) in sections)
         {
-            button.BackgroundColor = selected ? EditorialUi.Surface : Colors.Transparent;
-            button.TextColor = selected ? EditorialUi.Ink : EditorialUi.Muted;
-            button.FontAttributes = selected ? FontAttributes.Bold : FontAttributes.None;
+            if (selected) button.SetDynamicResource(BackgroundColorProperty, "RevSelected");
+            else button.BackgroundColor = Colors.Transparent;
+            button.SetDynamicResource(Button.TextColorProperty, selected ? "RevInk" : "RevMuted");
             SemanticProperties.SetHint(button, selected ? EditorialUi.TextResource("UxCurrentSection") : null);
         }
     }
     protected override bool OnBackButtonPressed()
     {
-        if (!ExpensesPanelView.IsVisible && !FolderPanelView.IsVisible) return base.OnBackButtonPressed();
+        if (_nearbyVisit != null) { CloseNearbyVisit(); return true; }
+        if (_nearby != null) { CloseNearby(); return true; }
+        if (!FolderPanelView.IsVisible && !MapHost.IsVisible) return base.OnBackButtonPressed();
         OnItinerarySectionClicked(this, EventArgs.Empty); return true;
     }
     private readonly ScheduleViewModel _viewModel;
@@ -69,13 +166,31 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     private DateOnly? _initialDate;
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     {
-        if (query.TryGetValue("InitialDate", out var value) && value is DateOnly date) _initialDate = date;
-        if (query.TryGetValue("ShowExpenses", out var expenses) && expenses is true) Dispatcher.Dispatch(async () => await ShowExpensesAsync());
+        if (query.TryGetValue("InitialDate", out var value) && value is DateOnly date)
+        {
+            if (query.TryGetValue("PassContext", out var context))
+            {
+                if (context is not long version || !_viewModel.RememberPassDay(version, date)) return;
+                _initialDate = null;
+            }
+            else _initialDate = date;
+            _viewModel.DismissDepartureCover();
+            var returningFromNearby = _nearbyVisit != null;
+            CloseNearbyVisit();
+            if (!AgendaRefresh.IsVisible || !ItineraryContent.IsVisible)
+                OnItinerarySectionClicked(this, EventArgs.Empty);
+            if (returningFromNearby && _dayStripActive && !_isHandlingAppearance)
+            {
+                _isHandlingAppearance = true;
+                Dispatcher.Dispatch(async () => await HandleAppearingAsync());
+            }
+        }
     }
 
     private IDispatcherTimer? _accessTimer;
     private ScheduleDayFilterViewModel? _centeredDay;
     private bool _dayStripActive;
+    public double DayTileWidth => Math.Max(DayTileHeight * 0.94, (DayStrip.Width - 32) / 5);
     public double DayTileHeight { get; private set; } = 64;
     public ScheduleViewModel ViewModel => _viewModel;
 
@@ -94,6 +209,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
         _viewModel = viewModel;
         _logger = logger;
         InitializeComponent();
+        DayStrip.SizeChanged += (_, _) => OnPropertyChanged(nameof(DayTileWidth));
         UpdateSectionButtons();
 #if ANDROID
         Platforms.Android.TopInsetCorrection.Observe(ScheduleRoot, ScheduleHeader);
@@ -113,13 +229,16 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
         base.OnAppearing();
         UpdateSectionButtons();
         _dayStripActive = true;
+        if (MapHost.IsVisible && ItineraryContent.IsVisible) _dayMap?.Reframe();
         UpdateDayStripMetrics();
         _viewModel.PropertyChanged -= OnSchedulePropertyChanged;
         _viewModel.PropertyChanged += OnSchedulePropertyChanged;
+        var sessions = MauiProgram.Services.GetRequiredService<AuthSessionService>();
+        sessions.StateChanged -= OnShortcutAccessChanged;
+        sessions.StateChanged += OnShortcutAccessChanged;
         CenterSelectedDay(animate: false);
         _viewModel.RefreshDayConfirmation();
         StartAccessTimer();
-        if (ExpensesPanelView.IsVisible) await ExpensesPanelView.ActivateAsync();
         if (FolderPanelView.IsVisible) { await FolderPanelView.ActivateAsync(); return; }
 
         if (_isHandlingAppearance)
@@ -136,14 +255,20 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     {
         _appearanceVersion++;
         _dayStripActive = false;
+        LeaveDayMap();
+        _viewModel.DirectionsCommand.Cancel();
+        _viewModel.OpenStayMapCommand.Cancel();
         _viewModel.PropertyChanged -= OnSchedulePropertyChanged;
+        MauiProgram.Services.GetRequiredService<AuthSessionService>().StateChanged -= OnShortcutAccessChanged;
         _centeredDay = null;
-        ExpensesPanelView.Deactivate();
         FolderPanelView.Deactivate();
         _viewModel.CancelLoading();
         _accessTimer?.Stop();
         base.OnDisappearing();
     }
+
+    private void OnShortcutAccessChanged(object? sender, EventArgs e) =>
+        Dispatcher.Dispatch(_viewModel.RefreshShortcuts);
 
     private void StartAccessTimer()
     {
@@ -157,6 +282,8 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
 
     private void OnAccessTimerTick(object? sender, EventArgs e)
     {
+        if (_nearbyVisit?.BindingContext is ItineraryItemEditorViewModel editor && !editor.PlaceSessionCurrent && !editor.IsBusy)
+            CloseNearbyVisit();
         if (!MobileDiagnosticsSettings.IsEnabled) { _viewModel.RefreshAccessState(); return; }
         var start = Stopwatch.GetTimestamp(); var allocated = GC.GetAllocatedBytesForCurrentThread();
         _viewModel.RefreshAccessState();
@@ -181,7 +308,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
                 return;
             }
 
-            if (_initialDate is null && _viewModel.HasLoaded
+            if (_initialDate is null && !_viewModel.HasPendingPassDay && _viewModel.HasLoaded
                 && !_viewModel.ShowTodayLoading
                 && _viewModel.HasFreshVisibleData)
             {
@@ -310,15 +437,20 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
             var remindersLabel = resources["UXAuditReservationReminders"];
             var searchLabel = resources["TripSearchTitle"];
             var calendarLabel = resources["CalendarTitle"];
+            var assistantLabel = resources["TabAssistant"];
             var actions = new List<string>
             {
+                assistantLabel,
+                resources["UXAuditFolderSection"],
+                resources["UXAuditExpensesSection"],
                 searchLabel,
-                calendarLabel,
                 reviewDayLabel,
                 reviewTripLabel,
-                downloadLabel,
-                shareLabel
+                downloadLabel
             };
+            var extras = TripExtras.For(sessions);
+            if (extras.Calendar) actions.Insert(2, calendarLabel);
+            if (extras.ShareItinerary) actions.Add(shareLabel);
             actions.Add(remindersLabel);
             if (_viewModel.CanManageItinerary)
             {
@@ -333,9 +465,13 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
             if (!sessions.HasSession || contextVersion != sessions.ContextVersion
                 || appearanceVersion != _appearanceVersion || Shell.Current.CurrentPage != this) return;
             if ((action == editLabel || action == deleteLabel) && !_viewModel.CanManageItinerary) return;
-            if (action == searchLabel)
+            if (action == assistantLabel)
+                await OpenAssistantAsync();
+            else if (action == resources["UXAuditFolderSection"]) await ShowFolderAsync();
+            else if (action == resources["UXAuditExpensesSection"]) await ShowExpensesAsync();
+            else if (action == searchLabel)
                 await Navigation.PushModalAsync(new TripSearchPage());
-            else if (action == calendarLabel)
+            else if (action == calendarLabel && TripExtras.For(sessions).Calendar)
                 await Navigation.PushModalAsync(new TripCalendarPage());
             else if (action == reviewDayLabel)
                 await _viewModel.ReviewSelectedDayCommand.ExecuteAsync(null);
@@ -353,7 +489,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
             {
                 await _viewModel.DownloadOfflineCommand.ExecuteAsync(null);
             }
-            else if (action == shareLabel)
+            else if (action == shareLabel && TripExtras.For(sessions).ShareItinerary)
             {
                 await _viewModel.ShareItineraryCommand.ExecuteAsync(null);
             }
@@ -363,46 +499,12 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
         finally { _openingItineraryMenu = false; }
     }
 
-    private async void OnTodayLocationTapped(object? sender, TappedEventArgs e) => await OpenTodayLocationAsync(sender);
-    private async void OnTodayLocationOpenClicked(object? sender, EventArgs e) => await OpenTodayLocationAsync(sender);
-
-    private async Task OpenTodayLocationAsync(object? sender)
+    private async void OnTodayLocationOpenClicked(object? sender, EventArgs e)
     {
-        if (_openingTodayDetail || (sender as BindableObject)?.BindingContext is not TodayLocationViewModel location) return;
+        if (_openingTodayDetail || sender is not Button { BindingContext: TodayLocationViewModel location }) return;
         _openingTodayDetail = true;
-        try
-        {
-            if (location.AssignedItem is { } item)
-                await Shell.Current.GoToAsync(nameof(ScheduleItemDetailPage), new Dictionary<string, object> { ["ScheduleItem"] = item });
-            else
-                await _viewModel.OpenRecommendationCommand.ExecuteAsync(location.Recommendation);
-        }
+        try { await _viewModel.OpenRecommendationCommand.ExecuteAsync(location.Recommendation); }
         finally { _openingTodayDetail = false; }
-    }
-
-    private async void OnTodayReservationTapped(object? sender, TappedEventArgs e) => await OpenTodayReservationAsync(sender);
-    private async void OnTodayReservationOpenClicked(object? sender, EventArgs e) => await OpenTodayReservationAsync(sender);
-
-    private async Task OpenTodayReservationAsync(object? sender)
-    {
-        if (_openingTodayDetail || (sender as BindableObject)?.BindingContext is not TodayReservationViewModel reservation) return;
-        _openingTodayDetail = true;
-        try { await _viewModel.OpenScheduleItemCommand.ExecuteAsync(reservation.Item); }
-        finally { _openingTodayDetail = false; }
-    }
-
-    private async void OnEditPersonalItemClicked(object? sender, EventArgs e)
-    {
-        if ((sender as BindableObject)?.BindingContext is TodayReservationViewModel reservation)
-            await _viewModel.EditPersonalItemCommand.ExecuteAsync(reservation);
-        else if ((sender as BindableObject)?.BindingContext is TodayLocationViewModel { AssignedItem: { } item })
-            await _viewModel.EditPersonalItemCommand.ExecuteAsync(new TodayReservationViewModel(item));
-    }
-
-    private async void OnDeletePersonalItemClicked(object? sender, EventArgs e)
-    {
-        if ((sender as BindableObject)?.BindingContext is TodayReservationViewModel reservation)
-            await _viewModel.DeletePersonalItemCommand.ExecuteAsync(reservation);
     }
 
     private async void OnTodayLocationVisitedClicked(object? sender, EventArgs e)
@@ -421,11 +523,4 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
         }
     }
 
-    private async void OnRemovePersonalRecommendationClicked(object? sender, EventArgs e)
-    {
-        if ((sender as BindableObject)?.BindingContext is TodayLocationViewModel location)
-        {
-            await _viewModel.RemovePersonalRecommendationCommand.ExecuteAsync(location);
-        }
-    }
 }

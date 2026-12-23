@@ -1,4 +1,3 @@
-using System.Globalization;
 using TravelCompanion.Mobile.Services;
 using TravelCompanion.Shared;
 using TravelCompanion.Shared.Dtos;
@@ -14,26 +13,65 @@ public sealed class ExpensesPanel : ContentView
     private readonly VerticalStackLayout summary = new() { Spacing = 12, Padding = new Thickness(0, 0, 0, 18) };
     private readonly CollectionView list;
     private readonly Label status = Text("", 12);
+    private readonly Button add;
+    private readonly Button retry;
     private ExpenseBook? book;
     private JournalScope? scope;
+    private ExpenseSyncStatus? syncStatus;
+    private DateOnly? selectedDate;
+    private (Guid? User, Guid? Trip) selectionOwner;
+    private IReadOnlyList<DateOnly> dates = [];
     private bool active;
     private bool refreshing;
+    private bool opening;
+    private bool showingRestrictedActions;
+    private string language = ExpenseText.Culture.Name;
+    private CatalogAccessWatch? accessWatch;
+    private CancellationTokenSource? exporting;
     private int refreshVersion;
+    public IReadOnlyList<DateOnly> Dates => scope is { } current && store.IsCurrent(current) ? dates : [];
+    public event Action? DatesChanged;
+
+    public void SelectDate(DateOnly? date)
+    {
+        var owner = (sessions.CurrentUserId, sessions.CurrentTripId);
+        if (selectionOwner == owner && selectedDate == date) return;
+        selectionOwner = owner;
+        selectedDate = date;
+        if (active && scope is { } current && store.IsCurrent(current)) Render();
+    }
+
+    private void SetDates(IReadOnlyList<DateOnly> value)
+    {
+        if (dates.SequenceEqual(value)) return;
+        dates = value;
+        DatesChanged?.Invoke();
+    }
 
     public ExpensesPanel()
     {
         list = new CollectionView { Header = summary, SelectionMode = SelectionMode.None,
             ItemTemplate = new DataTemplate(() =>
             {
-                var day = Text("", 12); day.SetBinding(Label.TextProperty, nameof(ExpenseRow.Day));
-                var name = Text("", 16, true); name.SetBinding(Label.TextProperty, nameof(ExpenseRow.Name));
+                var day = Caption(""); day.SetBinding(Label.TextProperty, nameof(ExpenseRow.Day));
+                day.SetBinding(IsVisibleProperty, nameof(ExpenseRow.StartsDay));
+                var name = Text("", 19, true); name.SetBinding(Label.TextProperty, nameof(ExpenseRow.Name));
                 var detail = Text("", 12); detail.SetBinding(Label.TextProperty, nameof(ExpenseRow.Detail));
-                var price = Text("", 16, true); price.SetBinding(Label.TextProperty, nameof(ExpenseRow.Price));
-                price.HorizontalTextAlignment = TextAlignment.End;
-                var icon = new Image { WidthRequest = 24, HeightRequest = 24 }; icon.SetBinding(Image.SourceProperty, nameof(ExpenseRow.Icon));
-                var row = new Grid { ColumnDefinitions = [new(new GridLength(30)), new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 10 };
-                row.Add(icon); row.Add(new VerticalStackLayout { Spacing = 5, Children = { name, detail } }, 1); row.Add(price, 2);
-                var layout = new VerticalStackLayout { Spacing = 8, Padding = new Thickness(0, 0, 0, 12), Children = { day, Card(row) } };
+                var price = Text("", 18, true); price.SetBinding(Label.TextProperty, nameof(ExpenseRow.Price));
+                price.HorizontalTextAlignment = TextAlignment.End; price.LineBreakMode = LineBreakMode.CharacterWrap;
+                var icon = new Image { WidthRequest = 24, HeightRequest = 24 };
+                icon.BindingContextChanged += (_, _) =>
+                {
+                    if (icon.BindingContext is ExpenseRow item)
+                        icon.SetAppTheme<ImageSource>(Image.SourceProperty, item.Icon.Day, item.Icon.Night);
+                };
+                icon.SetValue(AutomationProperties.ExcludedWithChildrenProperty, true);
+                var row = new Grid { ColumnDefinitions = [new(new GridLength(26)), new(new GridLength(3, GridUnitType.Star)), new(new GridLength(2, GridUnitType.Star))],
+                    RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)], ColumnSpacing = 10, RowSpacing = 3, MinimumHeightRequest = 48 };
+                row.Add(icon); row.Add(name, 1); row.Add(price, 2); row.Add(detail, 1, 1); Grid.SetColumnSpan(detail, 2);
+                var line = new BoxView { HeightRequest = 1 };
+                line.SetDynamicResource(BoxView.ColorProperty, "RevLine");
+                var layout = new VerticalStackLayout { Spacing = 9, Padding = new Thickness(0, 0, 0, 15), Children = { day, row, line } };
                 var open = new Button { BackgroundColor = Colors.Transparent, Padding = 0, MinimumHeightRequest = 48 };
                 open.SetBinding(SemanticProperties.DescriptionProperty, nameof(ExpenseRow.OpenDescription));
                 open.Clicked += async (_, _) =>
@@ -41,39 +79,92 @@ public sealed class ExpensesPanel : ContentView
                     if (layout.BindingContext is ExpenseRow item)
                         await Act(async () => await OpenAsync(item.Entry));
                 };
-                row.Add(open, 0); Grid.SetColumnSpan(open, 3);
+                row.Add(open, 0); Grid.SetColumnSpan(open, 3); Grid.SetRowSpan(open, 2);
                 return layout;
             }) };
         var refresh = new RefreshView { Content = list };
         refresh.Refreshing += async (_, _) => { try { await RefreshAsync(); } finally { refresh.IsRefreshing = false; } };
-        var root = new Grid { Padding = new Thickness(24, 12, 24, 16), RowDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
-        root.Add(refresh); root.Add(status, 0, 1); Content = root;
+        add = Button(ExpenseText.Add, () => OpenAsync(null), true);
+        add.IsVisible = false;
+        retry = Button(ExpenseText.Retry, RefreshAsync);
+        retry.IsVisible = false;
+        var feedback = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
+        status.VerticalOptions = LayoutOptions.Center;
+        feedback.Add(status); feedback.Add(retry, 1);
+        var root = new Grid { Padding = new Thickness(24, 8, 24, 12), RowSpacing = 6,
+            RowDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)] };
+        root.Add(refresh); root.Add(feedback, 0, 1); root.Add(add, 0, 2); Content = root;
     }
+    internal void RefreshLabels()
+    {
+        language = ExpenseText.Culture.Name;
+        add.Text = ExpenseText.Add;
+        retry.Text = ExpenseText.Retry;
+        if (!active) return;
+        if (!sessions.HasSession || !sessions.CurrentTripId.HasValue) ShowNoTrip();
+        else if (book is not null) Render();
+        else if (refreshing) status.Text = T("Cargando gastos…", "Loading expenses…");
+        else if (retry.IsVisible) ShowError();
+    }
+
     public async Task ActivateAsync()
     {
-        if (!active) { active = true; store.Changed += OnChanged; sessions.StateChanged += OnSessionChanged; }
+        if (!active)
+        {
+            active = true; store.Changed += OnChanged; sessions.StateChanged += OnSessionChanged;
+            if (Shell.Current.CurrentPage is ContentPage page)
+            {
+                accessWatch = new CatalogAccessWatch(page, CheckExpiry);
+                accessWatch.Start();
+            }
+        }
         if (scope is { } previous && !store.IsCurrent(previous)) ClearLocalContent();
+        if (language != ExpenseText.Culture.Name) RefreshLabels();
+        if (refreshing) return;
+        var context = sessions.ContextVersion;
         await RefreshAsync();
-        if (!active) return;
+        if (!active || context != sessions.ContextVersion) return;
         var pending = MauiProgram.Services.GetRequiredService<PendingExpenseAction>();
-        if (book?.HasPremium == true && scope is { } current && pending.UserId == current.UserId && pending.TripId == current.TripId)
-        { var action = pending.Action; pending.Action = null; if (action is not null) await PremiumAsync(action); }
+        await Act(async () =>
+        {
+            var current = scope;
+            var action = await pending.TakeAsync(current, current is { } captured && book is not null && store.CanUsePremiumOffline(captured, book), () =>
+                MauiProgram.Services.GetRequiredService<OfflineSyncCoordinator>().RefreshSettingsAsync());
+            if (action is not null && current == scope && active) await PremiumAsync(action);
+        });
     }
     public void Deactivate()
     {
+        accessWatch?.Stop(); accessWatch = null;
+        exporting?.Cancel();
         active = false; store.Changed -= OnChanged; sessions.StateChanged -= OnSessionChanged;
         refreshVersion++; refreshing = false;
     }
+    private void CheckExpiry()
+    {
+        if (!active || !showingRestrictedActions || sessions.HasKnownValidAccess) return;
+        exporting?.Cancel();
+        Render();
+    }
     private void ClearLocalContent()
     {
-        scope = null; book = null; summary.Clear(); list.ItemsSource = null; status.Text = "";
+        scope = null; book = null; syncStatus = null; summary.Clear(); list.ItemsSource = null; status.Text = "";
+        showingRestrictedActions = add.IsVisible = retry.IsVisible = false;
+        SetDates([]);
     }
     private void OnSessionChanged(object? sender, EventArgs args)
     {
-        if (!active || scope is { } current && store.IsCurrent(current)) return;
+        if (!active) return;
         Dispatcher.Dispatch(() =>
         {
-            if (!active || scope is { } latest && store.IsCurrent(latest)) return;
+            if (!active) return;
+            if (scope is { } latest && store.IsCurrent(latest))
+            {
+                if (!TripExtras.For(sessions).ExpensesCsv || book is null || !store.CanUsePremiumOffline(latest, book)) exporting?.Cancel();
+                Render();
+                return;
+            }
+            exporting?.Cancel();
             refreshVersion++; refreshing = false;
             ClearLocalContent();
             _ = Act(RefreshAsync);
@@ -102,12 +193,24 @@ public sealed class ExpensesPanel : ContentView
             ClientDiagnostics.Record("expenses_ui_failed", exception: error);
             if (active && operationVersion == refreshVersion && operationScope == scope
                 && (operationScope is null || store.IsCurrent(operationScope.Value)))
-                status.Text = T("No pudimos actualizar. Tus gastos guardados siguen disponibles.", "Could not refresh. Saved expenses are still available.");
+                ShowError();
         }
+    }
+    private void ShowError()
+    {
+        status.Text = T("No pudimos actualizar. Tus gastos guardados siguen disponibles.", "Could not refresh. Saved expenses are still available.");
+        retry.IsVisible = true;
+    }
+    private void ShowNoTrip()
+    {
+        ClearLocalContent();
+        summary.Add(Text(T("Gastos", "Expenses"), 34, true));
+        summary.Add(Text(T("Creá un viaje para empezar a registrar tus gastos.", "Create a trip to start tracking expenses.")));
+        summary.Add(Button(T("Crear mi viaje", "Create my trip"), BuilderSetupNavigation.OpenAsync, true));
     }
     public async Task RefreshAsync()
     {
-        if (refreshing) return;
+        if (refreshing || !active) return;
         refreshing = true;
         var version = ++refreshVersion;
         JournalScope? loadingScope = null;
@@ -117,98 +220,160 @@ public sealed class ExpensesPanel : ContentView
         {
             if (!sessions.HasSession || !sessions.CurrentTripId.HasValue)
             {
-                scope = null; book = null; status.Text = "";
-                summary.Clear(); summary.Add(Text(T("Gastos", "Expenses"), 34, true));
-                summary.Add(Text(T("Creá un viaje para empezar a registrar tus gastos.", "Create a trip to start tracking expenses.")));
-                summary.Add(Button(T("Crear mi viaje", "Create my trip"), BuilderSetupNavigation.OpenAsync, true));
-                list.ItemsSource = null; return;
+                ShowNoTrip();
+                return;
             }
             var current = store.Scope(); loadingScope = current; scope = current;
+            if (selectionOwner != (current.UserId, current.TripId)) selectedDate = null;
+            retry.IsVisible = false;
+            syncStatus = null;
+            status.Text = T("Cargando gastos…", "Loading expenses…");
             var local = await store.ReadAsync(current);
             if (!IsCurrentLoad()) return;
             book = local; Render();
-            await store.SyncAsync(current);
+            var result = await store.SynchronizeAsync(current);
             if (!IsCurrentLoad()) return;
+            syncStatus = result;
+            if (result is ExpenseSyncStatus.Synced or ExpenseSyncStatus.LocalOnly)
+                await store.InitializeCurrencyAsync(current);
             local = await store.ReadAsync(current);
             if (!IsCurrentLoad()) return;
             book = local;
-            if (book.Settings.Revision == 0 && book.PendingSettings is null && book.Items.Count == 0)
-            {
-                var currency = "EUR";
-                try { var regionCurrency = new RegionInfo(CultureInfo.CurrentCulture.Name).ISOCurrencySymbol; if (ExpensePolicy.Currencies.Contains(regionCurrency)) currency = regionCurrency; } catch (ArgumentException) { }
-                await store.SaveBudgetAsync(current, book.Settings, currency, null);
-                local = await store.ReadAsync(current);
-                if (!IsCurrentLoad()) return;
-                book = local;
-            }
             Render();
         }
         catch (OperationCanceledException) { }
         catch (Exception error)
         {
             ClientDiagnostics.Record("expenses_load_failed", exception: error);
-            if (IsCurrentLoad()) status.Text = T("No pudimos cargar los gastos. Deslizá para reintentar.", "Could not load expenses. Pull to retry.");
+            if (IsCurrentLoad()) ShowError();
         }
         finally { if (version == refreshVersion) refreshing = false; }
     }
-    private ExpenseBook EffectiveBook() => book!.PendingSettings is { } pending && !book.SettingsConflict
-        ? book with { Settings = book.Settings with { Currency = pending.Currency, Budget = pending.Budget } } : book!;
+    private static Label Caption(string text)
+    {
+        var label = new Label { Text = text };
+        label.SetDynamicResource(StyleProperty, "RevLabel");
+        return label;
+    }
+
+    private static ProgressBar Bar(decimal value, decimal maximum)
+    {
+        var bar = new ProgressBar { HeightRequest = 4,
+            Progress = maximum > 0 ? (double)Math.Clamp(value / maximum, 0, 1) : 0 };
+        bar.SetDynamicResource(ProgressBar.ProgressColorProperty, "RevAccent");
+        bar.SetDynamicResource(BackgroundColorProperty, "RevSoft");
+        return bar;
+    }
+
     private void Render()
     {
-        if (book is null) return;
-        var current = EffectiveBook(); var entries = current.Items.Where(x => !x.Value.Deleted || x.Conflict).OrderByDescending(x => x.Value.Date).ToArray();
+        if (!active || book is null || scope is not { } current || !store.IsCurrent(current)) return;
+        var settings = ExpenseSummary.Effective(book).Settings;
+        var canBreakDown = store.CanUsePremiumOffline(current, book);
+        var data = ExpenseSummary.Build(book, current.TripId, selectedDate, canBreakDown);
         summary.Clear();
         var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
-        header.Add(Text(T("Gastos", "Expenses"), 34, true));
-        header.Add(IconButton("itinerary_add.svg", T("Agregar gasto", "Add expense"), () => OpenAsync(null)), 1); summary.Add(header);
-        var total = ExpensePolicy.Total(entries.Select(x => x.Value).Where(x => x.BaseCurrency == current.Settings.Currency));
-        var pendingCount = entries.Count(x => !x.Value.Deleted && (x.Value.Rate is null || x.Value.BaseCurrency != current.Settings.Currency));
-        var totals = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
-        var amount = new VerticalStackLayout { Spacing = 4 };
-        amount.Add(Text(T("TOTAL DEL VIAJE", "TRIP TOTAL"), 11));
-        amount.Add(Text((pendingCount > 0 ? "≈ " : "") + Money(total, current.Settings.Currency), 28, true));
-        totals.Add(amount);
-        totals.Add(IconButton("today_adjust.svg", T("Moneda y presupuesto", "Currency and budget"), BudgetAsync), 1);
-        summary.Add(Card(totals));
-        if (pendingCount > 0) summary.Add(Text(T($"Total parcial · {pendingCount} sin conversión", $"Partial total · {pendingCount} awaiting conversion"), 12));
-        if (current.Settings.Budget is { } budget)
+        var title = Caption(ExpenseText.Total(selectedDate.HasValue));
+        title.VerticalOptions = LayoutOptions.Center;
+        header.Add(title);
+        var actions = new HorizontalStackLayout { Spacing = 2 };
+        actions.Add(IconButton(ExpenseIcon.Adjust, T("Moneda y presupuesto", "Currency and budget"), BudgetAsync));
+        var canExport = TripExtras.For(sessions).ExpensesCsv && data.Dates.Count > 0;
+        showingRestrictedActions = canBreakDown || canExport;
+        if (canExport)
+            actions.Add(IconButton(ExpenseIcon.Download, T("Exportar el viaje a CSV", "Export trip to CSV"), () => PremiumAsync("export")));
+        header.Add(actions, 1);
+        summary.Add(header);
+        var total = new Label { Text = (data.PendingConversions > 0 ? "≈ " : "") + ExpenseText.Amount(data.Total, settings.Currency) };
+        total.SetDynamicResource(StyleProperty, "RevNumber");
+        total.FontSize = total.Text.Length > 10 ? 40 : 54;
+        total.LineBreakMode = LineBreakMode.CharacterWrap;
+        summary.Add(total);
+        if (data.PendingConversions > 0)
+            summary.Add(Text(T($"Total parcial · {data.PendingConversions} sin conversión",
+                $"Partial total · {data.PendingConversions} awaiting conversion"), 13));
+        if (selectedDate.HasValue)
         {
-            summary.Add(new ProgressBar { Progress = (double)Math.Clamp(total / budget, 0, 1), ProgressColor = Gold });
-            summary.Add(Text(total <= budget ? T($"Quedan {Money(budget - total, current.Settings.Currency)}", $"Remaining: {Money(budget - total, current.Settings.Currency)}")
-                : T($"Superaste el presupuesto en {Money(total - budget, current.Settings.Currency)}", $"Over budget by {Money(total - budget, current.Settings.Currency)}"), 13));
+            var trip = ExpenseText.Amount(data.TripTotal, settings.Currency);
+            var partial = data.PendingTripConversions > 0 ? T(" · parcial", " · partial") : "";
+            summary.Add(Text(T($"Viaje completo · {trip}{partial}", $"Full trip · {trip}{partial}"), 14));
         }
-        if (entries.Length > 0)
+        if (settings.Budget is > 0 and { } budget)
         {
-            var actions = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.End, Spacing = 8 };
-            actions.Add(IconButton("expense_chart.svg", T("Ver desglose", "Breakdown"), () => PremiumAsync("breakdown")));
-            actions.Add(IconButton("doc_download.svg", T("Exportar CSV", "Export CSV"), () => PremiumAsync("export"))); summary.Add(actions);
+            summary.Add(Bar(data.TripTotal, budget));
+            var amount = Money(Math.Abs(budget - data.TripTotal), settings.Currency);
+            summary.Add(Text(data.TripTotal <= budget
+                ? T($"Quedan {amount} para el viaje", $"{amount} left for the trip")
+                : T($"Superaste el presupuesto en {amount}", $"Over budget by {amount}"), 13));
         }
-        if (book.SettingsConflict) summary.Add(Button(T("Revisar cambios del presupuesto", "Review budget conflict"), ResolveBudgetAsync));
-        if (entries.Length == 0)
+        if (data.Breakdown is { Categories.Count: > 0 } breakdown)
+            AddCategories(breakdown, data.Total);
+        if (data.Rows.Any(x => !x.Value.Deleted))
+            summary.Add(Button(canBreakDown ? T("Ver detalle de gastos", "View spending details")
+                : T("Ver desglose con el Pase", "See breakdown with a Pass"), () => PremiumAsync("breakdown")));
+        if (book.SettingsConflict)
+            summary.Add(Button(T("Revisar cambios del presupuesto", "Review budget conflict"), ResolveBudgetAsync));
+        if (data.Rows.Count == 0)
         {
-            var empty = new VerticalStackLayout { Spacing = 10, Padding = new Thickness(4, 18) };
-            empty.Add(Text(T("Cada gasto, en su lugar", "Every expense, in one place"), 23, true));
-            empty.Add(Text(T("Tocá + para registrar tu primer gasto y seguir el presupuesto de tu viaje.", "Tap + to add your first expense and track your trip budget.")));
-            summary.Add(empty);
+            summary.Add(Text(selectedDate.HasValue ? T("Sin gastos este día", "No expenses this day")
+                : T("Todavía no hay gastos", "No expenses yet"), 23, true));
+            summary.Add(Text(T("Agregá un gasto para seguir el presupuesto de tu viaje.", "Add an expense to track your trip budget.")));
         }
         DateOnly? previous = null;
-        list.ItemsSource = entries.Select(x =>
+        list.ItemsSource = data.Rows.Select(entry =>
         {
-            var label = previous != x.Value.Date ? x.Value.Date.ToString("d MMMM") : ""; previous = x.Value.Date;
-            return new ExpenseRow(x, label, x.Value.Concept, Money(x.Value.Amount, x.Value.Currency), Icon(x.Value.Category),
-                sessions.IsFreeMapPreview ? T("Solo en este dispositivo", "Only on this device") :
-                x.NeedsEdit ? T("Revisá el gasto o su actividad para sincronizar", "Review expense or linked activity to sync") :
-                x.Conflict ? T("Hay otra versión · revisar", "Another version exists · review") : x.Pending is not null ? T("Pendiente de sincronizar", "Pending sync") :
-                x.Value.Rate is null || x.Value.BaseCurrency != current.Settings.Currency ? T("Conversión pendiente", "Conversion pending") : x.Value.Currency == current.Settings.Currency ? Category(x.Value.Category)
-                : $"≈ {Money(ExpensePolicy.Converted(x.Value)!.Value, current.Settings.Currency)} · {x.Value.RateDate:d}");
+            var value = ExpenseSummary.InCurrency(entry.Value, settings.Currency);
+            var day = previous != value.Date ? ExpenseText.Day(value.Date) : "";
+            previous = value.Date;
+            var detail = entry.Conflict ? T("Hay otra versión · revisar", "Another version exists · review")
+                : entry.NeedsEdit ? T("Revisá el gasto o su actividad para sincronizar", "Review expense or linked activity to sync")
+                : value.Rate is null || value.BaseCurrency != settings.Currency ? T("Conversión pendiente", "Conversion pending")
+                : value.Currency == settings.Currency ? Category(value.Category)
+                : $"≈ {Money(ExpensePolicy.Converted(value)!.Value, settings.Currency)} · {value.RateDate?.ToString("d", ExpenseText.Culture)}";
+            if (!sessions.IsFreeMapPreview && entry.Pending is not null && !entry.Conflict && !entry.NeedsEdit)
+                detail += T(" · Sin sincronizar", " · Not synced");
+            return new ExpenseRow(entry, day, value.Concept, ExpenseText.Amount(value.Amount, value.Currency), ExpenseIcon.Category(value.Category), detail);
         }).ToArray();
-        status.Text = sessions.IsFreeMapPreview ? T("En la demo, los gastos se guardan solo en este dispositivo.", "Demo expenses are saved only on this device.")
-            : book.Items.Any(x => x.Pending is not null) || book.PendingSettings is not null
-            ? T("Guardado en este dispositivo · pendiente de sincronizar", "Saved on this device · pending sync") : "";
+        add.IsVisible = true;
+        retry.IsVisible = syncStatus is ExpenseSyncStatus.Offline or ExpenseSyncStatus.Denied or ExpenseSyncStatus.Busy;
+        status.Text = syncStatus switch
+        {
+            ExpenseSyncStatus.Offline => T("No pudimos sincronizar. Mostramos los gastos guardados.", "Unable to sync. Showing saved expenses."),
+            ExpenseSyncStatus.Denied => T("Revisá el acceso al viaje para sincronizar.", "Check trip access to sync."),
+            ExpenseSyncStatus.Busy => T("Hay una sincronización en curso.", "A sync is in progress."),
+            _ when sessions.IsFreeMapPreview => T("Los gastos se guardan solo en este dispositivo.", "Expenses are saved only on this device."),
+            null => T("Actualizando gastos…", "Updating expenses…"),
+            _ when book.Items.Any(x => x.Pending is not null) || book.PendingSettings is not null =>
+                T("Guardado en este dispositivo · pendiente de sincronizar", "Saved on this device · pending sync"),
+            _ => ""
+        };
+        SetDates(data.Dates);
+    }
+
+    private void AddCategories(ExpenseBreakdownDto data, decimal total)
+    {
+        summary.Add(Caption(T("Por categoría", "By category")));
+        foreach (var category in data.Categories.OrderByDescending(x => x.Total).ThenBy(x => x.Category))
+        {
+            var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 8 };
+            row.Add(Text(Category(category.Category), 15));
+            var value = Text((category.Pending > 0 ? "≈ " : "") + ExpenseText.Amount(category.Total, data.Currency), 15);
+            value.HorizontalTextAlignment = TextAlignment.End;
+            row.Add(value, 1);
+            summary.Add(new VerticalStackLayout { Spacing = 4, Children = { row, Bar(category.Total, total) } });
+        }
     }
     private async Task OpenAsync(LocalExpense? entry)
     {
         if (!active || scope is not { } current || book is null || !store.IsCurrent(current)) return;
+        if (opening || entry is not null && (entry.Value.TripId != current.TripId || !book.Items.Contains(entry))) return;
+        opening = true;
+        try { await OpenEntryAsync(current, entry); }
+        finally { opening = false; }
+    }
+
+    private async Task OpenEntryAsync(JournalScope current, LocalExpense? entry)
+    {
         if (entry?.Conflict == true)
         {
             var local = $"{entry.Value.Concept}: {Money(entry.Value.Amount, entry.Value.Currency)}";
@@ -219,7 +384,7 @@ public sealed class ExpensesPanel : ContentView
             { await store.ResolveAsync(current, entry.Value.Id, choice == T("Mantener mi versión", "Keep my version")); await RefreshAsync(); }
             return;
         }
-        await Shell.Current.Navigation.PushModalAsync(new ExpenseEditorPage(current, EffectiveBook(), entry?.Value));
+        await Shell.Current.Navigation.PushModalAsync(new ExpenseEditorPage(current, book!, entry?.Value, selectedDate: selectedDate));
     }
     private async Task ResolveBudgetAsync()
     {
@@ -232,27 +397,29 @@ public sealed class ExpensesPanel : ContentView
     private async Task BudgetAsync()
     {
         if (!active || book is null || scope is not { } current || !store.IsCurrent(current)) return;
-        var effective = EffectiveBook();
+        var effective = ExpenseSummary.Effective(book);
         await Shell.Current.Navigation.PushModalAsync(new ExpenseBudgetPage(effective.Settings, async (currency, budget) =>
         {
-            await store.SaveBudgetAsync(current, book.Settings, currency, budget);
+            await store.SaveBudgetAsync(current, effective.Settings, currency, budget);
             _ = SyncAfterLocalSaveAsync(current);
         }));
     }
     private async Task PremiumAsync(string action)
     {
         if (!active || scope is not { } current || book is null || !store.IsCurrent(current)) return;
+        if (action == "export" && (!TripExtras.For(sessions).ExpensesCsv || exporting is not null)) return;
         if (!store.CanUsePremiumOffline(current, book))
         {
-            var pending = MauiProgram.Services.GetRequiredService<PendingExpenseAction>(); pending.UserId = current.UserId; pending.TripId = current.TripId; pending.Action = action;
+            MauiProgram.Services.GetRequiredService<PendingExpenseAction>().Remember(current, action);
             await PaywallNavigation.OpenAsync(PaywallEntryPoint.Expenses); return;
         }
         if (action == "breakdown")
         {
-            var local = EffectiveBook();
-            var data = ExpensePolicy.Breakdown(local.Items.Select(x => x.Value), local.Settings.Currency);
-            await Shell.Current.Navigation.PushModalAsync(new ExpenseBreakdownPage(data,
-                local.Items.Any(x => x.Pending is not null) || local.PendingSettings is not null));
+            var local = book;
+            var data = ExpenseSummary.Build(local, current.TripId, selectedDate, showBreakdown: true);
+            await Shell.Current.Navigation.PushModalAsync(new ExpenseBreakdownPage(data.Breakdown!,
+                data.Rows.Any(x => x.Pending is not null) || local.PendingSettings is not null,
+                () => store.CanUsePremiumOffline(current, local)));
             return;
         }
         if (book.Items.Any(x => x.Pending is not null) || book.PendingSettings is not null)
@@ -262,18 +429,28 @@ public sealed class ExpensesPanel : ContentView
         if (token is null) throw new InvalidOperationException(T("Sesión no disponible.", "Session unavailable."));
         try
         {
-            if (action == "export")
+            if (action == "export" && exporting is null && TripExtras.For(sessions).ExpensesCsv
+                && book is not null && store.CanUsePremiumOffline(current, book))
             {
-                var bytes = await api.ExportExpensesAsync(token, current.TripId, default);
-                await ExpenseCsvExport.ShareAsync(bytes, () => active && book is not null && store.CanUsePremiumOffline(current, book),
-                    path => Share.Default.RequestAsync(new ShareFileRequest(T("Gastos del viaje", "Trip expenses"), new ShareFile(path))));
+                using var operation = exporting = new CancellationTokenSource();
+                try
+                {
+                    var bytes = await api.ExportExpensesAsync(token, current.TripId, operation.Token);
+                    await ExpenseCsvExport.ShareAsync(bytes, () => active && !operation.IsCancellationRequested
+                        && TripExtras.For(sessions).ExpensesCsv && book is not null && store.IsCurrent(current)
+                        && store.CanUsePremiumOffline(current, book),
+                        path => Share.Default.RequestAsync(new ShareFileRequest(T("Gastos del viaje", "Trip expenses"), new ShareFile(path))));
+                }
+                catch (OperationCanceledException) when (operation.IsCancellationRequested) { }
+                finally { exporting = null; }
             }
         }
         catch (HttpRequestException error) when (error.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized)
         {
             store.DenyPremium(current);
-            if (!active || !store.IsCurrent(current)) return;
+            if (!active || !store.IsCurrent(current) || book is null) return;
             book = book with { HasPremium = false };
+            Render();
             if (error.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                 throw new InvalidOperationException(T("Sesión no disponible.", "Session unavailable."));
             await PremiumAsync(action);
@@ -285,9 +462,10 @@ public sealed class ExpensesPanel : ContentView
         catch (OperationCanceledException) { }
         catch (Exception error) { ClientDiagnostics.Record("expenses_background_sync_failed", exception: error); }
     }
-    private sealed record ExpenseRow(LocalExpense Entry, string Day, string Name, string Price, string Icon, string Detail)
+    private sealed record ExpenseRow(LocalExpense Entry, string Day, string Name, string Price, ExpenseIcon Icon, string Detail)
     {
-        public string OpenDescription => $"{Name}. {Price}. {T("Editar gasto", "Edit expense")}";
+        public bool StartsDay => Day.Length != 0;
+        public string OpenDescription => $"{Name}. {Price}. {Detail}. {T("Editar gasto", "Edit expense")}";
     }
 }
 
@@ -297,9 +475,12 @@ internal sealed class ExpenseBudgetPage : TripScopedPage
     protected override bool OnBackButtonPressed() => saving || base.OnBackButtonPressed();
     public ExpenseBudgetPage(ExpenseSettingsDto current, Func<string, decimal?, Task> save)
     {
-        BackgroundColor = Paper; SafeAreaEdges = SafeAreaEdges.All;
+        SetDynamicResource(BackgroundColorProperty, "RevBase");
+        SafeAreaEdges = SafeAreaEdges.All;
         var currency = new Picker { ItemsSource = ExpensePolicy.Currencies, SelectedItem = current.Currency, Title = T("Moneda del resumen", "Summary currency") };
-        var budget = new Entry { Keyboard = Keyboard.Numeric, Placeholder = T("Sin presupuesto", "No budget"), Text = current.Budget?.ToString(CultureInfo.CurrentCulture) };
+        var budget = new Entry { Keyboard = Keyboard.Numeric, Placeholder = T("Sin presupuesto", "No budget"), Text = current.Budget?.ToString(ExpenseText.Culture) };
+        StyleCurrency(currency);
+        JournalUi.StyleInput(budget);
         Content = new ScrollView { Content = new VerticalStackLayout { Padding = 24, Spacing = 20, Children =
         {
             Button(T("Cerrar", "Close"), () => saving ? Task.CompletedTask : Navigation.PopModalAsync()), Text(T("Moneda y presupuesto", "Currency and budget"), 28, true), currency, budget,

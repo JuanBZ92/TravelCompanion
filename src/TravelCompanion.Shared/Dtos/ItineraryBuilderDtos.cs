@@ -10,7 +10,10 @@ public sealed record BuilderTripSetupSegmentDto(
     [param: MaxLength(300)] string? HotelAddress = null,
     decimal? HotelLatitude = null,
     decimal? HotelLongitude = null,
-    [param: MaxLength(160)] string? HotelPlaceId = null);
+    [param: MaxLength(160)] string? HotelPlaceId = null,
+    [param: MaxLength(24)] string? TransportToNextCity = null,
+    TimeOnly? TransferDeparture = null,
+    TimeOnly? TransferArrival = null);
 
 public sealed record BuilderTripSetupDto(
     bool IsConfigured,
@@ -30,7 +33,8 @@ public sealed record SaveBuilderTripSetupRequest(
     DateOnly DepartureDate,
     [param: MaxLength(120)] string TimeZoneId,
     int ExpectedRevision,
-    IReadOnlyList<BuilderTripSetupSegmentDto> Segments);
+    IReadOnlyList<BuilderTripSetupSegmentDto> Segments,
+    Guid? OperationId = null);
 
 public sealed record DeleteBuilderTripSetupRequest(
     Guid TripId,
@@ -59,7 +63,11 @@ public sealed record ItineraryItemMutationRequest(
     bool? ReminderEnabled = null,
     [param: MaxLength(128)] string? TimeZoneId = null,
     bool PreservePersonalNotes = false,
-    [param: MaxLength(120)] string? TransferDestinationCity = null);
+    [param: MaxLength(120)] string? TransferDestinationCity = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ExpectedTripId { get; init; }
+}
 
 public sealed record ItineraryItemMutationResponse(
     bool Success,
@@ -67,4 +75,7 @@ public sealed record ItineraryItemMutationResponse(
     int Revision,
     ScheduleItemDto? Item = null,
     bool HasOverlap = false,
-    Guid? DeletedItemId = null);
+    Guid? DeletedItemId = null)
+{
+    public int? CreationRevision { get; init; }
+}

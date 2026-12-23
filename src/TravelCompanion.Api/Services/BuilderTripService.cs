@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using System.Data;
+using System.Security.Cryptography;
+using System.Text.Json;
 using TravelCompanion.Api.Data;
 using TravelCompanion.Api.Models;
 using TravelCompanion.Shared;
@@ -24,7 +26,7 @@ public sealed class BuilderTripService(
             return null;
         }
 
-        var grant = await LoadGrantAsync(access.User.Id, access.TripId, cancellationToken);
+        var grant = await LoadGrantAsync(access, access.TripId, cancellationToken);
         var trialStatus = grant?.IsTrial == true && freeTrialAccessService is not null ? await freeTrialAccessService.GetStatusAsync(access.User.Id, cancellationToken) : null;
         if (trialStatus?.State == TrialAccessState.Expired)
         {
@@ -61,18 +63,43 @@ public sealed class BuilderTripService(
                 () => SaveAsync(httpContext, request, cancellationToken), cancellationToken);
         var access = await GetBuilderAccessAsync(httpContext, cancellationToken)
             ?? throw new UnauthorizedAccessException();
-        var trialStatus = access.Session.AccessMode == TravelCompanion.Shared.SessionAccessMode.FreeMapPreview
+        Validate(request);
+        BuilderSetupTransfers.Validate(httpContext, request);
+
+        // Serialize saves on this session, including the first one (there is no trip to lock yet).
+        // A second request waiting behind the first must see the committed binding and receipt.
+        await using var transaction = dbContext.Database.IsRelational()
+            ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken) : null;
+        var sessions = dbContext.Database.IsNpgsql()
+            ? dbContext.AppUserSessions.FromSqlInterpolated(
+                $"SELECT * FROM \"AppUserSessions\" WHERE \"Id\" = {access.Session.SessionId} FOR UPDATE")
+            : dbContext.AppUserSessions.AsQueryable();
+        var source = await sessions.SingleOrDefaultAsync(s => s.Id == access.Session.SessionId
+            && s.UserId == access.User.Id && s.AccessMode == access.Session.AccessMode
+            && s.RevokedAt == null && s.ExpiresAt > DateTimeOffset.UtcNow, cancellationToken)
+            ?? throw new UnauthorizedAccessException();
+        var receipt = request.OperationId is Guid operation
+            ? await dbContext.BuilderSetupReceipts.AsNoTracking().SingleOrDefaultAsync(
+                r => r.OperationId == operation, cancellationToken)
+            : null;
+        var hash = request.OperationId.HasValue
+            ? Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request))) : null;
+        if (receipt is not null && (receipt.SessionId != source.Id || receipt.TripId is null
+            || receipt.TripId != source.TripId || receipt.RequestHash != hash))
+            throw new BuilderRevisionConflictException(0);
+        if (receipt is null && (source.TripId != access.TripId || source.TripId is null && request.ExpectedRevision != 0))
+            throw new BuilderRevisionConflictException(0);
+        if (source.TripId.HasValue)
+        {
+            try { await TripConcurrencyLock.LockAsync(dbContext, source.TripId.Value, cancellationToken); }
+            catch (KeyNotFoundException) { throw new BuilderRevisionConflictException(0); }
+        }
+        var grant = await LoadGrantAsync(access, source.TripId, cancellationToken)
+            ?? throw new UnauthorizedAccessException();
+        var trialStatus = grant.IsTrial
             ? await (freeTrialAccessService?.RequireEditingAsync(access.User.Id, startIfNeeded: true, cancellationToken)
                 ?? throw new UnauthorizedAccessException())
             : null;
-        Validate(request);
-
-        await using var transaction = dbContext.Database.IsRelational()
-            ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken) : null;
-        if (access.TripId.HasValue)
-            await TripConcurrencyLock.LockAsync(dbContext, access.TripId.Value, cancellationToken);
-        var grant = await LoadGrantAsync(access.User.Id, access.TripId, cancellationToken)
-            ?? throw new InvalidOperationException("No active builder access was found.");
         Trip trip;
         if (grant.TripId.HasValue)
         {
@@ -82,12 +109,20 @@ public sealed class BuilderTripService(
                 .Include(item => item.Reservations)
                 .Include(item => item.Reservations).ThenInclude(reservation => reservation.TripDayBlock)
                 .Include(item => item.Destination)
-                .SingleAsync(item => item.Id == grant.TripId && item.AppUserId == access.User.Id, cancellationToken);
+                .SingleOrDefaultAsync(item => item.Id == grant.TripId && !item.IsArchived
+                    && item.AppUserId == access.User.Id && item.DestinationId == grant.DestinationId, cancellationToken)
+                ?? throw new UnauthorizedAccessException();
             if (trip.ExperienceMode != ExperienceMode.SelfServiceBuilder)
             {
                 throw new UnauthorizedAccessException();
             }
 
+            if (receipt is not null)
+            {
+                if (trip.PlanRevision != receipt.Revision) throw new BuilderRevisionConflictException(trip.PlanRevision);
+                if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+                return ToDto(trip, trialStatus);
+            }
             if (trip.PlanRevision != request.ExpectedRevision)
             {
                 throw new BuilderRevisionConflictException(trip.PlanRevision);
@@ -95,6 +130,7 @@ public sealed class BuilderTripService(
 
             TripTransfer.RequireCompatibleSetup(httpContext, trip, request);
             var excludedDates = trip.Reservations
+                .Where(item => !BuilderSetupTransfers.IsManaged(item))
                 .Where(item => item.Date < request.ArrivalDate || item.Date > request.DepartureDate)
                 .Select(item => item.Date)
                 .Distinct()
@@ -125,6 +161,14 @@ public sealed class BuilderTripService(
                 UpdatedAtUtc = DateTimeOffset.UtcNow
             };
             dbContext.Trips.Add(trip);
+            if (!grant.IsTrial && grant.RedeemedAtUtc.HasValue)
+            {
+                // Once the owner has created a trip, a receipt for the unassigned
+                // pass must not become usable again after deleting that trip.
+                var activation = await dbContext.PassActivations.SingleOrDefaultAsync(
+                    item => item.GrantId == grant.Id && item.TripId == null, cancellationToken);
+                if (activation is not null) dbContext.PassActivations.Remove(activation);
+            }
             grant.TripId = trip.Id;
         }
 
@@ -142,12 +186,19 @@ public sealed class BuilderTripService(
             grant.ExpiresAtUtc = recalculated;
         }
         SynchronizeDays(trip, request.Segments);
-        trip.BuilderSegmentsJson = System.Text.Json.JsonSerializer.Serialize(request.Segments.OrderBy(segment => segment.StartsOn).ToList());
+        trip.BuilderSegmentsJson = JsonSerializer.Serialize(request.Segments.OrderBy(segment => segment.StartsOn).ToList());
+        if (!grant.IsTrial) BuilderSetupTransfers.Synchronize(httpContext, dbContext, trip);
         trip.PlanRevision++;
         trip.UpdatedAtUtc = DateTimeOffset.UtcNow;
+        source.TripId = trip.Id;
+        if (request.OperationId is Guid id)
+            dbContext.BuilderSetupReceipts.Add(new BuilderSetupReceipt
+            {
+                OperationId = id, SessionId = source.Id, TripId = trip.Id, Revision = trip.PlanRevision, RequestHash = hash!
+            });
         await dbContext.SaveChangesAsync(cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
-        await sessionService.BindCurrentSessionToTripAsync(httpContext, trip.Id, cancellationToken);
+        sessionService.InvalidateRequestCache(httpContext);
         return ToDto(trip, trialStatus);
     }
 
@@ -169,7 +220,7 @@ public sealed class BuilderTripService(
         await using var transaction = dbContext.Database.IsRelational()
             ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken) : null;
         await TripConcurrencyLock.LockAsync(dbContext, request.TripId, cancellationToken);
-        var grant = await LoadGrantAsync(access.User.Id, request.TripId, cancellationToken)
+        var grant = await LoadGrantAsync(access, request.TripId, cancellationToken)
             ?? throw new InvalidOperationException("No active builder access was found.");
         if (grant.TripId != request.TripId)
         {
@@ -249,9 +300,10 @@ public sealed class BuilderTripService(
             : null;
     }
 
-    private Task<BuilderAccessGrant?> LoadGrantAsync(Guid userId, Guid? tripId, CancellationToken cancellationToken) => dbContext.BuilderAccessGrants
+    private Task<BuilderAccessGrant?> LoadGrantAsync(TravelerAccessContext access, Guid? tripId, CancellationToken cancellationToken) => dbContext.BuilderAccessGrants
         .Include(item => item.Destination)
-        .Where(item => item.AppUserId == userId
+        .Where(item => item.AppUserId == access.User.Id
+            && item.IsTrial == (access.Session.AccessMode == SessionAccessMode.FreeMapPreview)
             && (tripId.HasValue ? item.TripId == tripId : item.TripId == null)
             && item.Status == TravelCompanion.Shared.BuilderAccessStatus.Active
             && item.RevokedAtUtc == null
@@ -261,7 +313,9 @@ public sealed class BuilderTripService(
 
     private static void Validate(SaveBuilderTripSetupRequest request)
     {
-        if (request.DepartureDate < request.ArrivalDate || request.DepartureDate.DayNumber - request.ArrivalDate.DayNumber + 1 > MaxTripDays)
+        if (request.OperationId == Guid.Empty) throw new ArgumentException("Invalid operation ID.");
+        if (request.DepartureDate > DateOnly.MaxValue.AddDays(-8) || request.DepartureDate < request.ArrivalDate
+            || request.DepartureDate.DayNumber - request.ArrivalDate.DayNumber + 1 > MaxTripDays)
         {
             throw new ArgumentException("The trip must contain between 1 and 91 days.");
         }
@@ -277,7 +331,7 @@ public sealed class BuilderTripService(
         {
             if (string.IsNullOrWhiteSpace(segment.City)
                 || (segment.StartsOn != cursor && (firstSegment || segment.StartsOn != cursor.AddDays(-1)))
-                || segment.EndsOn < segment.StartsOn)
+                || segment.EndsOn < segment.StartsOn || segment.EndsOn > request.DepartureDate)
             {
                 throw new ArgumentException("City segments must cover every trip day without gaps or overlaps.");
             }

@@ -28,26 +28,33 @@ public sealed class ExpenseEditorPage : TripScopedPage
     private int rateVersion;
     private readonly List<(ExpenseCategory Category, Border View)> categoryViews = [];
 
-    public ExpenseEditorPage(JournalScope scope, ExpenseBook book, ExpenseDto? original = null, ExpenseActivityDto? activity = null)
+    public ExpenseEditorPage(JournalScope scope, ExpenseBook book, ExpenseDto? original = null, ExpenseActivityDto? activity = null,
+        DateOnly? selectedDate = null)
     {
-        this.scope = scope; this.book = book.PendingSettings is { } pending && !book.SettingsConflict
-            ? book with { Settings = book.Settings with { Currency = pending.Currency, Budget = pending.Budget } } : book;
+        this.scope = scope; this.book = ExpenseSummary.Effective(book);
         this.original = original; this.activity = activity;
-        BackgroundColor = Paper; SafeAreaEdges = SafeAreaEdges.All;
+        SetDynamicResource(BackgroundColorProperty, "RevBase");
+        SafeAreaEdges = SafeAreaEdges.All;
+        JournalUi.StyleInput(amount);
+        JournalUi.StyleInput(concept);
+        JournalUi.StyleInput(manual);
+        StyleCurrency(currency);
+        date.MinimumHeightRequest = 48;
+        date.SetDynamicResource(DatePicker.TextColorProperty, "RevInk");
         category = original?.Category ?? activity?.Category ?? ExpenseCategory.Other;
         concept.Placeholder = T("Concepto (opcional)", "Description (optional)");
         concept.Text = original?.Concept ?? activity?.Title;
-        amount.Text = original?.Amount.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        amount.Text = original?.Amount.ToString(ExpenseText.Culture);
         currency.SelectedItem = original?.Currency ?? book.LastCurrency;
         var today = DateTime.UtcNow;
         try { today = TimeZoneInfo.ConvertTimeFromUtc(today, TimeZoneInfo.FindSystemTimeZoneById(book.TimeZoneId)); } catch (TimeZoneNotFoundException) { }
-        date.Date = (original?.Date ?? activity?.Date ?? DateOnly.FromDateTime(today)).ToDateTime(TimeOnly.MinValue);
+        date.Date = ExpenseSummary.EditorDate(original, activity, selectedDate, DateOnly.FromDateTime(today)).ToDateTime(TimeOnly.MinValue);
         if (original?.ActivityId is { } id) this.activity = new(id, original.ActivityTitle ?? "", original.Date, original.Category);
         if (original?.RateSource == "manual" && original.BaseCurrency == this.book.Settings.Currency)
-            manual.Text = original.Rate?.ToString(System.Globalization.CultureInfo.CurrentCulture);
+            manual.Text = original.Rate?.ToString(ExpenseText.Culture);
         var heading = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
         heading.Add(Text(original is null ? T("Agregar gasto", "Add expense") : T("Editar gasto", "Edit expense"), 28, true));
-        heading.Add(IconButton("action_close.svg", T("Cerrar", "Close"), () => saving ? Task.CompletedTask : CloseAsync()), 1);
+        heading.Add(IconButton(ExpenseIcon.Close, T("Cerrar", "Close"), () => saving ? Task.CompletedTask : CloseAsync()), 1);
         var amountRow = new Grid { ColumnDefinitions = [new(GridLength.Star), new(new GridLength(100))], ColumnSpacing = 12 };
         amountRow.Add(amount); amountRow.Add(currency, 1);
         amount.Placeholder = T("Importe", "Amount");
@@ -60,8 +67,13 @@ public sealed class ExpenseEditorPage : TripScopedPage
         {
             var choice = choices[i];
             var button = Button(choice == ExpenseCategory.Drinks ? T("Bebidas", "Drinks") : Category(choice), () => { category = choice; SelectCategory(); return Task.CompletedTask; });
-            button.FontSize = 11; button.ImageSource = Icon(choice); button.ContentLayout = new Microsoft.Maui.Controls.Button.ButtonContentLayout(Microsoft.Maui.Controls.Button.ButtonContentLayout.ImagePosition.Top, 6);
-            button.Padding = 3;
+            ApplyIcon(button, ExpenseIcon.Category(choice));
+            button.ContentLayout = new Microsoft.Maui.Controls.Button.ButtonContentLayout(Microsoft.Maui.Controls.Button.ButtonContentLayout.ImagePosition.Top, 6);
+            button.TextTransform = TextTransform.None;
+            button.CharacterSpacing = 0;
+            button.MinimumHeightRequest = 62;
+            button.FontSize = 12;
+            button.Padding = new Thickness(3, 6);
             var tile = Card(button); tile.Padding = 0; categoryViews.Add((choice, tile)); categories.Add(tile, i % 4, i / 4);
         }
         SelectCategory();
@@ -71,22 +83,27 @@ public sealed class ExpenseEditorPage : TripScopedPage
         var activityRow = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
         activityLabel.VerticalOptions = LayoutOptions.Center;
         activityRow.Add(activityLabel);
-        activityRow.Add(IconButton("expense_link.svg", T("Vincular actividad", "Link activity"), ChooseActivityAsync), 1);
+        activityRow.Add(IconButton(ExpenseIcon.Link, T("Vincular actividad", "Link activity"), ChooseActivityAsync), 1);
         var detailsRow = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
         detailsRow.Add(date);
-        detailsRow.Add(IconButton("today_adjust.svg", T("Cambio manual", "Manual exchange rate"), () => { optional.IsVisible = !optional.IsVisible; return Task.CompletedTask; }), 1);
+        var adjust = IconButton(ExpenseIcon.Adjust, T("Cambio manual", "Manual exchange rate"),
+            () => { optional.IsVisible = !optional.IsVisible; return Task.CompletedTask; });
+        detailsRow.Add(adjust, 1);
         quote.FontSize = 12; quote.LineBreakMode = LineBreakMode.WordWrap;
         var body = new VerticalStackLayout { Spacing = 12, Children = { amountRow, categories, concept, detailsRow,
             activityRow, optional, quote } };
-        if (original?.Rate is { } rate) quote.Text = $"1 {original.Currency} ≈ {rate} {original.BaseCurrency} · {original.RateDate:d} · {original.RateSource}";
+        void UpdateRateControls()
+        {
+            adjust.IsVisible = quote.IsVisible = currency.SelectedItem as string != book.Settings.Currency;
+            if (!adjust.IsVisible) optional.IsVisible = false;
+        }
+        UpdateRateControls();
         UpdateActivity();
-        currency.SelectedIndexChanged += async (_, _) => { manual.Text = ""; await RefreshRateAsync(); };
+        currency.SelectedIndexChanged += async (_, _) => { manual.Text = ""; UpdateRateControls(); await RefreshRateAsync(); };
         date.DateSelected += async (_, _) => await RefreshRateAsync();
         var footer = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
-        var save = IconButton("expense_check.svg", T("Guardar gasto", "Save expense"), SaveAsync);
-        save.BackgroundColor = Ink; save.CornerRadius = 24; save.WidthRequest = 56; save.HeightRequest = 56; save.Padding = 16;
-        footer.Add(save, 1);
-        if (original is not null) footer.Add(IconButton("action_delete.svg", T("Eliminar gasto", "Delete expense"), DeleteAsync));
+        footer.Add(IconButton(ExpenseIcon.Save, T("Guardar gasto", "Save expense"), SaveAsync), 1);
+        if (original is not null) footer.Add(IconButton(ExpenseIcon.Delete, T("Eliminar gasto", "Delete expense"), DeleteAsync));
         var layout = new Grid { Padding = new Thickness(24, 16), RowDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)], RowSpacing = 12 };
         layout.Add(heading); layout.Add(new ScrollView { Content = body }, 0, 1); layout.Add(footer, 0, 2); Content = layout;
         initial = Capture();
@@ -99,6 +116,8 @@ public sealed class ExpenseEditorPage : TripScopedPage
         try
         {
             var code = currency.SelectedItem as string ?? "JPY"; var day = DateOnly.FromDateTime(date.Date ?? DateTime.Today);
+            quote.Text = "";
+            if (code == book.Settings.Currency) return;
             manual.Placeholder = $"1 {code} = … {book.Settings.Currency}";
             var result = original is { Rate: not null, RateDate: not null } && original.Currency == code
                 && original.Date == day && original.BaseCurrency == book.Settings.Currency
@@ -107,7 +126,7 @@ public sealed class ExpenseEditorPage : TripScopedPage
             if (closed || version != rateVersion || !store.IsCurrent(scope)) return;
             currentRate = result;
             quote.Text = result is null ? T("Conversión pendiente. Podés guardar igual.", "Conversion pending. You can still save.")
-                : $"1 {code} ≈ {result.Rate} {result.BaseCurrency} · {result.Date:d} · {result.Source}";
+                : string.Create(ExpenseText.Culture, $"1 {code} ≈ {result.Rate} {result.BaseCurrency} · {result.Date:d}");
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { ClientDiagnostics.Record("expense_rate_failed", exception: error); }
@@ -134,7 +153,10 @@ public sealed class ExpenseEditorPage : TripScopedPage
     {
         foreach (var tile in categoryViews)
         {
-            tile.View.Stroke = tile.Category == category ? Gold : Colors.Transparent;
+            var selected = tile.Category == category;
+            tile.View.SetDynamicResource(Border.StrokeProperty, selected ? "RevAccentBrush" : "RevLineBrush");
+            tile.View.SetDynamicResource(BackgroundColorProperty, selected ? "RevSoft" : "RevCard");
+            tile.View.StrokeThickness = selected ? 2 : 1;
             if (tile.View.Content is View button) SemanticProperties.SetDescription(button, Category(tile.Category)
                 + (tile.Category == category ? T(", seleccionada", ", selected") : ""));
         }
@@ -191,8 +213,12 @@ internal sealed class ExpenseActivityPicker : TripScopedPage
     private bool closing;
     public ExpenseActivityPicker(IEnumerable<ExpenseActivityDto> items, DateOnly date, Action<ExpenseActivityDto?> selected)
     {
-        BackgroundColor = ExpenseUi.Paper; SafeAreaEdges = SafeAreaEdges.All;
-        var search = new SearchBar { Placeholder = ExpenseUi.T("Buscar una actividad", "Search activities") };
+        SetDynamicResource(BackgroundColorProperty, "RevBase");
+        SafeAreaEdges = SafeAreaEdges.All;
+        var search = new SearchBar { Placeholder = ExpenseUi.T("Buscar una actividad", "Search activities"), MinimumHeightRequest = 48 };
+        search.SetDynamicResource(SearchBar.TextColorProperty, "RevInk");
+        search.SetDynamicResource(SearchBar.PlaceholderColorProperty, "RevMuted");
+        search.SetDynamicResource(SearchBar.CancelButtonColorProperty, "RevAccent");
         var list = new CollectionView { SelectionMode = SelectionMode.Single, ItemTemplate = new DataTemplate(() =>
         {
             var label = ExpenseUi.Text("", 16); label.Margin = new Thickness(8, 12); label.SetBinding(Label.TextProperty, nameof(ExpenseActivityDto.Title)); return label;

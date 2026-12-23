@@ -71,11 +71,11 @@ public sealed partial class FreeBuilderTrialTests
             throw new HttpRequestException("Provider unavailable.");
         }
     }
-    private static async Task<Guid> PrepareTripAsync(HttpClient client, string installation)
+    private static async Task<Guid> PrepareTripAsync(HttpClient client, string installation, DateOnly? start = null)
     {
         var login = await LoginAsync(client, installation);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.Token);
-        var arrival = new DateOnly(2026, 11, 1);
+        var arrival = start ?? new DateOnly(2026, 11, 1);
         using var response = await client.PutAsJsonAsync("/api/mobile/builder/setup", new SaveBuilderTripSetupRequest(
             arrival, arrival.AddDays(4), "Asia/Tokyo", 0,
             [new BuilderTripSetupSegmentDto("Tokyo", arrival, arrival.AddDays(4))]), JsonOptions);
@@ -149,8 +149,9 @@ public sealed partial class FreeBuilderTrialTests
             await factory.SeedAsync();
             using var first = factory.CreateClient();
             using var second = factory.CreateClient();
-            await PrepareTripAsync(first, "concurrent-first");
-            await PrepareTripAsync(second, "concurrent-second");
+            var start = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10);
+            await PrepareTripAsync(first, "concurrent-first", start);
+            await PrepareTripAsync(second, "concurrent-second", start);
             var results = await Task.WhenAll(first.PostAsJsonAsync("/api/mobile/pass/redeem", new RedeemTravelPassRequest("4321"), JsonOptions),
                 second.PostAsJsonAsync("/api/mobile/pass/redeem", new RedeemTravelPassRequest("4321"), JsonOptions));
             Assert.Single(results, x => x.StatusCode == HttpStatusCode.OK);

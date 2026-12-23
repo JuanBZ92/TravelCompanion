@@ -42,7 +42,8 @@ public partial class AppShell : Shell
         Routing.RegisterRoute(nameof(ScheduleItemDetailPage), typeof(ScheduleItemDetailPage));
         Routing.RegisterRoute(nameof(BuilderSetupPage), typeof(BuilderSetupPage));
         Routing.RegisterRoute(nameof(ItineraryItemEditorPage), typeof(ItineraryItemEditorPage));
-        Routing.RegisterRoute(nameof(AccountPage), typeof(AccountPage));
+        Routing.RegisterRoute("pin-entry", typeof(LoginPage));
+        Routing.RegisterRoute("assistant", typeof(TravelChatPage));
         Routing.RegisterRoute(nameof(DocsPage), typeof(DocsPage));
         Routing.RegisterRoute(nameof(PaywallPage), typeof(PaywallPage));
         Routing.RegisterRoute(nameof(TripReviewPage), typeof(TripReviewPage));
@@ -55,10 +56,6 @@ public partial class AppShell : Shell
         var sessionService = MauiProgram.Services.GetRequiredService<AuthSessionService>();
         sessionService.StateChanged += OnSessionStateChanged;
         MauiProgram.Services.GetRequiredService<OfflineSyncCoordinator>().PendingCountChanged += OnPendingCountChanged;
-        if (sessionService.IsFreeMapPreview)
-        {
-            FreeMapTab.Content ??= MauiProgram.Services.GetRequiredService<FreeMapPage>();
-        }
         ApplySessionTabs(sessionService);
 
         if (sessionService.HasSession)
@@ -72,34 +69,14 @@ public partial class AppShell : Shell
 
     public void ApplySessionTabs(AuthSessionService sessionService)
     {
-        FreeMapTab.IsVisible = false;
         if (!sessionService.HasSession)
         {
             _tabHistory.Clear();
             MainTabs.IsVisible = false;
             return;
         }
-        // Keep each section's only ShellContent attached. Android can recreate a
-        // previous section while switching tabs or leaving the authenticated shell.
-        SetSectionVisible(ScheduleTab, !sessionService.IsFreeMapPreview || sessionService.IsBuilder);
-        SetSectionVisible(AssistantTab, sessionService.IsBuilder || sessionService.CanUseAssistant);
-        SetSectionVisible(PassTab, sessionService.IsFreeMapPreview);
-        SetSectionVisible(AccountTab, !sessionService.IsFreeMapPreview);
-        if (sessionService.IsFreeMapPreview && MapTab.Content is not FreeMapPage)
-        {
-            MapTab.ContentTemplate = null;
-            MapTab.Content = new FreeMapPage();
-        }
-        else if (!sessionService.IsFreeMapPreview && MapTab.Content is FreeMapPage)
-        {
-            MapTab.ContentTemplate = null;
-            MapTab.Content = MauiProgram.Services.GetRequiredService<MapPage>();
-        }
         MainTabs.IsVisible = true;
     }
-
-    private static void SetSectionVisible(ShellContent content, bool visible) =>
-        ((ShellSection)content.Parent).IsVisible = visible;
 
     public static string GetAuthenticatedLandingRoute(AuthSessionService sessionService)
     {
@@ -174,7 +151,8 @@ public partial class AppShell : Shell
         catch (Exception exception)
         {
             System.Diagnostics.Trace.TraceError($"Logout failed: {exception}");
-            await DisplayAlertAsync("Salir", "No pudimos completar el cierre de sesión. Intentá nuevamente.", "OK");
+            var strings = LocalizationResourceManager.Instance;
+            await DisplayAlertAsync(strings["AccountSignOut"], strings["RevAccountSignOutError"], strings["AssistantClose"]);
         }
         finally
         {
@@ -214,13 +192,11 @@ public partial class AppShell : Shell
         LoginTab.Title = resources["TabLogin"];
         BiometricUnlockTab.Title = resources["TabBiometricUnlock"];
         ChangePasswordTab.Title = resources["TabChangePassword"];
-        FreeMapTab.Title = resources["TabMap"];
-        MapTab.Title = resources["TabMap"];
-        ScheduleTab.Title = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "es" ? "Viaje" : "Trip";
-        AssistantTab.Title = _pendingMutationCount > 0
-            ? $"{resources["TabAssistant"]} ({_pendingMutationCount})"
-            : resources["TabAssistant"];
-        AccountTab.Title = resources["TabAccount"];
-        PassTab.Title = resources["PaywallPageTitle"];
+        MapTab.Title = resources["RevExplore"];
+        ScheduleTab.Title = resources["RevTrip"];
+        JournalTab.Title = resources["RevJournal"];
+        AccountTab.Title = _pendingMutationCount > 0
+            ? $"{resources["TabAccount"]} ({_pendingMutationCount})"
+            : resources["TabAccount"];
     }
 }

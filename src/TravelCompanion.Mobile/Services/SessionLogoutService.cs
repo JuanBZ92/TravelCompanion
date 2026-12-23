@@ -43,12 +43,14 @@ public sealed class SessionLogoutService(
         Guid? userId,
         bool preservePendingItineraryAction = false,
         long? expectedContextVersion = null,
+        Guid? retainBuilderTrip = null,
         CancellationToken cancellationToken = default)
     {
         await _logoutLock.WaitAsync(cancellationToken);
         try
         {
-            await ResetContentCoreAsync(userId, preservePendingItineraryAction, expectedContextVersion, cancellationToken);
+            await ResetContentCoreAsync(userId, preservePendingItineraryAction, expectedContextVersion,
+                retainBuilderTrip, cancellationToken);
         }
         finally
         {
@@ -60,6 +62,7 @@ public sealed class SessionLogoutService(
         Guid? userId,
         bool preservePendingItineraryAction,
         long? expectedContextVersion = null,
+        Guid? retainBuilderTrip = null,
         CancellationToken cancellationToken = default)
     {
         // A reset queued by Account can outlive the session that requested it.
@@ -77,7 +80,12 @@ public sealed class SessionLogoutService(
         await ClearIfCurrentAsync(() => discoverStore.ClearUserCacheAsync(userId));
         await ClearIfCurrentAsync(() => todayStore.ClearUserCacheAsync(userId));
         await ClearIfCurrentAsync(syncStateStore.ClearAsync);
-        await ClearIfCurrentAsync(builderTripStore.ClearAsync);
+        // Confirming a pass keeps this same owner's offline dates, hotels and visits.
+        // Logout, account switches and trip changes still discard the builder setup.
+        if (!retainBuilderTrip.HasValue || !expectedContextVersion.HasValue || !sessionService.HasSession
+            || userId != sessionService.CurrentUserId || retainBuilderTrip != sessionService.CurrentTripId
+            || sessionService.AccessMode != TravelCompanion.Shared.SessionAccessMode.Builder)
+            await ClearIfCurrentAsync(builderTripStore.ClearAsync);
         await ClearIfCurrentAsync(freeMapStore.ClearAsync);
         await ClearIfCurrentAsync(() => offlineCacheService.DeleteByPrefixAndSuffixAsync(
             "mobile-docs-",

@@ -22,6 +22,10 @@ var migrationOnly = args.Contains("--migrate", StringComparer.OrdinalIgnoreCase)
 var betaOrigin = RemoteBeta.Validate(builder.Configuration, builder.Environment.EnvironmentName,
     migrationOnly, () => ResolvePostgresConnectionString(builder.Configuration));
 var isolated = internalTesting || betaOrigin is not null;
+var allowPinRedemption = isolated
+    ? (betaOrigin is not null || builder.Environment.IsEnvironment("InternalReview"))
+        && builder.Configuration.GetValue<bool>("InternalTesting:EnableSimulatedPassRedemption")
+    : builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing");
 if (isolated)
 {
     // Override inherited provider settings before binding options or reporting launch readiness.
@@ -323,15 +327,25 @@ app.UseResponseCompression();
 app.UseRateLimiter();
 app.UseStaticFiles();
 app.UseMiddleware<RequestObservabilityMiddleware>();
+if (!allowPinRedemption)
+{
+    app.Use((context, next) =>
+    {
+        var path = context.Request.Path;
+        if (!path.StartsWithSegments("/api/mobile/pass/redeem")
+            && !path.StartsWithSegments("/api/mobile/pass/recover")) return next();
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return Task.CompletedTask;
+    });
+}
 if (isolated)
 {
-    // Read-only offers and pass status still work. No checkout, restore, redemption, OTP or callbacks.
+    // Simulated PINs never enable checkout, restore, OTP or provider callbacks.
     app.Use((context, next) =>
     {
         var path = context.Request.Path;
         if (HttpMethods.IsPost(context.Request.Method)
             && (path.StartsWithSegments("/api/mobile/purchases")
-                || path.StartsWithSegments("/api/mobile/pass/redeem")
                 || path.StartsWithSegments("/api/mobile/account/email")
                 || path.StartsWithSegments("/api/providers/store-notifications")))
         {

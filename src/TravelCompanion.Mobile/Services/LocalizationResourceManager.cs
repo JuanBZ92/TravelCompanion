@@ -27,6 +27,13 @@ public sealed class LocalizationResourceManager : INotifyPropertyChanged
 
     public string this[string resourceKey] => GetString(resourceKey);
 
+    public string DestinationLabel(string? name) => name?.Trim() switch
+    {
+        "Japón" or "Japon" or "Japan" or "日本" => this["RevAccountJapan"],
+        { } other => other,
+        null => ""
+    };
+
     public void Initialize()
     {
 #if ANDROID || IOS || MACCATALYST || WINDOWS
@@ -64,6 +71,11 @@ public sealed class LocalizationResourceManager : INotifyPropertyChanged
         var normalized = ResolveDeviceCulture(CultureInfo.GetCultureInfo(cultureName));
         var culture = CultureInfo.GetCultureInfo(normalized);
         _currentCulture = culture;
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+        // Native callbacks outside the language chooser's async context also use this app preference.
+        CultureInfo.DefaultThreadCurrentCulture = culture;
+        CultureInfo.DefaultThreadCurrentUICulture = culture;
+#endif
         CultureInfo.CurrentCulture = culture;
         CultureInfo.CurrentUICulture = culture;
 

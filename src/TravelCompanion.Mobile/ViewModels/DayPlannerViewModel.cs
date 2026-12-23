@@ -50,6 +50,40 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
     public ObservableCollection<PlannerDurationOption> Durations { get; } = [];
     public ObservableCollection<PlannerInterestOption> Interests { get; } = [];
     public ObservableCollection<PlannerDayGroup> Days { get; } = [];
+    private PlannerDayGroup? focusedDay;
+    public PlannerDayGroup? FocusedDay
+    {
+        get => focusedDay;
+        private set
+        {
+            if (ReferenceEquals(value, focusedDay)) return;
+            if (focusedDay != null) focusedDay.IsFocused = false;
+            focusedDay = value;
+            if (value != null) value.IsFocused = true;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(FocusedHeading));
+            OnPropertyChanged(nameof(FocusedSummary));
+            OnPropertyChanged(nameof(CanSwitchDay));
+        }
+    }
+
+    public bool CanSwitchDay => Days.Count > 1;
+    public string FocusedHeading => FocusedDay?.Heading ?? "";
+    public string FocusedSummary => FocusedDay?.Count switch
+    {
+        0 => Text("PlannerEmptyDay"),
+        1 => Text("RevPlanOne"),
+        2 => Text("RevPlanTwo"),
+        3 => Text("RevPlanThree"),
+        _ => ""
+    };
+
+    [RelayCommand]
+    private void FocusDay(PlannerDayGroup? day)
+    {
+        if (current && day != null && Days.Contains(day)) FocusedDay = day;
+    }
+
     public string Title => Text("PlannerTitle");
     public string Intro => Text("PlannerIntro");
     public string DateLabel => Text("PlannerStartDate");
@@ -210,7 +244,7 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
     {
         // An invalidated bootstrap can still contain the snapshot before our confirmed save.
         if (value is not null && value.TripId == trip && (schedule is null || value.Revision >= schedule.Revision)) schedule = value;
-        Destination = schedule?.DestinationName ?? "";
+        Destination = LocalizationResourceManager.Instance.DestinationLabel(schedule?.DestinationName);
         NotifyRangeContext();
     }
     private IEnumerable<string> ConfiguredCities()
@@ -303,7 +337,7 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
         if (Interests.Count(item => item.IsSelected) > 3) { ErrorMessage = Text("PlannerInterestLimit"); return; }
         if (proposal?.OperationId == request?.OperationId) request = null;
         request ??= new(trip.Value, options.Revision, DateOnly.FromDateTime(SelectedDate), dayCount,
-            Guid.NewGuid(), CurrentPreferences(), CultureInfo.CurrentUICulture.Name);
+            Guid.NewGuid(), CurrentPreferences(), CultureInfo.CurrentUICulture.Name, ThreeNearbyIdeas: true);
         await PersistAsync(ct); // Retry this exact request after a timeout or restart.
         var token = await sessions.GetTokenAsync();
         if (token is null || !CanPlan) return;
@@ -331,9 +365,11 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
     {
         proposal = response; proposalRevision = response.BasedOnRevision;
         RememberRecommendations(response);
+        var previousDay = FocusedDay?.Date;
         Days.Clear();
         foreach (var day in response.Days)
             Days.Add(new(day, selected, SelectionChanged));
+        FocusedDay = Days.FirstOrDefault(day => day.Date == previousDay) ?? Days.FirstOrDefault();
         HasProposal = true; OnPropertyChanged(nameof(ResultSummary)); OnPropertyChanged(nameof(ResultIntro));
         OnPropertyChanged(nameof(UnavailableDays)); OnPropertyChanged(nameof(HasUnavailableDays)); NotifyRangeContext(); NotifySelection();
         NotifyComparison();
@@ -493,6 +529,7 @@ public sealed partial class DayPlannerViewModel(AuthSessionService sessions, Day
             previousAlternative = null;
             seenRecommendations.Clear();
             Days.Clear();
+            FocusedDay = null;
             HasProposal = ShowComparison = Stale = false;
             NotifySelection();
             await Shell.Current.GoToAsync("..");
@@ -625,9 +662,7 @@ public sealed partial class PlannerDurationOption(int count, string label, bool 
         : PlainAccessibilityLabel;
     private string PlainAccessibilityLabel => string.IsNullOrWhiteSpace(Hint) ? Label : $"{Label}. {Hint}";
     [ObservableProperty] private bool isSelected = selected;
-    public Color Background => IsSelected ? Color.FromArgb("#3D3329") : Color.FromArgb("#FFFCF8");
-    public Color Foreground => IsSelected ? Colors.White : Color.FromArgb("#302920");
-    partial void OnIsSelectedChanged(bool value) { OnPropertyChanged(nameof(Background)); OnPropertyChanged(nameof(Foreground)); OnPropertyChanged(nameof(AccessibilityLabel)); }
+    partial void OnIsSelectedChanged(bool value) => OnPropertyChanged(nameof(AccessibilityLabel));
 }
 public sealed partial class PlannerInterestOption(string key, string label, bool selected, Action changed) : ObservableObject
 {
@@ -642,10 +677,21 @@ public sealed class PlannerDayGroup : ObservableCollection<PlannerStopRow>
     public string Cities { get; }
     public string EmptyMessage { get; }
     public bool IsEmpty => Count == 0;
+    public DateOnly Date { get; }
+    public string Heading => string.Join(", ", new[] { Title, Cities }.Where(s => s.Length > 0));
+    public string DayLabel => $"{Weekday}\n{Date.Day}";
+    public string Weekday => Date.ToString("ddd", CultureInfo.CurrentUICulture).TrimEnd('.');
+    private bool isFocused;
+    public bool IsFocused
+    {
+        get => isFocused;
+        internal set { isFocused = value; OnPropertyChanged(new(nameof(IsFocused))); }
+    }
     public string SelectLabel => DayPlannerViewModel.Text("PlannerSelectDay");
     public PlannerDayGroup(DayPlanDayDto day, IReadOnlyList<Guid> selected, Action changed)
     {
-        Title = day.Date.ToString("dddd d MMMM"); Cities = string.Join(" · ", day.Cities);
+        Date = day.Date;
+        Title = day.Date.ToString("D", CultureInfo.CurrentUICulture); Cities = string.Join(" · ", day.Cities);
         EmptyMessage = day.Stops.Count == 0 ? DayPlannerViewModel.Text("PlannerEmptyDay")
             : day.MissingMoments.Count == 0 ? "" : string.Format(DayPlannerViewModel.Text("PlannerPartialDay"),
                 string.Join(" · ", day.MissingMoments.Distinct().Select(TripDayOverview.PeriodLabel)));
@@ -656,7 +702,10 @@ public sealed partial class PlannerStopRow(DayPlanStopDto value, bool selected, 
 {
     public DayPlanStopDto Value { get; } = value;
     public string Title => Value.Card.Title;
-    public string Description => Value.Card.Description ?? "";
+    public string Description => string.IsNullOrWhiteSpace(Value.Card.Description) ? Place : Value.Card.Description;
+    public string Period => TripDayOverview.PeriodLabel(Value.PeriodKey);
+    public bool HasWalk => Value.Card.WalkingMinutes > 0;
+    public string Walk => HasWalk ? string.Format(DayPlannerViewModel.Text("RevPlanWalk"), Value.Card.WalkingMinutes) : "";
     public string Place => string.IsNullOrWhiteSpace(Value.Place) ? fallbackPlace ?? "" : Value.Place;
     public bool HasPlace => !string.IsNullOrWhiteSpace(Place);
     public string Moment => DayPlannerViewModel.Text("AssistantProposal" + (Value.PeriodKey switch

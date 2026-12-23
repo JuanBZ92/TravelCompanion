@@ -7,7 +7,10 @@ namespace TravelCompanion.Mobile.Pages;
 public partial class TravelChatPage : ContentPage, IQueryAttributable
 {
     private readonly TravelChatViewModel _viewModel;
-    private DateOnly? _freeTimeDate;
+    private (DateOnly Date, long ContextVersion)? _freeTimeRoute;
+    private (DateOnly Date, long ContextVersion)? _agendaRoute;
+    private NearbyAssistantRoute? _nearbyRoute;
+    private CatalogAccessWatch? _accessWatch;
     private bool _visible;
     private int _appearanceVersion;
     private int _guidedRevealVersion;
@@ -34,7 +37,12 @@ public partial class TravelChatPage : ContentPage, IQueryAttributable
 
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     {
-        _freeTimeDate = query.TryGetValue("FreeTimeDate", out var freeTimeDate) && freeTimeDate is DateOnly freeDate ? freeDate : null;
+        _nearbyRoute = query.TryGetValue("NearbyRoute", out var nearby) ? nearby as NearbyAssistantRoute : null;
+        _agendaRoute = query.TryGetValue("AgendaDate", out var selected) && selected is DateOnly day
+            ? (day, MauiProgram.Services.GetRequiredService<AuthSessionService>().ContextVersion) : null;
+        _freeTimeRoute = query.TryGetValue("FreeTimeDate", out var freeTimeDate) && freeTimeDate is DateOnly freeDate
+            && _viewModel.CanUseFreeTime
+            ? (freeDate, MauiProgram.Services.GetRequiredService<AuthSessionService>().ContextVersion) : null;
         _reviewDate = query.TryGetValue("ReviewDate", out var dateValue) && dateValue is DateOnly date
             ? date
             : null;
@@ -52,6 +60,7 @@ public partial class TravelChatPage : ContentPage, IQueryAttributable
         _visible = true;
         _viewModel.PropertyChanged -= OnAssistantPropertyChanged;
         _viewModel.PropertyChanged += OnAssistantPropertyChanged;
+        (_accessWatch ??= new(this, _viewModel.RefreshFreeTimeAccess)).Start();
         UpdateConversationScrollMode();
         var version = ++_appearanceVersion;
         var session = MauiProgram.Services.GetRequiredService<AuthSessionService>();
@@ -60,12 +69,27 @@ public partial class TravelChatPage : ContentPage, IQueryAttributable
         {
             await _viewModel.LoadContextAsync();
             if (!_visible || version != _appearanceVersion || contextVersion != session.ContextVersion) return;
-            if (_freeTimeDate is { } freeDate)
+            if (_nearbyRoute is { } nearby)
             {
-                _freeTimeDate = null;
-                await _viewModel.OpenFreeTimeForDateAsync(freeDate);
+                _nearbyRoute = null;
+                _viewModel.OpenNearbyConversation(nearby);
                 return;
             }
+            if (_agendaRoute is { } agenda && agenda.ContextVersion == contextVersion)
+            {
+                _agendaRoute = null;
+                var day = agenda.Date.ToDateTime(TimeOnly.MinValue);
+                if (day >= _viewModel.AssistantMinimumDate && day <= _viewModel.AssistantMaximumDate)
+                    await _viewModel.UpdateCityForDateAsync(day);
+                if (!_visible || version != _appearanceVersion || contextVersion != session.ContextVersion) return;
+            }
+            if (_freeTimeRoute is { } route && route.ContextVersion == contextVersion && _viewModel.CanUseFreeTime)
+            {
+                _freeTimeRoute = null;
+                await _viewModel.OpenFreeTimeForDateAsync(route.Date);
+                return;
+            }
+            _freeTimeRoute = null;
             if (_reviewDate is { } reviewDate)
             {
                 var city = _reviewCity;
@@ -103,6 +127,11 @@ public partial class TravelChatPage : ContentPage, IQueryAttributable
     protected override void OnDisappearing()
     {
         _visible = false;
+        _accessWatch?.Stop();
+        _agendaRoute = null;
+        _nearbyRoute = null;
+        _viewModel.ReleaseNearbyDraft();
+        _freeTimeRoute = null;
         _appearanceVersion++;
         _guidedRevealVersion++;
         _guidedRevealPending = false;
@@ -110,6 +139,12 @@ public partial class TravelChatPage : ContentPage, IQueryAttributable
         _viewModel.CancelActiveOperations();
         _viewModel.OpenAssistantCard(null);
         base.OnDisappearing();
+    }
+
+    private async void OnCloseAssistant(object? sender, EventArgs e)
+    {
+        if (Shell.Current.CurrentPage == this)
+            await Shell.Current.GoToAsync("..");
     }
 
     protected override bool OnBackButtonPressed() =>
@@ -120,6 +155,8 @@ public partial class TravelChatPage : ContentPage, IQueryAttributable
 
     private void OnAssistantPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(TravelChatViewModel.CanUseFreeTime) && !_viewModel.CanUseFreeTime)
+            _freeTimeRoute = null;
         if (e.PropertyName is not (nameof(TravelChatViewModel.HasGuidedQuestion)
             or nameof(TravelChatViewModel.GuidedQuestionText)
             or nameof(TravelChatViewModel.ShowAssistantConversation))) return;

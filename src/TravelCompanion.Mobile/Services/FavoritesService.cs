@@ -30,6 +30,10 @@ public sealed class FavoritesService(AuthSessionService session, TravelCompanion
     public bool IsFavorite(Guid id) =>
         session.HasSession && session.HasKnownValidAccess && session.CurrentUserId is Guid userId && Read(userId).Ids.Contains(id);
 
+    public IReadOnlySet<Guid> Snapshot() =>
+        session.HasSession && session.HasKnownValidAccess && session.CurrentUserId is Guid userId
+            ? Read(userId).Ids : new HashSet<Guid>();
+
     public async Task ObserveAsync(Guid userId, Guid id, bool saved, long context)
     {
         await gate.WaitAsync();
@@ -44,15 +48,19 @@ public sealed class FavoritesService(AuthSessionService session, TravelCompanion
         finally { gate.Release(); }
     }
 
-    public async Task ToggleAsync(Guid id)
+    public Task ToggleAsync(Guid id) => ChangeAsync(id, saveOnly: false);
+    public Task SaveAsync(Guid id) => ChangeAsync(id, saveOnly: true);
+
+    private async Task ChangeAsync(Guid id, bool saveOnly)
     {
         var context = session.ContextVersion;
         if (id == Guid.Empty || !session.HasSession || !session.HasKnownValidAccess || session.CurrentUserId is not Guid userId) return;
         await gate.WaitAsync();
         try
         {
-            if (context != session.ContextVersion || session.CurrentUserId != userId) return;
+            if (context != session.ContextVersion || session.CurrentUserId != userId || !session.HasKnownValidAccess) return;
             var state = Read(userId);
+            if (saveOnly && state.Ids.Contains(id)) return;
             var adding = !state.Ids.Remove(id);
             if (adding) state.Ids.Add(id);
             state.Pending[id] = adding;

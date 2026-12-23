@@ -10,18 +10,33 @@ public sealed class TomorrowOverviewPage(TripScheduleDto schedule, DateOnly date
     private readonly JournalScope scope = MauiProgram.Services.GetRequiredService<JournalStore>().Scope();
     private readonly TripDayMetadataLoader metadata = new();
     private CancellationTokenSource? cancellation;
+    private CatalogAccessWatch? accessWatch;
+    private bool closing;
 
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        if (!Current()) return; // TripScopedPage checks access on every appearance.
+        (accessWatch ??= new(this, OnTripAccessChanged)).Start();
         await LoadAsync();
+    }
+
+    protected override void OnTripAccessChanged()
+    {
+        if (closing || !journal.IsCurrent(scope) || Current()) return;
+        cancellation?.Cancel();
+        Content = null;
+        if (Navigation.ModalStack.LastOrDefault() != this) return;
+        closing = true;
+        _ = Navigation.PopModalAsync(false);
     }
 
     private async Task LoadAsync()
     {
         cancellation?.Cancel(); cancellation?.Dispose(); cancellation = new(); var ct = cancellation.Token;
-        if (!Current() || scope.TripId != schedule.TripId) return;
-        BackgroundColor = EditorialUi.Paper; SafeAreaEdges = SafeAreaEdges.All;
+        if (!Current()) return;
+        SetDynamicResource(BackgroundColorProperty, "RevBase");
+        SafeAreaEdges = SafeAreaEdges.All;
         var content = new VerticalStackLayout { Padding = 24, Spacing = 16 };
         var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(new GridLength(48))] };
         header.Add(EditorialUi.Heading(EditorialUi.TextResource("TomorrowTitle")));
@@ -180,7 +195,13 @@ public sealed class TomorrowOverviewPage(TripScheduleDto schedule, DateOnly date
         return button;
     }
 
-    private bool Current() => journal.IsCurrent(scope);
+    private bool Current() => journal.IsCurrent(scope) && scope.TripId == schedule.TripId
+        && TripExtras.For(sessions).Tomorrow;
     private void Check(CancellationToken ct) { ct.ThrowIfCancellationRequested(); if (!Current()) throw new OperationCanceledException(); }
-    protected override void OnDisappearing() { cancellation?.Cancel(); base.OnDisappearing(); }
+    protected override void OnDisappearing()
+    {
+        accessWatch?.Stop();
+        cancellation?.Cancel();
+        base.OnDisappearing();
+    }
 }

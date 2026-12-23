@@ -42,6 +42,16 @@ public sealed partial class ScheduleDayFilterViewModel : ObservableObject
         }
     }
     public bool IsLocked { get; }
+    public string StripLabel => $"{(IsToday ? LocalizationResourceManager.Instance["RevDayToday"] : Date.ToString("ddd", LocalizationResourceManager.Instance.CurrentCulture).TrimEnd('.'))}\n{Date.Day}";
+    public string StripDescription => IsLocked
+        ? string.Format(LocalizationResourceManager.Instance["RevDayLocked"], Date.ToString("D", LocalizationResourceManager.Instance.CurrentCulture))
+        : DisplayDescription;
+    private bool _isToday;
+    public bool IsToday
+    {
+        get => _isToday;
+        set { if (SetProperty(ref _isToday, value)) OnPropertyChanged(nameof(StripLabel)); }
+    }
     public string DayLabel => $"{(IsLocked ? "🔒 " : "")}D{TripDayNumber}";
     public string DateLabel => $"{(IsLocked ? "🔒 " : "")}{Date.Day}/{Date.Month}";
     public string FullDateLabel => (IsLocked ? "🔒 " : string.Empty)
@@ -113,6 +123,7 @@ public sealed partial class ScheduleDayFilterViewModel : ObservableObject
 
     private void NotifyDisplayChanged()
     {
+        OnPropertyChanged(nameof(StripDescription));
         OnPropertyChanged(nameof(DisplayLabel));
         OnPropertyChanged(nameof(DisplayDescription));
     }

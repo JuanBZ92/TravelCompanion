@@ -15,6 +15,27 @@ public sealed class BuilderTripStore(
     private BuilderTripSetupDto? _current;
     private long _contextVersion = -1;
 
+    internal event EventHandler? SetupChanged;
+
+    // A cached itinerary can outlive the trial that created it. The editor must never
+    // apply that trial's permissions to a newly confirmed pass.
+    private BuilderTripSetupDto ForCurrentAccess(BuilderTripSetupDto setup) =>
+        sessionService.AccessMode == TravelCompanion.Shared.SessionAccessMode.Builder && setup.TrialAccess?.IsTrial == true
+            ? setup with { TrialAccess = null } : setup;
+
+    // Appearance must not trigger a network refresh or overwrite the editor's copy.
+    internal async Task<BuilderTripSetupDto?> GetLocalSetupAsync()
+    {
+        var version = sessionService.ContextVersion;
+        if (!sessionService.HasSession || !sessionService.HasKnownValidAccess
+            || sessionService.CurrentTripId is not { } tripId) return null;
+        var setup = _contextVersion == version ? _current
+            : (await offlineCacheService.GetAsync<BuilderTripSetupDto>(GetCacheKey()).ConfigureAwait(false))?.Value;
+        if (sessionService.ContextVersion != version || !sessionService.HasKnownValidAccess
+            || setup is not { IsConfigured: true } || setup.TripId != tripId) return null;
+        return ForCurrentAccess(setup);
+    }
+
     public async Task<BuilderTripSetupDto?> GetAsync(
         string token,
         bool forceRefresh = false,
@@ -38,8 +59,9 @@ public sealed class BuilderTripStore(
                 if (contextVersion != sessionService.ContextVersion) return null;
                 if (cached is not null && _contextVersion != contextVersion)
                 {
-                    _current = cached.Value;
+                    _current = ForCurrentAccess(cached.Value);
                     _contextVersion = contextVersion;
+                    SetupChanged?.Invoke(this, EventArgs.Empty);
                 }
                 if (!forceRefresh && _contextVersion == contextVersion) return _current;
             }
@@ -72,6 +94,7 @@ public sealed class BuilderTripStore(
                 && current.TripId == setup.TripId && current.Revision > setup.Revision) return;
             _current = setup;
             _contextVersion = version;
+            SetupChanged?.Invoke(this, EventArgs.Empty);
             var metadata = await syncStateStore.CreateCacheMetadataAsync(
                 "itinerary",
                 setup.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -97,6 +120,7 @@ public sealed class BuilderTripStore(
         await offlineCacheService.DeleteByPrefixAndSuffixAsync(
             "builder-trip-v1-",
             $"-{sessionService.CurrentUserId?.ToString() ?? "anonymous"}").ConfigureAwait(false);
+        SetupChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private string GetCacheKey() =>

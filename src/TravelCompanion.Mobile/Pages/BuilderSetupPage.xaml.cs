@@ -8,13 +8,15 @@ namespace TravelCompanion.Mobile.Pages;
 public partial class BuilderSetupPage : ContentPage
 {
     private readonly BuilderSetupViewModel _viewModel;
+    private readonly AuthSessionService _sessions;
     private readonly SuggestionInputScroller _suggestionScroller;
     private void OnSuggestionFocused(object? sender, FocusEventArgs e) => _suggestionScroller.Focus(sender, e);
     private void OnSuggestionsSizeChanged(object? sender, EventArgs e) => _suggestionScroller?.Refresh();
 
-    public BuilderSetupPage(BuilderSetupViewModel viewModel)
+    public BuilderSetupPage(BuilderSetupViewModel viewModel, AuthSessionService sessions)
     {
         InitializeComponent();
+        _sessions = sessions;
         _suggestionScroller = new(FormScroll);
         BindingContext = _viewModel = viewModel;
     }
@@ -24,7 +26,22 @@ public partial class BuilderSetupPage : ContentPage
         base.OnAppearing();
         _viewModel.PropertyChanged -= OnValidationChanged;
         _viewModel.PropertyChanged += OnValidationChanged;
+        LocalizationResourceManager.Instance.CultureChanged -= OnCultureChanged;
+        LocalizationResourceManager.Instance.CultureChanged += OnCultureChanged;
+        _sessions.StateChanged -= OnSessionChanged;
+        _sessions.StateChanged += OnSessionChanged;
+        if (_viewModel.SessionReplaced) { CloseStaleSetup(); return; }
         if (!_viewModel.HasLoaded) await _viewModel.LoadSetupCommand.ExecuteAsync(null);
+    }
+
+    private void OnCultureChanged(object? sender, EventArgs e) => Dispatcher.Dispatch(_viewModel.RefreshLabels);
+    private void OnSessionChanged(object? sender, EventArgs e) => Dispatcher.Dispatch(CloseStaleSetup);
+
+    private async void CloseStaleSetup()
+    {
+        if (!_viewModel.SessionReplaced || !ReferenceEquals(Shell.Current.Navigation.ModalStack.LastOrDefault(), this)) return;
+        _viewModel.CancelLoading();
+        await BuilderSetupNavigation.CloseAsync();
     }
 
     private void OnValidationChanged(object? sender, PropertyChangedEventArgs e)
@@ -75,8 +92,8 @@ public partial class BuilderSetupPage : ContentPage
         if (parent?.BindingContext is not BuilderSegmentViewModel segment) return;
         segment.City = city;
         segment.CitySuggestions.Clear();
-        if (parent.Parent is Grid grid)
-            foreach (var entry in grid.Children.OfType<Entry>()) entry.Unfocus();
+        if (parent.Parent is Layout layout)
+            layout.Children.OfType<Grid>().FirstOrDefault()?.Children.OfType<Entry>().FirstOrDefault()?.Unfocus();
     }
 
     private async void OnHotelSuggestionTapped(object? sender, TappedEventArgs e)
@@ -86,7 +103,7 @@ public partial class BuilderSetupPage : ContentPage
         if (suggestion is null) return;
 
         var segment = _viewModel.Segments.FirstOrDefault(candidate =>
-            candidate.HotelSuggestions.Any(item => item.PlaceId == suggestion.PlaceId));
+            candidate.HotelSuggestions.Any(item => ReferenceEquals(item, suggestion)));
         if (segment is null) return;
 
         await _viewModel.SelectHotelAsync(segment, suggestion);
@@ -95,6 +112,8 @@ public partial class BuilderSetupPage : ContentPage
     protected override void OnDisappearing()
     {
         _viewModel.PropertyChanged -= OnValidationChanged;
+        LocalizationResourceManager.Instance.CultureChanged -= OnCultureChanged;
+        _sessions.StateChanged -= OnSessionChanged;
         _suggestionScroller.Stop();
         foreach (var segment in _viewModel.Segments) segment.CitySuggestions.Clear();
         _viewModel.CancelHotelSearches();

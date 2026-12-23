@@ -14,7 +14,7 @@ using TravelCompanion.Api.Options;
 
 namespace TravelCompanion.Api.Tests;
 
-internal sealed class AdminPageFactory : WebApplicationFactory<Program>
+internal class AdminPageFactory(string? postgres = null) : WebApplicationFactory<Program>
 {
     private const string Username = "test";
     private const string Password = "test-only";
@@ -28,7 +28,11 @@ internal sealed class AdminPageFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<DbContextOptions<TravelCompanionDbContext>>();
             services.RemoveAll<IDbContextOptionsConfiguration<TravelCompanionDbContext>>();
-            services.AddDbContext<TravelCompanionDbContext>(options => options.UseInMemoryDatabase(database));
+            services.AddDbContext<TravelCompanionDbContext>(options =>
+            {
+                if (postgres is null) options.UseInMemoryDatabase(database);
+                else options.UseNpgsql(postgres);
+            });
             services.PostConfigure<TelemetryConfiguration>(options => options.DisableTelemetry = true);
             services.PostConfigure<AdminAuthOptions>(options =>
             {

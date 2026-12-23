@@ -19,6 +19,7 @@ public sealed partial class TravelChatService
         var date = request.Date ?? DateOnly.FromDateTime(DateTime.UtcNow);
         var adaptation = action.AdaptationReason;
         var personalized = action.PlanningMode == "personalized";
+        var nearby = loaded?.ThreeNearbyIdeas == true;
         var trips = loaded is not null ? new List<Trip> { loaded.Trip } : await dbContext.Trips.AsNoTracking()
             .Include(trip => trip.Destination)
             .Include(trip => trip.Reservations)
@@ -129,6 +130,8 @@ public sealed partial class TravelChatService
         else if (loaded?.Trip.DayPlans.FirstOrDefault(day => day.Date == date) is
             { BaseLatitude: not null, BaseLongitude: not null } dayBase)
             timeline.Insert(0, (new TimeOnly(8, 0), dayBase.HotelBase, dayBase.BaseLatitude, dayBase.BaseLongitude));
+        else if (nearby && loaded!.Hotel(date) is { } segment)
+            timeline.Insert(0, (new TimeOnly(8, 0), segment.HotelName ?? segment.City, segment.HotelLatitude, segment.HotelLongitude));
         if (loaded?.ReplacementSlot is not null)
             foreach (var stop in loaded.VisibleStops)
                 if (loaded.FindRecommendation(stop.RecommendationId) is { } place
@@ -140,7 +143,7 @@ public sealed partial class TravelChatService
         var slots = selected.Count > 0
             ? selected.Select(item => (Slot: DaySlot(item), Original: (Reservation?)item)).ToList()
             : Enumerable.Range(0, 5).Select(slot => (Slot: slot, Original: (Reservation?)null)).ToList();
-        if (personalized)
+        if (personalized && !nearby)
         {
             var preferredSlots = request.Criteria!.TravelPace switch
             {
@@ -250,6 +253,21 @@ public sealed partial class TravelChatService
         if (loaded?.ReplacementSlot is not null)
             usedCategories.UnionWith(loaded.VisibleStops.Select(stop => loaded.FindRecommendation(stop.RecommendationId)?.Category)
                 .OfType<string>());
+        bool Eligible(Recommendation place, int slot, TimeOnly time, Reservation? original) =>
+            !used.Contains(place.Id)
+            && (transfer is null || transfer.Allows(cityByRecommendation[place.Id], time))
+            && (loaded is null || !loaded.IsExcludedPlace(place))
+            && !drafts.Any(draft => draft.RecommendationId == place.Id)
+            && (slot >= 3 || !IsNightlifeDayCandidate(place))
+            && (!personalized || HasDietaryEvidence(place, preferenceProfile.DietaryRestrictions))
+            && (loaded is null && additiveProposal || original is not null ||
+                !OverlapsExactReservation(existing, date, time, place.SuggestedDurationMinutes))
+            && (nearby ? FitsNearbySlot(place, slot, time) : slot is 1 or 3 || MatchesDaySlot(place, slot));
+
+        var nearbyStops = nearby
+            ? SelectNearbyIdeas(loaded!, ranked, (place, slot) => Eligible(place, slot, DayStopTimes[slot], null),
+                timeline, cities, cityByRecommendation, cancellationToken)
+            : null;
         foreach (var (slot, original) in slots.OrderBy(item => item.Original?.StartsAt ?? DayStopTimes[item.Slot]))
         {
             var time = original?.StartsAt ?? DayStopTimes[slot];
@@ -272,16 +290,7 @@ public sealed partial class TravelChatService
                     continue;
                 }
             }
-            IEnumerable<ScoredRecommendation> options = ranked
-                .Where(item => !used.Contains(item.Recommendation.Id)
-                    && (transfer is null || transfer.Allows(cityByRecommendation[item.Recommendation.Id], time))
-                    && (loaded is null || !loaded.IsExcludedPlace(item.Recommendation))
-                    && !drafts.Any(draft => draft.RecommendationId == item.Recommendation.Id)
-                    && (slot is 1 or 3 || MatchesDaySlot(item.Recommendation, slot))
-                    && (slot >= 3 || !IsNightlifeDayCandidate(item.Recommendation))
-                    && (!personalized || HasDietaryEvidence(item.Recommendation, preferenceProfile.DietaryRestrictions))
-                    && (loaded is null && additiveProposal || original is not null || !OverlapsExactReservation(existing, date, time,
-                        item.Recommendation.SuggestedDurationMinutes)));
+            IEnumerable<ScoredRecommendation> options = ranked.Where(item => Eligible(item.Recommendation, slot, time, original));
             if (adaptation == "indoors")
                 options = options.Where(item => IsIndoorCandidate(item.Recommendation));
             if (original is not null)
@@ -303,7 +312,7 @@ public sealed partial class TravelChatService
                         && (action.BudgetAdjustment == "cheaper" ? candidatePrice < price : candidatePrice > price));
                 }
             }
-            var candidate = options
+            var candidate = nearbyStops is not null ? nearbyStops.GetValueOrDefault(slot) : options
                 .OrderBy(item => cityByRecommendation[item.Recommendation.Id] == (slot < 3 ? cities[0] : cities[^1]) ? 0 : 1)
                 .ThenBy(item => slot is 1 or 3 && IsFoodRecommendation(item.Recommendation) ? 1 : 0)
                 .ThenBy(item => adaptation == "walk_less" || action.DistanceAdjustment == "closer"
@@ -327,7 +336,8 @@ public sealed partial class TravelChatService
                 ? PersonalizedDayReasons(preferenceProfile, recommendation, timeline, time, english)
                 : [english ? "Available for this part of your day." : "Disponible para este momento del día."];
             cards.Add(new TravelCardDto("recommendation", dto.Title,
-                DaySlotLabel(slot, english), dto.DisplayDescription, time.ToString("HH:mm"),
+                nearby ? NearbySlotLabel(slot, english) : DaySlotLabel(slot, english),
+                dto.DisplayDescription, time.ToString("HH:mm"),
                 time.AddMinutes(recommendation.SuggestedDurationMinutes).ToString("HH:mm"), recommendation.PriceLevel,
                 null, null, reasons,
                 [], recommendation.Id.ToString(), original is { Id: var originalId } && originalId != Guid.Empty ? originalId.ToString() : null)

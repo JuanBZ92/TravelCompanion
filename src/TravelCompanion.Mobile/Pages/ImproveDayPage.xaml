@@ -3,34 +3,38 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:pages="clr-namespace:TravelCompanion.Mobile.Pages"
  xmlns:vm="clr-namespace:TravelCompanion.Mobile.ViewModels" x:Class="TravelCompanion.Mobile.Pages.ImproveDayPage"
  x:Name="PlannerRoot" x:DataType="vm:DayPlannerViewModel" Shell.NavBarIsVisible="False" Shell.TabBarIsVisible="False"
- BackgroundColor="{StaticResource Mist}" SafeAreaEdges="All">
+ BackgroundColor="{DynamicResource RevBase}" SafeAreaEdges="All">
  <Grid RowDefinitions="Auto,Auto,*,Auto" Padding="24,8,24,16" RowSpacing="12">
   <Grid ColumnDefinitions="48,*,48">
-   <ImageButton Source="planner_back.svg" Clicked="OnBackClicked" Style="{StaticResource EditorialIconButton}" SemanticProperties.Description="{Binding BackLabel}"/>
-   <Label Grid.Column="1" Text="{Binding Destination}" FontSize="13" TextColor="{StaticResource Muted}" VerticalTextAlignment="Center" HorizontalTextAlignment="Center"/>
+   <ImageButton Source="{AppThemeBinding Light=rev_back.png, Dark=rev_back_night.png}" Clicked="OnBackClicked" BackgroundColor="{DynamicResource RevCard}" CornerRadius="24" WidthRequest="48" HeightRequest="48" Padding="13" SemanticProperties.Description="{Binding BackLabel}"/>
+   <Label Grid.Column="1" Text="{Binding Destination}" Style="{StaticResource RevData}" VerticalTextAlignment="Center" HorizontalTextAlignment="Center"/>
   </Grid>
-  <Label x:Name="PlannerError" Grid.Row="1" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" TextColor="#9A493F" FontSize="14" LineBreakMode="WordWrap"/>
+  <Label x:Name="PlannerError" Grid.Row="1" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" TextColor="{DynamicResource RevError}" FontSize="14" LineBreakMode="WordWrap"/>
   <ScrollView Grid.Row="2">
    <VerticalStackLayout Spacing="20" Padding="0,0,0,16">
     <VerticalStackLayout Spacing="8">
-     <Label Text="{Binding Title}" Style="{StaticResource EditorialHeading}" SemanticProperties.HeadingLevel="Level1"/>
+     <Label Text="{Binding Title}" Style="{StaticResource RevTitle}" SemanticProperties.HeadingLevel="Level1"/>
      <Label Text="{Binding Intro}" Style="{StaticResource EditorialBody}"/>
     </VerticalStackLayout>
-    <Border Style="{StaticResource EditorialCard}">
+    <Border BackgroundColor="{DynamicResource RevCard}" StrokeThickness="0" StrokeShape="RoundRectangle 20" Padding="18">
      <VerticalStackLayout Spacing="12">
-      <Label Text="{Binding DateLabel}" FontSize="13" TextColor="{StaticResource Muted}"/>
+      <Label Text="{Binding DateLabel}" Style="{StaticResource RevData}"/>
       <DatePicker Date="{Binding SelectedDate}" MinimumDate="{Binding MinimumDate}" MaximumDate="{Binding MaximumDate}" Format="dddd d MMMM" IsEnabled="{Binding IsNotBusy}" MinimumHeightRequest="48"/>
-      <Label Text="{Binding DurationLabel}" FontSize="13" TextColor="{StaticResource Muted}"/>
+      <Label Text="{Binding DurationLabel}" Style="{StaticResource RevData}"/>
       <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="6" BindableLayout.ItemsSource="{Binding Durations}">
        <BindableLayout.ItemTemplate>
         <DataTemplate x:DataType="vm:PlannerDurationOption">
           <Button Grid.Column="{Binding ColumnIndex}" Text="{Binding Label}"
            Command="{Binding BindingContext.SelectDurationCommand, Source={x:Reference PlannerRoot}}" CommandParameter="{Binding .}"
-           IsEnabled="{Binding WithinTrip}" BackgroundColor="{Binding Background}" TextColor="{Binding Foreground}"
-           BorderColor="{StaticResource EditorialLine}" BorderWidth="1" CornerRadius="10"
+           IsEnabled="{Binding WithinTrip}" BackgroundColor="{DynamicResource RevCard}" TextColor="{DynamicResource RevInk}"
+           BorderColor="{DynamicResource RevLine}" BorderWidth="1" CornerRadius="10"
            MinimumHeightRequest="48" Padding="4,8" FontSize="13" LineBreakMode="WordWrap"
            SemanticProperties.Description="{Binding AccessibilityLabel}">
            <Button.Triggers>
+            <DataTrigger TargetType="Button" Binding="{Binding IsSelected}" Value="True">
+             <Setter Property="BackgroundColor" Value="{DynamicResource RevAction}"/>
+             <Setter Property="TextColor" Value="{DynamicResource RevActionText}"/>
+            </DataTrigger>
             <DataTrigger TargetType="Button" Binding="{Binding BindingContext.IsBusy, Source={x:Reference PlannerRoot}}" Value="True">
              <Setter Property="IsEnabled" Value="False"/>
             </DataTrigger>
@@ -43,33 +47,33 @@
        </BindableLayout.ItemTemplate>
       </Grid>
       <Label Text="{Binding DurationPassHint}" IsVisible="{Binding HasDurationPassHint}" FontSize="11"
-       TextColor="{StaticResource Muted}" LineBreakMode="WordWrap"/>
-      <Label Text="{Binding RangeSummary}" FontSize="14" TextColor="{StaticResource Ink}"/>
-      <Label Text="{Binding RangeCities}" IsVisible="{Binding HasRangeCities}" FontSize="14" TextColor="{StaticResource EditorialMuted}" LineBreakMode="WordWrap"/>
-      <Label Text="{Binding ExistingPlansSummary}" IsVisible="{Binding HasExistingPlansSummary}" FontSize="13" TextColor="{StaticResource EditorialMuted}" LineBreakMode="WordWrap"/>
+       TextColor="{DynamicResource RevMuted}" LineBreakMode="WordWrap"/>
+      <Label Text="{Binding RangeSummary}" FontSize="14" TextColor="{DynamicResource RevInk}"/>
+      <Label Text="{Binding RangeCities}" IsVisible="{Binding HasRangeCities}" FontSize="14" TextColor="{DynamicResource RevMuted}" LineBreakMode="WordWrap"/>
+      <Label Text="{Binding ExistingPlansSummary}" IsVisible="{Binding HasExistingPlansSummary}" Style="{StaticResource RevData}" LineBreakMode="WordWrap"/>
      </VerticalStackLayout>
     </Border>
-    <Border Style="{StaticResource EditorialCard}">
+    <Border BackgroundColor="{DynamicResource RevCard}" StrokeThickness="0" StrokeShape="RoundRectangle 20" Padding="18">
      <VerticalStackLayout Spacing="12">
       <Grid ColumnDefinitions="*,48">
        <VerticalStackLayout Spacing="5">
-        <Label Text="{Binding PreferencesLabel}" FontFamily="serif" FontSize="21" TextColor="{StaticResource Ink}"/>
-        <Label Text="{Binding PreferencesSummary}" FontSize="13" TextColor="{StaticResource Muted}"/>
+        <Label Text="{Binding PreferencesLabel}" FontFamily="Newsreader" FontSize="21" TextColor="{DynamicResource RevInk}"/>
+        <Label Text="{Binding PreferencesSummary}" Style="{StaticResource RevData}"/>
        </VerticalStackLayout>
-       <ImageButton Grid.Column="1" Source="action_edit.svg" Command="{Binding TogglePreferencesCommand}" Style="{StaticResource EditorialIconButton}" SemanticProperties.Description="{Binding AdjustLabel}"/>
+       <ImageButton Grid.Column="1" Source="{AppThemeBinding Light=rev_pencil.png, Dark=rev_pencil_night.png}" Command="{Binding TogglePreferencesCommand}" Style="{StaticResource EditorialIconButton}" SemanticProperties.Description="{Binding AdjustLabel}"/>
       </Grid>
       <VerticalStackLayout IsVisible="{Binding ShowPreferences}" IsEnabled="{Binding IsNotBusy}" Spacing="12">
-       <Label Text="{Binding PaceLabel}" FontSize="13" TextColor="{StaticResource Muted}"/>
+       <Label Text="{Binding PaceLabel}" Style="{StaticResource RevData}"/>
        <Picker Title="{Binding PaceLabel}" ItemsSource="{Binding Paces}" SelectedIndex="{Binding PaceIndex}" MinimumHeightRequest="48"/>
-       <Label Text="{Binding BudgetLabel}" FontSize="13" TextColor="{StaticResource Muted}"/>
+       <Label Text="{Binding BudgetLabel}" Style="{StaticResource RevData}"/>
        <Picker Title="{Binding BudgetLabel}" ItemsSource="{Binding Budgets}" SelectedIndex="{Binding BudgetIndex}" MinimumHeightRequest="48"/>
-       <Label Text="{Binding InterestsLabel}" FontSize="13" TextColor="{StaticResource Muted}"/>
+       <Label Text="{Binding InterestsLabel}" Style="{StaticResource RevData}"/>
        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Interests}" Spacing="0">
         <BindableLayout.ItemTemplate>
          <DataTemplate x:DataType="vm:PlannerInterestOption">
           <Grid ColumnDefinitions="48,*" MinimumHeightRequest="48">
            <CheckBox IsChecked="{Binding IsSelected}" SemanticProperties.Description="{Binding Label}" MinimumHeightRequest="48" MinimumWidthRequest="48"/>
-           <Label Grid.Column="1" Text="{Binding Label}" VerticalTextAlignment="Center" FontSize="14" TextColor="{StaticResource Ink}"/>
+           <Label Grid.Column="1" Text="{Binding Label}" VerticalTextAlignment="Center" FontSize="14" TextColor="{DynamicResource RevInk}"/>
           </Grid>
          </DataTemplate>
         </BindableLayout.ItemTemplate>
@@ -80,17 +84,17 @@
     <Button LineBreakMode="WordWrap" Text="{Binding ContinueLabel}" Command="{Binding ContinueProposalCommand}" IsVisible="{Binding HasProposal}" Style="{StaticResource EditorialSecondaryButton}"/>
     <Button LineBreakMode="WordWrap" Text="{Binding ReviewLabel}" Command="{Binding ReviewCommand}" Style="{StaticResource EditorialSecondaryButton}"/>
     <Button LineBreakMode="WordWrap" Text="{Binding RetryLabel}" Command="{Binding RefreshOptionsCommand}" IsVisible="{Binding ShowRetry}" IsEnabled="{Binding IsNotBusy}" Style="{StaticResource EditorialSecondaryButton}"/>
-    <Label Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}" TextColor="{StaticResource Muted}" FontSize="14"/>
+    <Label Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}" TextColor="{DynamicResource RevMuted}" FontSize="14"/>
    </VerticalStackLayout>
   </ScrollView>
   <VerticalStackLayout Grid.Row="3" Spacing="8">
    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding IsBusy}">
     <ActivityIndicator IsRunning="{Binding IsBusy}" WidthRequest="24"/>
-    <Label Grid.Column="1" Text="{Binding BusyMessage}" FontSize="13" TextColor="{StaticResource Muted}" VerticalTextAlignment="Center"/>
+    <Label Grid.Column="1" Text="{Binding BusyMessage}" Style="{StaticResource RevData}" VerticalTextAlignment="Center"/>
    </Grid>
    <Button LineBreakMode="WordWrap" Text="{Binding CancelLabel}" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" Style="{StaticResource EditorialSecondaryButton}"/>
    <Button LineBreakMode="WordWrap" Text="{Binding GenerateLabel}" Command="{Binding GenerateCommand}" IsEnabled="{Binding CanGenerate}" Style="{StaticResource EditorialPrimaryButton}"/>
-   <Label Text="{Binding Quota}" FontSize="11" TextColor="{StaticResource Muted}" HorizontalTextAlignment="Center"/>
+   <Label Text="{Binding Quota}" FontSize="11" TextColor="{DynamicResource RevMuted}" HorizontalTextAlignment="Center"/>
   </VerticalStackLayout>
  </Grid>
 </pages:TripScopedPage>

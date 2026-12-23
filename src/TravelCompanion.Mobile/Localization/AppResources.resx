@@ -184,6 +184,9 @@
   <data name="AccountHeadline" xml:space="preserve"><value>Your trips, on every device</value></data>
   <data name="AccountVerified" xml:space="preserve"><value>Verified email</value></data>
   <data name="AccountVerifyEmail" xml:space="preserve"><value>Verify email</value></data>
+  <data name="AccountAddEmail" xml:space="preserve"><value>Add email</value></data>
+  <data name="AccountEmailPrompt" xml:space="preserve"><value>Enter your email to receive a verification code.</value></data>
+  <data name="AccountEmailUnavailable" xml:space="preserve"><value>Email verification is unavailable in this test version.</value></data>
   <data name="AccountTripsTitle" xml:space="preserve"><value>My trips</value></data>
   <data name="AccountNoTrips" xml:space="preserve"><value>No trips are linked to this account yet.</value></data>
   <data name="AccountCurrentTrip" xml:space="preserve"><value>Current trip</value></data>
@@ -1140,4 +1143,218 @@ Your way.</value></data>
   <data name="PlaceUnavailable" xml:space="preserve"><value>This place is no longer available with your current access.</value></data>
   <data name="PlaceOffline" xml:space="preserve"><value>We couldn't refresh this place. You're viewing the last saved details.</value></data>
   <data name="ItemReminderPreviewOnly" xml:space="preserve"><value>You can preview reminder times here. Notifications are disabled in this version.</value></data>
+  <data name="RevLoginWelcome" xml:space="preserve"><value>Over 300 places in Japan, with tips on what to order and how to get in</value></data>
+  <data name="RevLoginExplore" xml:space="preserve"><value>Explore for free</value></data>
+  <data name="RevLoginUsePin" xml:space="preserve"><value>I have a PIN</value></data>
+  <data name="RevLoginNoAccount" xml:space="preserve"><value>No account needed</value></data>
+  <data name="RevLoginPinTitle" xml:space="preserve"><value>Open your trip</value></data>
+  <data name="RevLoginPinHint" xml:space="preserve"><value>Enter the 4- or 6-digit PIN we sent you.</value></data>
+  <data name="RevLoginOpen" xml:space="preserve"><value>Open my trip</value></data>
+  <data name="RevLoginRecover" xml:space="preserve"><value>Recover PIN by email</value></data>
+  <data name="RevLoginRecoveryUnavailable" xml:space="preserve"><value>Email recovery is unavailable in this test version. Use your trip PIN.</value></data>
+  <data name="RevLoginBack" xml:space="preserve"><value>Go back</value></data>
+  <data name="RevLoginDelete" xml:space="preserve"><value>Delete last digit</value></data>
+  <data name="RevLoginLimit" xml:space="preserve"><value>Too many attempts. Wait a few minutes before trying again.</value></data>
+  <data name="RevLoginConnection" xml:space="preserve"><value>We couldn’t connect. Check your connection and try again.</value></data>
+  <data name="RevLoginUnavailable" xml:space="preserve"><value>Sign-in is temporarily unavailable. Please try again later.</value></data>
+  <data name="RevLoginSwitchTitle" xml:space="preserve"><value>Open another trip?</value></data>
+  <data name="RevLoginSwitchMessage" xml:space="preserve"><value>Signing in with another account will end this session. Your current trip won’t be transferred.</value></data>
+  <data name="RevLoginSwitch" xml:space="preserve"><value>Continue</value></data>
+  <data name="RevExplore" xml:space="preserve"><value>Explore</value></data>
+  <data name="RevTrip" xml:space="preserve"><value>Trip</value></data>
+  <data name="RevJournal" xml:space="preserve"><value>Journal</value></data>
+  <data name="RevAppearance" xml:space="preserve"><value>Appearance</value></data>
+  <data name="RevAppearanceAutomatic" xml:space="preserve"><value>Automatic</value></data>
+  <data name="RevAppearanceDay" xml:space="preserve"><value>Day</value></data>
+  <data name="RevAppearanceNight" xml:space="preserve"><value>Night</value></data>
+  <data name="AccountRefreshSettings" xml:space="preserve"><value>Refresh app features</value></data>
+  <data name="AccountSettingsUpdated" xml:space="preserve"><value>App features are up to date.</value></data>
+  <data name="AccountSettingsOffline" xml:space="preserve"><value>You’re offline. Refresh again when you’re connected.</value></data>
+  <data name="AccountSettingsFailed" xml:space="preserve"><value>We couldn’t refresh app features. Please try again.</value></data>
+  <data name="DepartureOneDay" xml:space="preserve"><value>day until departure</value></data>
+  <data name="DepartureDays" xml:space="preserve"><value>days until departure</value></data>
+  <data name="DepartureShortDate" xml:space="preserve"><value>MMM d</value></data>
+  <data name="DepartureFullDate" xml:space="preserve"><value>MMM d, yyyy</value></data>
+  <data name="RevAgendaDate" xml:space="preserve"><value>Day {0} of {1} · {2}</value></data>
+  <data name="RevDayToday" xml:space="preserve"><value>Today</value></data>
+  <data name="RevDayLocked" xml:space="preserve"><value>{0}, outside the free trial</value></data>
+  <data name="RevAgendaNext" xml:space="preserve"><value>Next stop</value></data>
+  <data name="RevAgendaDirections" xml:space="preserve"><value>Directions</value></data>
+  <data name="RevAgendaStay" xml:space="preserve"><value>Back to the hotel</value></data>
+  <data name="RevAgendaGap" xml:space="preserve"><value>Free time · {0}</value></data>
+  <data name="RevAgendaNoMap" xml:space="preserve"><value>We couldn’t open the map.</value></data>
+  <data name="RevAgendaIdeas" xml:space="preserve"><value>Ideas for the day</value></data>
+  <data name="RevAgendaOpenMap" xml:space="preserve"><value>See this stop on the map</value></data>
+  <data name="RevAgendaOptions" xml:space="preserve"><value>Options for {0}</value></data>
+  <data name="RevAgendaFreeTime" xml:space="preserve"><value>Explore on the map</value></data>
+  <data name="DayMapNearby" xml:space="preserve"><value>Near your route</value></data>
+  <data name="DayMapDirectionsTo" xml:space="preserve"><value>Directions to {0}</value></data>
+  <data name="DayMapChooseVisit" xml:space="preserve"><value>Choose a visit</value></data>
+  <data name="DayMapNoCoordinates" xml:space="preserve"><value>This stop has no coordinates.</value></data>
+  <data name="DayMapNoPins" xml:space="preserve"><value>No stops for this day have coordinates. You can still browse the cards.</value></data>
+  <data name="DayMapOffline" xml:space="preserve"><value>You’re offline. The map may be incomplete.</value></data>
+  <data name="DayMapNextStop" xml:space="preserve"><value>Next stop</value></data>
+  <data name="BookingTitle" xml:space="preserve"><value>Bookings</value></data>
+  <data name="BookingToday" xml:space="preserve"><value>Today</value></data>
+  <data name="BookingNext" xml:space="preserve"><value>Upcoming</value></data>
+  <data name="BookingPast" xml:space="preserve"><value>Past</value></data>
+  <data name="BookingConfirmed" xml:space="preserve"><value>Confirmed booking</value></data>
+  <data name="BookingTime" xml:space="preserve"><value>Time</value></data>
+  <data name="BookingCode" xml:space="preserve"><value>Booking code</value></data>
+  <data name="BookingNote" xml:space="preserve"><value>Note</value></data>
+  <data name="BookingDirections" xml:space="preserve"><value>Directions</value></data>
+  <data name="BookingDocument" xml:space="preserve"><value>Document</value></data>
+  <data name="BookingPending" xml:space="preserve"><value>Download pending</value></data>
+  <data name="BookingFailed" xml:space="preserve"><value>Download failed. Download the file again.</value></data>
+  <data name="BookingYukuNote" xml:space="preserve"><value>YUKU note</value></data>
+  <data name="BookingNoItems" xml:space="preserve"><value>No bookings or documents yet</value></data>
+  <data name="BookingNoItemsHint" xml:space="preserve"><value>Your itinerary bookings and trip files will appear here.</value></data>
+  <data name="BookingCannotLoad" xml:space="preserve"><value>We couldn’t load your bookings. Try again when you’re online.</value></data>
+  <data name="DayMapAccessUnavailable" xml:space="preserve"><value>Open your trip again to check access to the map.</value></data>
+  <data name="ExploreOne" xml:space="preserve"><value>1 place</value></data>
+  <data name="ExploreMany" xml:space="preserve"><value>{0} places</value></data>
+  <data name="ExploreOther" xml:space="preserve"><value>Other places</value></data>
+  <data name="ExplorePassPlace" xml:space="preserve"><value>A place with a Pass</value></data>
+  <data name="ExploreList" xml:space="preserve"><value>List</value></data>
+  <data name="ExploreAll" xml:space="preserve"><value>All</value></data>
+  <data name="ExploreSaved" xml:space="preserve"><value>Saved</value></data>
+  <data name="ExploreFree" xml:space="preserve"><value>Free</value></data>
+  <data name="ExploreFood" xml:space="preserve"><value>Eat</value></data>
+  <data name="ExploreTea" xml:space="preserve"><value>Tea &amp; coffee</value></data>
+  <data name="ExploreWalk" xml:space="preserve"><value>Walk</value></data>
+  <data name="ExploreFilter" xml:space="preserve"><value>Filter places</value></data>
+  <data name="ExploreUnlock" xml:space="preserve"><value>View Japan Pass</value></data>
+  <data name="ExploreAccessible" xml:space="preserve"><value>View free places ({0})</value></data>
+  <data name="ExploreClose" xml:space="preserve"><value>Close preview</value></data>
+  <data name="ExploreSearch" xml:space="preserve"><value>Search places</value></data>
+  <data name="ExploreCitySearch" xml:space="preserve"><value>Find a city</value></data>
+  <data name="ExploreShowList" xml:space="preserve"><value>Expand list</value></data>
+  <data name="ExploreCollapse" xml:space="preserve"><value>Collapse list</value></data>
+  <data name="ExploreSee" xml:space="preserve"><value>View place</value></data>
+  <data name="ExploreMore" xml:space="preserve"><value>Access options</value></data>
+  <data name="ExploreLockedBody" xml:space="preserve"><value>With the Japan Pass, see this place, what to order and how to get in.</value></data>
+  <data name="PlaceAdmission" xml:space="preserve"><value>Admission</value></data>
+  <data name="PlacePrice" xml:space="preserve"><value>Price</value></data>
+  <data name="PlaceHours" xml:space="preserve"><value>Opening hours</value></data>
+  <data name="PlaceRating" xml:space="preserve"><value>Rating</value></data>
+  <data name="PlaceBookingRequired" xml:space="preserve"><value>Required</value></data>
+  <data name="PlaceBookingInfo" xml:space="preserve"><value>How to book</value></data>
+  <data name="PlaceBestTime" xml:space="preserve"><value>Best time</value></data>
+  <data name="PlaceWhatToOrder" xml:space="preserve"><value>What to order</value></data>
+  <data name="PlaceHowToEnter" xml:space="preserve"><value>How to get in</value></data>
+  <data name="PlaceAdd" xml:space="preserve"><value>Add</value></data>
+  <data name="PlaceMapFallback" xml:space="preserve"><value>Map unavailable</value></data>
+  <data name="PlaceLoadFailed" xml:space="preserve"><value>We couldn’t open this place. Check your connection and try again.</value></data>
+  <data name="ExploreMapChoose" xml:space="preserve"><value>Choose a place on the map</value></data>
+  <data name="ExploreSaveError" xml:space="preserve"><value>Couldn’t update your saved places. Try again.</value></data>
+  <data name="ExplorePassLabel" xml:space="preserve"><value>Japan Pass</value></data>
+  <data name="ExploreShowMore" xml:space="preserve"><value>Show places</value></data>
+  <data name="RevPassBuy" xml:space="preserve"><value>Buy · simulation, no charge</value></data>
+  <data name="RevPassPin" xml:space="preserve"><value>Simulation PIN</value></data>
+  <data name="RevPassCatalog" xml:space="preserve"><value>All our recommendations, on a map and in a list</value></data>
+  <data name="RevPassTips" xml:space="preserve"><value>What to order and how to get in</value></data>
+  <data name="RevPassTrip" xml:space="preserve"><value>Day-by-day itinerary planning</value></data>
+  <data name="RevPassRetry" xml:space="preserve"><value>Retry city counts</value></data>
+  <data name="PassRecoveryPending" xml:space="preserve"><value>We couldn't confirm activation. Check your connection and re-enter the same PIN to verify your pass.</value></data>
+  <data name="PassUnconfirmed" xml:space="preserve"><value>Your pass hasn't been activated. Try again with the same PIN.</value></data>
+  <data name="PassActivationConflict" xml:space="preserve"><value>This PIN doesn't match the current trip or account. If you already have a pass, use “I already bought it”.</value></data>
+  <data name="PassTrialExpired" xml:space="preserve"><value>This Free session has expired. Sign in again to continue.</value></data>
+  <data name="PassSimulationDisabled" xml:space="preserve"><value>PIN simulation is unavailable. You can continue exploring for free.</value></data>
+  <data name="RevSetupTitle" xml:space="preserve"><value>Your trip</value></data>
+  <data name="RevSetupClose" xml:space="preserve"><value>Close trip setup</value></data>
+  <data name="RevSetupEditCity" xml:space="preserve"><value>Edit city and dates</value></data>
+  <data name="RevSetupContinue" xml:space="preserve"><value>Continue with place</value></data>
+  <data name="RevSetupAgenda" xml:space="preserve"><value>View my trip</value></data>
+  <data name="RevSetupOneNight" xml:space="preserve"><value>{0} night</value></data>
+  <data name="RevSetupNights" xml:space="preserve"><value>{0} nights</value></data>
+  <data name="RevSetupRoute" xml:space="preserve"><value>Itinerary</value></data>
+  <data name="RevSetupHotel" xml:space="preserve"><value>+ Add accommodation</value></data>
+  <data name="RevSetupTransport" xml:space="preserve"><value>+ Add transport</value></data>
+  <data name="RevSetupFrom" xml:space="preserve"><value>From</value></data>
+  <data name="RevSetupTo" xml:space="preserve"><value>Until</value></data>
+  <data name="RevSetupMode" xml:space="preserve"><value>Transport to the next city</value></data>
+  <data name="RevSetupMode_none" xml:space="preserve"><value>Undecided</value></data>
+  <data name="RevSetupMode_train" xml:space="preserve"><value>Train</value></data>
+  <data name="RevSetupMode_bus" xml:space="preserve"><value>Bus</value></data>
+  <data name="RevSetupMode_flight" xml:space="preserve"><value>Flight</value></data>
+  <data name="RevSetupMode_car" xml:space="preserve"><value>Car</value></data>
+  <data name="RevSetupMode_ferry" xml:space="preserve"><value>Ferry</value></data>
+  <data name="RevSetupMode_other" xml:space="preserve"><value>Other</value></data>
+  <data name="RevSetupTimed" xml:space="preserve"><value>I know the times</value></data>
+  <data name="RevSetupFreeTimes" xml:space="preserve"><value>Times are saved with your route. On Free, the transfer won’t be added as an activity.</value></data>
+  <data name="RevSetupPaidTimes" xml:space="preserve"><value>With both times, the transfer is added to your schedule.</value></data>
+  <data name="RevSetupSharedDay" xml:space="preserve"><value>For the transfer from {0}, set the same day for departure and arrival in the next city.</value></data>
+  <data name="RevSetupInvalidTimes" xml:space="preserve"><value>Check the times from {0}. Arrival must be after departure on the same day.</value></data>
+  <data name="RevSetupRetryPlace" xml:space="preserve"><value>Try again to retrieve the place you chose.</value></data>
+  <data name="RevSetupSaved" xml:space="preserve"><value>Your trip is saved.</value></data>
+  <data name="RevSetupReview" xml:space="preserve"><value>Check that the city dates cover your whole trip. Two cities can share a transfer day.</value></data>
+  <data name="RevPlanTitle" xml:space="preserve"><value>Plan your day</value></data>
+  <data name="RevPlanChange" xml:space="preserve"><value>Change</value></data>
+  <data name="RevPlanOne" xml:space="preserve"><value>One idea for the day.</value></data>
+  <data name="RevPlanTwo" xml:space="preserve"><value>Two ideas close together.</value></data>
+  <data name="RevPlanThree" xml:space="preserve"><value>Three ideas close together.</value></data>
+  <data name="RevPlanWalk" xml:space="preserve"><value>{0} min walk</value></data>
+  <data name="RevVisitAdded" xml:space="preserve"><value>Added to trip</value></data>
+  <data name="RevUndo" xml:space="preserve"><value>Undo</value></data>
+  <data name="RevVisitRemoved" xml:space="preserve"><value>The visit was removed.</value></data>
+  <data name="RevUndoChanged" xml:space="preserve"><value>The trip changed. Review the visit before removing it.</value></data>
+  <data name="RevUndoRetry" xml:space="preserve"><value>We couldn’t confirm the change. Tap Undo to check again.</value></data>
+  <data name="VisitWhen" xml:space="preserve"><value>When will you visit?</value></data>
+  <data name="VisitAnother" xml:space="preserve"><value>Choose another day or time</value></data>
+  <data name="VisitKeep" xml:space="preserve"><value>Save without a date</value></data>
+  <data name="VisitAdvanced" xml:space="preserve"><value>More options</value></data>
+  <data name="VisitNoTime" xml:space="preserve"><value>There isn’t enough time that day. Choose another day or time, or save the place without a date.</value></data>
+  <data name="VisitSlotTaken" xml:space="preserve"><value>That time is no longer available. Choose another option.</value></data>
+  <data name="VisitScheduleChanged" xml:space="preserve"><value>Your schedule changed. Review the options before adding the place again.</value></data>
+  <data name="VisitPending" xml:space="preserve"><value>We couldn’t confirm the result. Try again to check whether the visit was saved.</value></data>
+  <data name="VisitDay" xml:space="preserve"><value>Day</value></data>
+  <data name="VisitTime" xml:space="preserve"><value>Local time</value></data>
+  <data name="VisitClose" xml:space="preserve"><value>Close time selection</value></data>
+  <data name="VisitAddAt" xml:space="preserve"><value>Add at this time</value></data>
+  <data name="DayMapNearbyStop" xml:space="preserve"><value>Near this stop</value></data>
+  <data name="RevNearbyAsk" xml:space="preserve"><value>Ask the assistant</value></data>
+  <data name="RevNearbyNoHits" xml:space="preserve"><value>No nearby places match this filter.</value></data>
+  <data name="RevNearbyNoData" xml:space="preserve"><value>There are no nearby places available.</value></data>
+  <data name="RevNearbyNoPoint" xml:space="preserve"><value>Choose a stop with a location to search nearby.</value></data>
+  <data name="RevNearbyOffline" xml:space="preserve"><value>Offline · saved selection</value></data>
+  <data name="RevNearbyAdd" xml:space="preserve"><value>Add {0} to your trip</value></data>
+  <data name="RevNearbyMode" xml:space="preserve"><value>Travel mode</value></data>
+  <data name="RevNearbyDistance" xml:space="preserve"><value>{0:N0} m from the route</value></data>
+  <data name="RevStopDistance" xml:space="preserve"><value>{0:N0} m from the stop</value></data>
+  <data name="RevNearbyChanged" xml:space="preserve"><value>The itinerary or available time has changed. Return to your day to select it again.</value></data>
+  <data name="RevNearbyDayQuestion" xml:space="preserve"><value>What could I do near my itinerary in {1} on {0:D}?</value></data>
+  <data name="RevNearbyGapQuestion" xml:space="preserve"><value>What could I do near my itinerary in {1} on {0:D} during my free time ({2}), including travel?</value></data>
+  <data name="RevDiaryPhotos" xml:space="preserve"><value>Photos and notes</value></data>
+  <data name="RevDiaryNoPhotos" xml:space="preserve"><value>No photos</value></data>
+  <data name="RevDiaryAllDays" xml:space="preserve"><value>All days</value></data>
+  <data name="RevDiaryDate" xml:space="preserve"><value>Choose a day</value></data>
+  <data name="RevDiaryDay" xml:space="preserve"><value>Day {0} · {1}</value></data>
+  <data name="RevDiaryWrite" xml:space="preserve"><value>Add a note</value></data>
+  <data name="RevDiaryWriteOn" xml:space="preserve"><value>Add a note for {0}</value></data>
+  <data name="RevDiaryPhotoDenied" xml:space="preserve"><value>Allow photo access in your device settings to add photos. You can keep writing your note.</value></data>
+  <data name="RevAccountJapan" xml:space="preserve"><value>Japan</value></data>
+  <data name="RevAccountDates" xml:space="preserve"><value>{0} to {1}</value></data>
+  <data name="RevAccountOrganized" xml:space="preserve"><value>Trip organized by YUKU JAPAN</value></data>
+  <data name="RevAccountPersonal" xml:space="preserve"><value>Trip planned by you</value></data>
+  <data name="RevAccountIncluded" xml:space="preserve"><value>Included</value></data>
+  <data name="RevAccountActive" xml:space="preserve"><value>Active</value></data>
+  <data name="RevAccountPin" xml:space="preserve"><value>Trip PIN</value></data>
+  <data name="RevAccountLanguage" xml:space="preserve"><value>Language</value></data>
+  <data name="RevAccountSpanish" xml:space="preserve"><value>Español</value></data>
+  <data name="RevAccountEnglish" xml:space="preserve"><value>English</value></data>
+  <data name="RevAccountDevice" xml:space="preserve"><value>Saved on your phone</value></data>
+  <data name="RevAccountChecking" xml:space="preserve"><value>Checking…</value></data>
+  <data name="RevAccountMissing" xml:space="preserve"><value>No local copy</value></data>
+  <data name="RevAccountCurrent" xml:space="preserve"><value>Up to date</value></data>
+  <data name="RevAccountSaved" xml:space="preserve"><value>Itinerary saved</value></data>
+  <data name="RevAccountPartial" xml:space="preserve"><value>Partial download</value></data>
+  <data name="RevAccountUnavailable" xml:space="preserve"><value>Unavailable</value></data>
+  <data name="RevAccountLocalDetail" xml:space="preserve"><value>This is the status of the itinerary saved on this phone. Connect to the internet to refresh it.</value></data>
+  <data name="RevAccountReport" xml:space="preserve"><value>Report a problem</value></data>
+  <data name="RevAccountAuto" xml:space="preserve"><value>Automatic</value></data>
+  <data name="RevAccountSelected" xml:space="preserve"><value>Selected</value></data>
+  <data name="RevAccountAppearanceNote" xml:space="preserve"><value>Light by day and dark after sunset, based on the time in Japan.</value></data>
+  <data name="RevAccountDetails" xml:space="preserve"><value>Account details</value></data>
+  <data name="RevAccountSettings" xml:space="preserve"><value>More options</value></data>
+  <data name="RevAccountSignOutError" xml:space="preserve"><value>We couldn't sign you out. Please try again.</value></data>
 </root>

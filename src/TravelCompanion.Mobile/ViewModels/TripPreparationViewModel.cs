@@ -26,6 +26,10 @@ public sealed partial class TripPreparationViewModel(
     public string Summary { get => summary; private set => SetProperty(ref summary, value); }
     private string offlineStatus = "";
     public string OfflineStatus { get => offlineStatus; private set => SetProperty(ref offlineStatus, value); }
+    private bool accountDownloadStarted;
+    private bool offlineReady;
+    private bool showOfflineRetry;
+    public bool ShowOfflineRetry { get => showOfflineRetry; private set => SetProperty(ref showOfflineRetry, value); }
     private bool canSave;
     public bool CanSave { get => canSave; private set => SetProperty(ref canSave, value); }
     private string importNotice = "";
@@ -95,7 +99,7 @@ public sealed partial class TripPreparationViewModel(
 
         var saved = await bootstrap.GetCachedAsync(cancellationToken: ct);
         if (!IsCurrent) return;
-        Destination = saved?.Value.Schedule?.DestinationName ?? "";
+        Destination = LocalizationResourceManager.Instance.DestinationLabel(saved?.Value.Schedule?.DestinationName);
         var manifest = await offline.GetAsync(ct);
         var versions = await syncState.GetCachedStateAsync(ct);
         if (!IsCurrent) return;
@@ -108,6 +112,7 @@ public sealed partial class TripPreparationViewModel(
                 versions?.CatalogVersion, sessions.HasCuratedDocs ? versions?.DocumentsVersion : null);
         OfflineStatus = status + "\n"
             + string.Format(Text("PreparationResources"), progress.DownloadedResources, progress.DownloadableResources);
+        offlineReady = !downloadFailed && progress.OfflineStatusKey == "OfflineReady";
         CanSave = IsCurrent;
     }
 
@@ -205,6 +210,31 @@ public sealed partial class TripPreparationViewModel(
 
     [RelayCommand] private Task ReviewAsync() => IsCurrent ? Shell.Current.GoToAsync(nameof(TripReviewPage)) : Task.CompletedTask;
     [RelayCommand] private Task DocumentsAsync() => IsCurrent ? Shell.Current.GoToAsync(nameof(DocsPage)) : Task.CompletedTask;
+    // Account already confirmed the download. Resuming the same modal must not start another one.
+    internal async Task PrepareFromAccountAsync(long confirmedVersion, bool retry = false)
+    {
+        if (IsBusy || accountDownloadStarted && !(retry && ShowOfflineRetry)) return;
+        if (!IsCurrent || confirmedVersion != contextVersion || !trip.HasValue || sessions.IsFreeMapPreview
+            || !sessions.HasKnownValidAccess || sessions.MustChangePassword)
+        {
+            ShowOfflineRetry = false;
+            OfflineStatus = "";
+            ErrorMessage = Text("RevAccountUnavailable");
+            return;
+        }
+        accountDownloadStarted = true;
+        ShowOfflineRetry = false;
+        if (Connectivity.Current.NetworkAccess == NetworkAccess.Internet)
+            await PrepareOfflineCommand.ExecuteAsync(null);
+        else
+        {
+            // Do not mark the last good copy as interrupted when already offline.
+            await LoadAsync(ct => RefreshAsync(ct));
+            if (IsCurrent) ErrorMessage = Text("AssistantOfflineStatusNoCache");
+        }
+        ShowOfflineRetry = IsCurrent && (!offlineReady || HasError);
+    }
+
     [RelayCommand]
     private Task PrepareOfflineAsync() => LoadAsync(async ct =>
     {

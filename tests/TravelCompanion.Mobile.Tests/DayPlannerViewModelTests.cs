@@ -16,6 +16,22 @@ public sealed partial class DayPlannerViewModelTests
     private static readonly DateOnly Start = new(2026, 10, 20);
 
     [Fact]
+    public async Task Planner_translates_the_destination_like_the_account_card()
+    {
+        var resources = LocalizationResourceManager.Instance;
+        var original = resources.CurrentCulture.Name;
+        try
+        {
+            resources.SetCulture("es");
+            using var fixture = await Fixture.CreateAsync();
+            fixture.SetSchedule([]);
+            await fixture.ViewModel.InitializeAsync(Start);
+            Assert.Equal("Japón", fixture.ViewModel.Destination);
+        }
+        finally { resources.SetCulture(original); }
+    }
+
+    [Fact]
     public async Task Lost_generation_response_replays_same_identity_after_options_revision_changes()
     {
         using var fixture = await Fixture.CreateAsync();
@@ -689,6 +705,18 @@ public sealed partial class DayPlannerViewModelTests
         await fixture.ViewModel.GenerateCommand.ExecuteAsync(null);
         Assert.Equal(2, fixture.ViewModel.Days.Count);
         Assert.True(fixture.ViewModel.Days[0].IsEmpty);
+        Assert.True(Assert.Single(fixture.GenerationRequests).ThreeNearbyIdeas);
+        Assert.Equal(DayPlannerViewModel.Text("PlannerEmptyDay"), fixture.ViewModel.FocusedSummary);
+        Assert.True(fixture.ViewModel.CanSwitchDay);
+        Assert.Same(fixture.ViewModel.Days[0], fixture.ViewModel.FocusedDay);
+        var selected = fixture.ViewModel.SelectedCount;
+        fixture.ViewModel.FocusDayCommand.Execute(fixture.ViewModel.Days[1]);
+        Assert.True(fixture.ViewModel.Days[1].IsFocused);
+        Assert.False(fixture.ViewModel.Days[0].IsFocused);
+        Assert.Same(fixture.ViewModel.Days[1], fixture.ViewModel.FocusedDay);
+        Assert.Equal(selected, fixture.ViewModel.SelectedCount);
+        Assert.Single(fixture.GenerationRequests);
+        Assert.Contains("Tokyo", fixture.ViewModel.FocusedHeading);
         Assert.Equal(DayPlannerViewModel.Text("PlannerEmptyDay"), fixture.ViewModel.Days[0].EmptyMessage);
         Assert.Contains(DayPlannerViewModel.Text("UXAuditPeriodNight"), fixture.ViewModel.Days[1].EmptyMessage);
         Assert.DoesNotContain(DayPlannerViewModel.Text("UXAuditPeriodMorning"), fixture.ViewModel.Days[1].EmptyMessage);

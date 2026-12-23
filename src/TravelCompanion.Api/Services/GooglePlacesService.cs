@@ -8,6 +8,8 @@ using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Api.Services;
 
+internal sealed class HotelProviderUnavailableException : Exception { }
+
 public interface IGooglePlacesService
 {
     Task<IReadOnlyList<RecommendationDto>> SearchAsync(Guid destinationId, PlaceSearchRequest request, CancellationToken cancellationToken);
@@ -37,7 +39,9 @@ public sealed class GooglePlacesService(
 
     private async Task<IReadOnlyList<PlaceSuggestionDto>> AutocompleteCoreAsync(PlaceAutocompleteRequest request, CancellationToken cancellationToken)
     {
-        if (!options.Value.Enabled || string.IsNullOrWhiteSpace(options.Value.ApiKey) || IsBackedOff()) return [];
+        IReadOnlyList<PlaceSuggestionDto> Unavailable() => request.Mode == PlaceAutocompleteMode.Hotel
+            ? throw new HotelProviderUnavailableException() : [];
+        if (!options.Value.Enabled || string.IsNullOrWhiteSpace(options.Value.ApiKey) || IsBackedOff()) return Unavailable();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
         using var message = new HttpRequestMessage(HttpMethod.Post, "https://places.googleapis.com/v1/places:autocomplete");
@@ -58,16 +62,18 @@ public sealed class GooglePlacesService(
         try
         {
             using var response = await httpClientFactory.CreateClient().SendAsync(message, timeout.Token);
-            if (!response.IsSuccessStatusCode) { RegisterBackoff(response); logger.LogWarning("Places autocomplete returned {StatusCode}.", (int)response.StatusCode); return []; }
+            if (!response.IsSuccessStatusCode) { RegisterBackoff(response); logger.LogWarning("Places autocomplete returned {StatusCode}.", (int)response.StatusCode); return Unavailable(); }
             var payload = await response.Content.ReadFromJsonAsync<AutocompleteResponse>(cancellationToken: timeout.Token);
-            return payload?.Suggestions?.Where(s => !string.IsNullOrWhiteSpace(s.PlacePrediction?.PlaceId))
+            if (payload is null) return Unavailable();
+            return payload.Suggestions?.Where(s => !string.IsNullOrWhiteSpace(s.PlacePrediction?.PlaceId))
                 .Take(5).Select(s => new PlaceSuggestionDto(s.PlacePrediction!.PlaceId,
                     s.PlacePrediction.StructuredFormat?.MainText?.Text
                         ?? (request.Mode == PlaceAutocompleteMode.Hotel ? "Hotel" : "Lugar"),
                     s.PlacePrediction.StructuredFormat?.SecondaryText?.Text ?? string.Empty)).ToList() ?? [];
         }
-        catch (HttpRequestException) { logger.LogWarning("Places autocomplete unavailable."); return []; }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { logger.LogWarning("Places autocomplete timed out."); return []; }
+        catch (HttpRequestException) { logger.LogWarning("Places autocomplete unavailable."); return Unavailable(); }
+        catch (System.Text.Json.JsonException) { logger.LogWarning("Invalid autocomplete response."); return Unavailable(); }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { logger.LogWarning("Places autocomplete timed out."); return Unavailable(); }
     }
 
     public async Task<RecommendationDto?> DetailsAsync(Guid destinationId, PlaceDetailsRequest request, CancellationToken cancellationToken)

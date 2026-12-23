@@ -12,8 +12,8 @@ public sealed partial class TravelChatViewModel
 
     private async Task RequestFreeTimeOptionsAsync(TravelChatCardViewModel? replaced)
     {
+        RefreshFreeTimeAccess();
         if (IsBusy || !IsFreeTimeSearch || _freeTimeArea is null) return;
-        if (!sessionService.CanUseAssistant) { ErrorMessage = Resource("ExpressAccessUnavailable"); return; }
         if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet)
         { ErrorMessage = Resource("ExpressNeedsConnection"); return; }
         var scope = BeginAssistantOperation();
@@ -67,6 +67,7 @@ public sealed partial class TravelChatViewModel
             if (response.TrialAccess?.State is TrialAccessState.Revoked or TrialAccessState.Expired or TrialAccessState.NoAccess)
             {
                 sessionService.ApplyTrialAccess(response.TrialAccess);
+                RefreshFreeTimeAccess();
                 ErrorMessage = Resource("ExpressAccessUnavailable");
                 return;
             }
@@ -76,7 +77,7 @@ public sealed partial class TravelChatViewModel
             {
                 ErrorMessage = response.Message;
                 await PaywallNavigation.OpenAsync(PaywallEntryPoint.Assistant, limitReached: true);
-                scope.Verify();
+                VerifyFreeTimeAccess(scope);
                 if (response.TrialAccess is not null) sessionService.ApplyTrialAccess(response.TrialAccess);
                 return;
             }
@@ -132,6 +133,7 @@ public sealed partial class TravelChatViewModel
 
     private void VerifyFreeTimeAccess(AssistantRequestScope scope)
     {
+        RefreshFreeTimeAccess();
         scope.Verify();
         if (_assistantSchedule is { } schedule && scope.Date != DateOnly.FromDateTime(
                 UpcomingActivitySelector.GetTripNow(schedule.TimeZoneId, FreeTimeClock())))
@@ -143,7 +145,6 @@ public sealed partial class TravelChatViewModel
             throw new OperationCanceledException(scope.Token);
         }
         if (!IsCurrentFreeTimeScope(scope)) throw new OperationCanceledException(scope.Token);
-        if (!sessionService.CanUseAssistant) throw new UnauthorizedAccessException();
     }
 
     private bool IsCurrentFreeTimeScope(AssistantRequestScope scope) => scope.CanPublish && IsFreeTimeSearch

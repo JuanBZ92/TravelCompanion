@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using TravelCompanion.Api.Services;
 using TravelCompanion.Shared.Dtos;
 
@@ -37,6 +39,12 @@ public sealed class BuilderTripController(BuilderTripService service) : Controll
         catch (TransferConflictException exception)
         {
             return BadRequest(new { code = "transfer_conflict", message = exception.Message });
+        }
+        catch (DbUpdateException exception) when (exception is DbUpdateConcurrencyException
+            || exception.InnerException is PostgresException
+                { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_BuilderSetupReceipts" })
+        {
+            return Conflict(new { code = "setup_conflict" });
         }
         catch (ArgumentException exception)
         {

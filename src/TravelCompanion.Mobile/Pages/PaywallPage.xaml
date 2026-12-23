@@ -5,167 +5,74 @@
              xmlns:services="clr-namespace:TravelCompanion.Mobile.Services"
              x:Class="TravelCompanion.Mobile.Pages.PaywallPage"
              x:DataType="viewModels:PaywallViewModel"
-             BackgroundColor="{StaticResource Mist}" SafeAreaEdges="All" Shell.NavBarIsVisible="False"
-             Title="{Binding [PaywallPageTitle], Source={x:Static services:LocalizationResourceManager.Instance}}">
+             BackgroundColor="{DynamicResource RevNight}" SafeAreaEdges="All" Shell.NavBarIsVisible="False"
+             Shell.TabBarIsVisible="False" Title="{Binding [PaywallPageTitle], Source={x:Static services:LocalizationResourceManager.Instance}}">
     <ContentPage.Resources>
-        <Style x:Key="BenefitTitle" TargetType="Label">
-            <Setter Property="FontFamily" Value="OpenSansSemibold" />
-            <Setter Property="FontSize" Value="{StaticResource EditorialBodySize}" />
-            <Setter Property="TextColor" Value="#292B25" />
+        <Style x:Key="PassCopy" TargetType="Label" BasedOn="{StaticResource RevBody}">
+            <Setter Property="TextColor" Value="{DynamicResource RevCream}" />
+            <Setter Property="LineHeight" Value="1.25" />
         </Style>
-        <Style x:Key="BenefitBody" TargetType="Label" BasedOn="{StaticResource EditorialBody}" />
-        <Style x:Key="QuietAction" TargetType="Button" BasedOn="{StaticResource EditorialSecondaryButton}">
-            <Setter Property="TextColor" Value="{StaticResource EditorialMuted}" />
-            <Setter Property="FontSize" Value="{StaticResource EditorialCaptionSize}" />
-            <Setter Property="Padding" Value="4,10" />
-            <Setter Property="MinimumHeightRequest" Value="48" />
+        <Style x:Key="PassAction" TargetType="Button" BasedOn="{StaticResource RevPrimary}">
+            <Setter Property="BackgroundColor" Value="{DynamicResource RevGold}" />
+            <Setter Property="TextColor" Value="{DynamicResource RevNight}" />
+        </Style>
+        <Style x:Key="PassLink" TargetType="Button" BasedOn="{StaticResource RevTextButton}">
+            <Setter Property="TextColor" Value="{DynamicResource RevCream}" />
         </Style>
     </ContentPage.Resources>
-    <Grid RowDefinitions="Auto,*,Auto">
-        <ImageButton x:Name="PassBack" IsVisible="False" Source="today_arrow_dark.svg" Rotation="180"
-                     HorizontalOptions="Start" WidthRequest="48" HeightRequest="48" Padding="13" Margin="12,0"
-                     BackgroundColor="Transparent" Clicked="OnBackClicked"
-                     SemanticProperties.Description="{Binding [PaywallBack], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-        <ScrollView Grid.Row="1" x:Name="PassScroll" AutomationId="PassBenefitsScroll">
-            <VerticalStackLayout Padding="20,8,20,16" Spacing="24">
-                <Border Padding="22,20" StrokeThickness="0" StrokeShape="RoundRectangle 24">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                            <GradientStop Color="#252D28" Offset="0" />
-                            <GradientStop Color="#4B4132" Offset="1" />
-                        </LinearGradientBrush>
-                    </Border.Background>
-                    <VerticalStackLayout Spacing="14">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                            <Label Text="YUKU · JAPAN PASS" TextColor="#DDC39A" FontSize="10"
-                                   CharacterSpacing="2" VerticalOptions="Center" />
-                            <Label Grid.Column="1" Text="日本" FontFamily="serif" FontSize="26"
-                                   TextColor="#BEAA88" AutomationProperties.IsInAccessibleTree="False" />
-                        </Grid>
-                        <Label Text="{Binding HeroTitle}"
-                               FontFamily="serif" FontSize="32" TextColor="#FFF8ED" LineHeight="1.02"
-                               SemanticProperties.HeadingLevel="Level1" />
-                        <BoxView WidthRequest="32" HeightRequest="2" HorizontalOptions="Start"
-                                 BackgroundColor="#C6A779" AutomationProperties.IsInAccessibleTree="False" />
-                        <Label Text="{Binding HeroBody}"
-                               FontSize="14" TextColor="#E6DDCF" LineHeight="1.15" />
-                        <Label Text="{Binding [PaywallScope], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                               FontSize="12" TextColor="#DDC39A" LineHeight="1.12" />
+    <Grid>
+        <ScrollView x:Name="PassScroll">
+            <VerticalStackLayout>
+                <Grid x:Name="Cover" HeightRequest="380" InputTransparent="True">
+                    <Image Aspect="AspectFill" Source="rev_pass.jpg" AutomationProperties.IsInAccessibleTree="False" />
+                    <Image Source="rev_shade_photo.png" Aspect="Fill" InputTransparent="True" AutomationProperties.IsInAccessibleTree="False" />
+                    <Label Text="{Binding [PaywallPageTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" Margin="24,0,24,0" Style="{StaticResource RevTitle}" TextColor="{DynamicResource RevCream}" VerticalOptions="End" />
+                </Grid>
+                <VerticalStackLayout Padding="24,12,24,16" Spacing="12">
+                    <FlexLayout x:Name="Counts" Wrap="Wrap" JustifyContent="SpaceBetween" AlignItems="Start">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="viewModels:ExploreCity">
+                                <VerticalStackLayout MinimumWidthRequest="78" Margin="0,0,8,2" SemanticProperties.Description="{Binding AccessibleName}">
+                                    <Label Text="{Binding Count}" FontFamily="OutfitExtraLight" FontSize="40" TextColor="{DynamicResource RevGold}" />
+                                    <Label Text="{Binding Name}" Style="{StaticResource RevData}" TextColor="{DynamicResource RevCreamSoft}" />
+                                </VerticalStackLayout>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </FlexLayout>
+                    <Button x:Name="RetryCounts" Text="{Binding [RevPassRetry], Source={x:Static services:LocalizationResourceManager.Instance}}" IsVisible="False" Style="{StaticResource PassLink}" Clicked="OnRetryCounts" />
+                    <BoxView HeightRequest="1" Color="{DynamicResource RevCreamSoft}" Opacity="0.25" Margin="0,0,0,4" />
+                    <Grid ColumnDefinitions="22,*" ColumnSpacing="8">
+                        <Label Text="✓" FontSize="17" TextColor="{DynamicResource RevGold}" AutomationProperties.IsInAccessibleTree="False" />
+                        <Label Grid.Column="1" Text="{Binding [RevPassCatalog], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource PassCopy}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="22,*" ColumnSpacing="8">
+                        <Label Text="✓" FontSize="17" TextColor="{DynamicResource RevGold}" AutomationProperties.IsInAccessibleTree="False" />
+                        <Label Grid.Column="1" Text="{Binding [RevPassTips], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource PassCopy}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="22,*" ColumnSpacing="8">
+                        <Label Text="✓" FontSize="17" TextColor="{DynamicResource RevGold}" AutomationProperties.IsInAccessibleTree="False" />
+                        <Label Grid.Column="1" Text="{Binding [RevPassTrip], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource PassCopy}" />
+                    </Grid>
+                    <ActivityIndicator IsVisible="{Binding IsBusy}" IsRunning="{Binding IsBusy}" Color="{DynamicResource RevGold}" HeightRequest="26" />
+                    <Label x:Name="PassState" IsVisible="{Binding HasState}" Text="{Binding StateText}" Style="{StaticResource RevData}" TextColor="{DynamicResource RevCreamSoft}" />
+                    <VerticalStackLayout Spacing="4" IsVisible="{Binding ShowPurchaseOptions}" Margin="0,6,0,0">
+                        <Button Text="{Binding [RevPassBuy], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource PassAction}" Command="{Binding BeginSimulationCommand}" IsVisible="{Binding CanSimulate}" />
+                        <Button Text="{Binding [UxHavePass], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource PassLink}" Command="{Binding ExistingPassCommand}" />
                     </VerticalStackLayout>
-                </Border>
-
-                <Label x:Name="PassState" Text="{Binding StateText}" IsVisible="{Binding HasState}" FontSize="13"
-                       TextColor="#696156" LineHeight="1.15" />
-                <Label x:Name="PassError" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" FontSize="13"
-                       TextColor="#8A4136" LineHeight="1.15" />
-                <Button Text="{Binding [PaywallRetryOffer], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                        Command="{Binding LoadOfferCommand}" IsVisible="{Binding ShowRetry}"
-                        Style="{StaticResource QuietAction}" AutomationId="PassRetry" />
-
-                <!-- Core benefits remain readable before a trip exists and when the store is offline. -->
-                <VerticalStackLayout Spacing="20" AutomationId="PassCoreBenefits">
-                    <Label Text="{Binding [PaywallExclusiveBenefits], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                           Style="{StaticResource EditorialEyebrow}"
-                           SemanticProperties.HeadingLevel="Level2" />
-                    <Grid ColumnDefinitions="40,*" ColumnSpacing="12">
-                        <Image Source="today_folded_map.svg" WidthRequest="26" HeightRequest="26" VerticalOptions="Start"
-                               Margin="0,2,0,0" AutomationProperties.IsInAccessibleTree="False" />
-                        <VerticalStackLayout Grid.Column="1" Spacing="4">
-                            <Label Style="{StaticResource BenefitTitle}" Text="{Binding [PaywallCatalogTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                            <Label Style="{StaticResource BenefitBody}" Text="{Binding [PaywallCatalogBody], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                        </VerticalStackLayout>
-                    </Grid>
-                    <Grid ColumnDefinitions="40,*" ColumnSpacing="12">
-                        <Image Source="tab_trip.svg" WidthRequest="26" HeightRequest="26" VerticalOptions="Start"
-                               Margin="0,2,0,0" AutomationProperties.IsInAccessibleTree="False" />
-                        <VerticalStackLayout Grid.Column="1" Spacing="4">
-                            <Label Style="{StaticResource BenefitTitle}" Text="{Binding [PaywallPlannerTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                            <Label Style="{StaticResource BenefitBody}" Text="{Binding [PaywallPlannerBody], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                        </VerticalStackLayout>
-                    </Grid>
-                    <Grid ColumnDefinitions="40,*" ColumnSpacing="12">
-                        <Image Source="today_bulb.svg" WidthRequest="26" HeightRequest="28" VerticalOptions="Start"
-                               Margin="0,2,0,0" AutomationProperties.IsInAccessibleTree="False" />
-                        <VerticalStackLayout Grid.Column="1" Spacing="4">
-                            <Label Style="{StaticResource BenefitTitle}" Text="{Binding [PaywallAssistantTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                            <Label Style="{StaticResource BenefitBody}" Text="{Binding [PaywallAssistantBody], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                        </VerticalStackLayout>
-                    </Grid>
-                    <Grid ColumnDefinitions="40,*" ColumnSpacing="12">
-                        <Image Source="expense_chart.svg" WidthRequest="26" HeightRequest="26" VerticalOptions="Start"
-                               Margin="0,2,0,0" AutomationProperties.IsInAccessibleTree="False" />
-                        <VerticalStackLayout Grid.Column="1" Spacing="4">
-                            <Label Style="{StaticResource BenefitTitle}" Text="{Binding [PaywallExpensesTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                            <Label Style="{StaticResource BenefitBody}" Text="{Binding [PaywallExpensesBody], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                        </VerticalStackLayout>
-                    </Grid>
-                    <Grid ColumnDefinitions="40,*" ColumnSpacing="12">
-                        <Image Source="doc_download.svg" WidthRequest="26" HeightRequest="26" VerticalOptions="Start"
-                               Margin="0,2,0,0" AutomationProperties.IsInAccessibleTree="False" />
-                        <VerticalStackLayout Grid.Column="1" Spacing="4">
-                            <Label Style="{StaticResource BenefitTitle}" Text="{Binding [PaywallOfflineTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                            <Label Style="{StaticResource BenefitBody}" Text="{Binding [PaywallOfflineBody], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                        </VerticalStackLayout>
-                    </Grid>
-                </VerticalStackLayout>
-
-                <Border Style="{StaticResource EditorialCard}">
-                    <VerticalStackLayout Spacing="8">
-                        <Label Text="{Binding [PaywallFreeFeatures], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                               Style="{StaticResource EditorialEyebrow}" SemanticProperties.HeadingLevel="Level2" />
-                        <Label Text="{Binding [PaywallFreeFeaturesBody], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                               Style="{StaticResource EditorialBody}" />
+                    <VerticalStackLayout x:Name="PinForm" IsVisible="{Binding IsEnteringPin}" Spacing="6">
+                        <Entry x:Name="PinInput" IsEnabled="{Binding IsNotBusy}" Text="{Binding Pin, Mode=TwoWay}" IsPassword="True" MaxLength="6" Keyboard="Numeric"
+                               IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" TextColor="{DynamicResource RevCream}" PlaceholderColor="{DynamicResource RevCreamSoft}"
+                               MinimumHeightRequest="52" FontFamily="Outfit" BackgroundColor="Transparent" ReturnType="Done"
+                               Placeholder="{Binding [RevPassPin], Source={x:Static services:LocalizationResourceManager.Instance}}" SemanticProperties.Description="{Binding [RevPassPin], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                        <Button Text="{Binding [UxActivatePass], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding RedeemCodeCommand}" Style="{StaticResource PassAction}" />
+                        <Button Text="{Binding [CommonCancel], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding CancelSimulationCommand}" Style="{StaticResource PassLink}" />
                     </VerticalStackLayout>
-                </Border>
-
-                <Button Text="{Binding DetailsAction}" Command="{Binding ToggleDetailsCommand}"
-                        IsVisible="{Binding HasOffer}" Style="{StaticResource EditorialSecondaryButton}" />
-                <Border IsVisible="{Binding DetailsExpanded}" Style="{StaticResource EditorialCard}">
-                    <VerticalStackLayout Spacing="10">
-                        <Label Text="{Binding [PaywallYourTrip], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                               Margin="0,8,0,0" FontSize="10" CharacterSpacing="1.5" TextColor="#776A57" />
-                        <Label Text="{Binding PreviewText}" FontSize="14" TextColor="#393229" />
-                        <Label Text="{Binding AccessDetailsText}" IsVisible="{Binding HasAccessDetails}"
-                               Style="{StaticResource BenefitBody}" />
-                        <Label Text="{Binding RetentionText}" IsVisible="{Binding HasRetention}"
-                               Style="{StaticResource BenefitBody}" />
-                    </VerticalStackLayout>
-                </Border>
-
-                <VerticalStackLayout Spacing="0">
-                    <Button Text="{Binding [PaywallRestore], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                            Command="{Binding RestoreCommand}" IsEnabled="{Binding IsNotBusy}" Style="{StaticResource QuietAction}"
-                            AutomationId="PassRestore" />
-
+                    <Label x:Name="PassError" IsVisible="{Binding HasError}" Text="{Binding ErrorMessage}" Style="{StaticResource RevData}" TextColor="{DynamicResource RevGold}" />
                 </VerticalStackLayout>
             </VerticalStackLayout>
         </ScrollView>
-
-        <!-- One primary action stays in reach without covering scroll content or the tab bar. -->
-        <Border Grid.Row="2" Padding="20,14,20,12" BackgroundColor="#FFFCF7" StrokeThickness="0">
-            <VerticalStackLayout Spacing="10">
-                <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
-                                   Color="#80623C" HeightRequest="22"
-                                   SemanticProperties.Description="{Binding [PaywallLoading], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                <Label Text="{Binding [PaywallSetupHint], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                       IsVisible="{Binding NeedsTripSetup}" FontSize="12" TextColor="#696156" HorizontalTextAlignment="Center" />
-                <Button Text="{Binding [PaywallSetup], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                        Command="{Binding ConfigureTripCommand}" IsVisible="{Binding NeedsTripSetup}"
-                        IsEnabled="{Binding IsNotBusy}" CornerRadius="18" MinimumHeightRequest="52"
-                        BackgroundColor="#292F29" TextColor="#FFF8ED" AutomationId="PassSetup" />
-                <VerticalStackLayout Spacing="2" IsVisible="{Binding HasPrice}">
-                    <Label Text="{Binding [PaywallSinglePayment], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                           FontSize="13" TextColor="#696156" VerticalOptions="Center" />
-                    <Label Text="{Binding DisplayPrice}" FontSize="25" FontFamily="serif"
-                           TextColor="#292B25" AutomationId="PassPrice" />
-                </VerticalStackLayout>
-                <Button Text="{Binding [PaywallBuy], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                        Command="{Binding BuyCommand}" IsVisible="{Binding HasOffer}" IsEnabled="{Binding CanBuy}"
-                        BackgroundColor="#292F29" TextColor="#FFF8ED" FontSize="16"
-                        CornerRadius="18" MinimumHeightRequest="52" AutomationId="PassBuy" />
-                <Label Text="{Binding [PaywallPaymentNote], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                       Style="{StaticResource EditorialCaption}" HorizontalTextAlignment="Center" />
-            </VerticalStackLayout>
-        </Border>
+        <ImageButton x:Name="PassBack" Source="rev_close_night.png" SemanticProperties.Description="{Binding [AssistantClose], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                     HorizontalOptions="End" VerticalOptions="Start" WidthRequest="48" HeightRequest="48" Padding="13" Margin="16"
+                     CornerRadius="24" BackgroundColor="#AA262422" Clicked="OnBackClicked" />
     </Grid>
 </ContentPage>

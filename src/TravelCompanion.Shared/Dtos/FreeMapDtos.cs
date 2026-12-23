@@ -12,7 +12,11 @@ public sealed record FreeMapCityDto(
     decimal CenterLatitude,
     decimal CenterLongitude,
     decimal FreeRadiusKm,
-    int SortOrder);
+    int SortOrder)
+{
+    public int? PlaceCount { get; init; }
+    public int? FreeCount { get; init; }
+}
 
 public sealed record FreeMapMarkerDto(
     string MarkerKey,

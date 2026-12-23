@@ -63,7 +63,7 @@ internal sealed record TripTransfer(DateOnly Date, string Origin, string Destina
 
     public static void RequireCompatibleSetup(HttpContext context, Trip trip, SaveBuilderTripSetupRequest request)
     {
-        if (trip.Reservations.Any(item => item.TransferDestinationCity is { } destination
+        if (trip.Reservations.Any(item => !BuilderSetupTransfers.IsManaged(item) && item.TransferDestinationCity is { } destination
             && (item.TimeZoneId != request.TimeZoneId
                 || !Matches(TripCityScope.TransferRoute(request.Segments, item.Date), item.City, destination))))
             throw new TransferConflictException(ProductLanguage.Text(context,

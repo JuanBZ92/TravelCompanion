@@ -16,10 +16,11 @@ public sealed partial class DocsViewModel(
     OfflineSyncCoordinator syncCoordinator,
     MobileSyncStateStore syncStateStore,
     TripDocumentStore documentStore,
-    TripDocumentAttachmentService attachmentService) : ViewModelBase, ISessionStateResettable
+    TripDocumentAttachmentService attachmentService,
+    MobileBootstrapStore? bootstrapStore = null) : ViewModelBase, ISessionStateResettable
 {
     [ObservableProperty]
-    private string title = Text("TabDocs");
+    private string title = Text("BookingTitle");
 
     [ObservableProperty]
     private string subtitle = Text("LocalDocumentsNotice");
@@ -49,8 +50,8 @@ public sealed partial class DocsViewModel(
     public bool ShowEmptyState => HasLoaded && !IsBusy && !HasDocuments && !HasError;
     public bool IsOffline => Connectivity.Current.NetworkAccess != NetworkAccess.Internet;
     public string OfflineNotice => Text("DocsOfflineNotice");
-    public string EmptyTitle => Text(SelectedCategory.HasValue ? "DocsCategoryEmptyTitle" : "DocsEmptyTitle");
-    public string EmptyBody => Text(SelectedCategory.HasValue ? "DocsCategoryEmptyBody" : "DocsEmptyBody");
+    public string EmptyTitle => Text(SelectedCategory.HasValue ? "DocsCategoryEmptyTitle" : "BookingNoItems");
+    public string EmptyBody => Text(SelectedCategory.HasValue ? "DocsCategoryEmptyBody" : "BookingNoItemsHint");
     protected override void OnLoadStateChanged() => OnPropertyChanged(nameof(ShowEmptyState));
     partial void OnSelectedJourneyChanged(FlightJourneyItemViewModel? value)
     {
@@ -78,9 +79,18 @@ public sealed partial class DocsViewModel(
         var userId = sessionService.CurrentUserId;
         var tripId = sessionService.CurrentTripId;
         OnPropertyChanged(nameof(IsOffline));
-        Title = SelectedCategory is { } category ? CategoryName(category) : Text("TabDocs");
+        Title = SelectedCategory is { } category ? CategoryName(category) : Text("BookingTitle");
         Subtitle = Text("LocalDocumentsNotice");
+        if (_loadedVersion != contextVersion)
+        {
+            ClearBookingsAndIncluded();
+            LocalDocumentGroups.Clear();
+            _loadedVersion = contextVersion;
+        }
+        if (!sessionService.HasCuratedDocs || !sessionService.HasKnownValidAccess) ClearIncluded();
         await RefreshLocalDocumentsAsync(cancellationToken);
+        if (!IsCurrentDocumentContext(contextVersion, userId, tripId)) return;
+        await RefreshBookingsAsync(cancellationToken, fetchIfMissing: true);
         if (!IsCurrentDocumentContext(contextVersion, userId, tripId)) return;
         OnPropertyChanged(nameof(CanAttachDocument));
         OnPropertyChanged(nameof(ShowLocalNotice));
@@ -98,7 +108,7 @@ public sealed partial class DocsViewModel(
             var cacheKey = GetCacheKey(userId, tripId);
             var cached = await offlineCacheService.GetAsync<TravelDocsDto>(cacheKey, maxAge: null, cancellationToken);
             if (!CanShowIncludedDocuments(contextVersion, userId, tripId)) return;
-            if (cached is not null)
+            if (cached is not null && cached.Value.TripId == tripId)
             {
                 ApplyDocs(cached.Value);
                 await RefreshDocumentAvailabilityAsync(cancellationToken);
@@ -113,7 +123,7 @@ public sealed partial class DocsViewModel(
 
             if (IsOffline)
             {
-                if (cached is null && !HasFlights && !HasHotelDocuments && !HasOtherDocuments && !HasHotels)
+                if (cached?.Value.TripId != tripId && !HasFlights && !HasHotelDocuments && !HasOtherDocuments && !HasHotels)
                     ErrorMessage = Text("DocsOfflineMissing");
                 return;
             }
@@ -129,23 +139,33 @@ public sealed partial class DocsViewModel(
                 await Shell.Current.GoToAsync("//login");
                 return;
             }
+            if (result.Status == ApiCallStatus.Forbidden)
+            {
+                sessionService.DenyCuratedDocumentsIfCurrent(contextVersion);
+                ClearBookingsAndIncluded();
+                NotifySectionsChanged();
+                await RefreshBookingsAsync(cancellationToken);
+                ErrorMessage = Text("UXAuditDocumentsSignIn");
+                return;
+            }
             var docs = result.Value;
-            if (docs is null)
+            if (docs is null || docs.TripId != tripId)
             {
                 ErrorMessage = Text(DocumentListPresentation.FailureMessageKey(HasDocuments));
                 StatusMessage = null;
             }
             else
             {
-                ApplyDocs(docs);
-                await RefreshDocumentAvailabilityAsync(cancellationToken);
-                if (!CanShowIncludedDocuments(contextVersion, userId, tripId)) return;
                 var metadata = await syncStateStore.CreateCacheMetadataAsync(
                     "documents",
                     $"downloaded:{DateTimeOffset.UtcNow.UtcTicks}",
                     cancellationToken: cancellationToken);
                 if (!CanShowIncludedDocuments(contextVersion, userId, tripId)) return;
-                await offlineCacheService.SaveAsync(cacheKey, docs, metadata, cancellationToken);
+                await documentStore.UpdateIncludedAsync(docs, metadata, cancellationToken);
+                if (!CanShowIncludedDocuments(contextVersion, userId, tripId)) return;
+                ApplyDocs(docs);
+                await RefreshDocumentAvailabilityAsync(cancellationToken);
+                await RefreshBookingsAsync(cancellationToken);
                 if (!CanShowIncludedDocuments(contextVersion, userId, tripId)) return;
                 MarkLastUpdated(DateTimeOffset.UtcNow);
                 StatusMessage = null;
@@ -206,7 +226,8 @@ public sealed partial class DocsViewModel(
 
     public void ResetForNewSession()
     {
-        HasLoaded = false;
+        ResetLoadState();
+        _loadedVersion = null;
         SelectedCategory = null;
         LocalDocumentGroups.Clear();
         DocumentGroups.Clear();
@@ -214,11 +235,7 @@ public sealed partial class DocsViewModel(
         OnPropertyChanged(nameof(ShowLocalNotice));
         ErrorMessage = null;
         StatusMessage = null;
-        Journeys.Clear();
-        HotelDocuments.Clear();
-        OtherDocuments.Clear();
-        Hotels.Clear();
-        SelectedJourney = null;
+        ClearBookingsAndIncluded();
         OnPropertyChanged(nameof(HasFlights));
         OnPropertyChanged(nameof(HasHotelDocuments));
         OnPropertyChanged(nameof(HasOtherDocuments));
@@ -241,7 +258,7 @@ public sealed partial class DocsViewModel(
             return;
         }
 
-        Title = Text("TabDocs");
+        Title = Text("BookingTitle");
         Subtitle = $"{docs.DestinationName} · {docs.StartsOn:dd/MM} - {docs.EndsOn:dd/MM}";
         FlightAirline = docs.Flights?.Airline ?? Text("UxFlightHeading");
         FlightPassenger = docs.Flights?.PassengerName ?? docs.TravelerName;
@@ -256,12 +273,12 @@ public sealed partial class DocsViewModel(
 
         foreach (var document in docs.HotelDocuments)
         {
-            HotelDocuments.Add(new DocumentItemViewModel(document, apiClient.BaseAddress, documentStore, () => RefreshLocalDocumentsAsync(default)));
+            HotelDocuments.Add(new DocumentItemViewModel(document, apiClient.BaseAddress, documentStore, () => RefreshBookingsAsync(default)));
         }
 
         foreach (var document in docs.OtherDocuments)
         {
-            OtherDocuments.Add(new DocumentItemViewModel(document, apiClient.BaseAddress, documentStore, () => RefreshLocalDocumentsAsync(default)));
+            OtherDocuments.Add(new DocumentItemViewModel(document, apiClient.BaseAddress, documentStore, () => RefreshBookingsAsync(default)));
         }
 
         foreach (var hotel in docs.Hotels)
@@ -334,39 +351,71 @@ public sealed class DocumentItemViewModel : ObservableObject
 {
     private readonly TravelDocumentDto _document;
     private readonly TripDocumentStore _store;
-    private string _availability = LocalizationResourceManager.Instance["RequiresConnection"];
+    private readonly long _contextVersion;
+    private bool Current => _store.ContextVersion == _contextVersion && _store.CanReadIncluded;
+    private string _availabilityKey = "RequiresConnection";
     public DocumentItemViewModel(TravelDocumentDto document, Uri? apiBaseAddress, TripDocumentStore store, Func<Task> changed)
     {
         _document = document; _store = store;
+        _contextVersion = store.ContextVersion;
         Title = document.Title; Subtitle = document.Subtitle;
         FileUrl = Uri.TryCreate(document.FileUrl, UriKind.Absolute, out var uri) ? uri.ToString()
             : apiBaseAddress is null ? document.FileUrl : new Uri(apiBaseAddress, document.FileUrl).ToString();
         OpenCommand = new AsyncRelayCommand(async () =>
         {
+            if (!Current) return;
             try
             {
                 var local = (await store.ListAsync()).FirstOrDefault(item => item.SourceUrl == document.FileUrl);
+                if (!Current) return;
                 if (local is not null) await store.OpenAsync(local.Id);
-                else if (Uri.TryCreate(FileUrl, UriKind.Absolute, out var target) && target.Scheme is "https" or "http")
+                else if (Connectivity.Current.NetworkAccess == NetworkAccess.Internet
+                    && Uri.TryCreate(FileUrl, UriKind.Absolute, out var target) && target.Scheme is "https" or "http")
                     await Launcher.OpenAsync(target);
+                else throw new FileNotFoundException();
             }
-            catch { await Shell.Current.DisplayAlertAsync(Title, LocalizationResourceManager.Instance["DocumentUnavailable"], "OK"); }
+            catch { if (Current) await Shell.Current.DisplayAlertAsync(Title, LocalizationResourceManager.Instance["DocumentUnavailable"], "OK"); }
         });
         DownloadCommand = new AsyncRelayCommand(async () =>
         {
-            try { await store.DownloadAsync(document.FileUrl, document.Title); await RefreshAsync(); await changed(); }
-            catch { await Shell.Current.DisplayAlertAsync(Title, LocalizationResourceManager.Instance["DocumentError"], "OK"); }
+            if (!Current) return;
+            SetAvailability("BookingPending");
+            try
+            {
+                if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet) throw new IOException();
+                await store.DownloadAsync(document.FileUrl, document.Title);
+                await RefreshAsync();
+                if (Current) await changed();
+            }
+            catch
+            {
+                if (!Current) return;
+                SetAvailability("BookingFailed");
+                await Shell.Current.DisplayAlertAsync(Title, LocalizationResourceManager.Instance[
+                    Connectivity.Current.NetworkAccess == NetworkAccess.Internet ? "DocumentError" : "RequiresConnection"], "OK");
+            }
         });
     }
     public string Title { get; }
     public string Subtitle { get; }
     public string FileUrl { get; }
-    public string Availability { get => _availability; private set => SetProperty(ref _availability, value); }
+    public string Availability => LocalizationResourceManager.Instance[_availabilityKey];
+    private void SetAvailability(string key) => SetProperty(ref _availabilityKey, key, nameof(Availability));
+    internal void RefreshLabels()
+    {
+        OnPropertyChanged(nameof(Availability));
+        OnPropertyChanged(nameof(DownloadText));
+    }
     public string DownloadText => LocalizationResourceManager.Instance["DownloadDocument"];
     public ICommand OpenCommand { get; }
     public ICommand DownloadCommand { get; }
-    public async Task RefreshAsync(CancellationToken ct = default) => Availability = LocalizationResourceManager.Instance[
-        await _store.IsDownloadedAsync(_document.FileUrl, ct) ? "OfflineReady" : "RequiresConnection"];
+    public async Task RefreshAsync(CancellationToken ct = default)
+    {
+        if (!Current) return;
+        var saved = await _store.IsDownloadedAsync(_document.FileUrl, ct);
+        if (Current) SetAvailability(saved ? "OfflineReady" :
+            Connectivity.Current.NetworkAccess == NetworkAccess.Internet ? "BookingPending" : "RequiresConnection");
+    }
 }
 
 public sealed class HotelItemViewModel(TravelHotelDocDto hotel)

@@ -22,6 +22,23 @@ public sealed class FreeMapStore(
     // Quotas and itinerary revisions do not change catalog identity.
     public string ContextKey => $"{sessionService.HasSession}-{sessionService.CurrentUserId:N}-{sessionService.CurrentTripId:N}-{sessionService.AccessMode}-{sessionService.ExperienceMode}-{CultureInfo.CurrentUICulture.TwoLetterISOLanguageName}";
     public long Generation => Interlocked.Read(ref _generation);
+    internal FreeMapPreviewDto? CurrentPreview => _memoryScope == ContextKey ? _city?.Value : null;
+
+    // A denied detail supersedes the older preview. Do not let an earlier city
+    // request put it back in the cache after that denial.
+    internal async Task InvalidateCityAsync(string citySlug, long expectedGeneration)
+    {
+        var scope = ContextKey;
+        if (Interlocked.CompareExchange(ref _generation, expectedGeneration + 1, expectedGeneration) != expectedGeneration)
+            return;
+        await _cacheGate.WaitAsync();
+        try
+        {
+            if (_memoryScope == scope && _city?.Value.City.Slug == citySlug) _city = null;
+            await offlineCacheService.DeleteAsync($"{Prefix}{scope}-city-{citySlug}");
+        }
+        finally { _cacheGate.Release(); }
+    }
 
     public bool HasFreshSnapshot(string citySlug) => sessionService.HasSession && sessionService.HasKnownValidAccess
         && _memoryScope == ContextKey && _city?.Value.City.Slug == citySlug

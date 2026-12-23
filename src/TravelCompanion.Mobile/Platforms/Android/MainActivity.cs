@@ -2,7 +2,6 @@
 using Android.Content.PM;
 using Android.OS;
 using Android.Views;
-using AndroidX.AppCompat.App;
 using AndroidX.Activity;
 using TravelCompanion.Mobile.Services;
 
@@ -37,7 +36,6 @@ public class MainActivity : MauiAppCompatActivity
 
 	protected override void OnCreate(Bundle? savedInstanceState)
 	{
-		AppCompatDelegate.DefaultNightMode = AppCompatDelegate.ModeNightNo;
 		base.OnCreate(savedInstanceState);
         Platforms.Android.JournalFileSaver.Register(this);
 		OnBackPressedDispatcher.AddCallback(this, new NavigationBackCallback(this));

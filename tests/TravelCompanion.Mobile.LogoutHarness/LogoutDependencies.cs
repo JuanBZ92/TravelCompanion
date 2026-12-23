@@ -11,6 +11,7 @@ public sealed record MobileSyncCheckResult(ApiCallStatus Status, MobileSyncState
 
 public sealed class TravelCompanionApiClient
 {
+    public Uri BaseAddress { get; } = new("https://test.invalid/");
     public event Func<Task>? ItineraryChanged;
     public Task NotifyItineraryChangedAsync() => ItineraryChanged!.Invoke();
     public required Func<string, CancellationToken, Task> LogoutAsync { get; init; }

@@ -2,6 +2,7 @@ extern alias Logout;
 
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging.Abstractions;
+using TravelCompanion.Shared;
 using TravelCompanion.Shared.Dtos;
 using L = Logout::TravelCompanion.Mobile.Services;
 using Resettable = Logout::TravelCompanion.Mobile.ViewModels.ISessionStateResettable;
@@ -15,6 +16,37 @@ public sealed class SessionLogoutCoordinatorTests
     // Both one-second revocation budgets fit, but the blocked provider stays suspended.
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(4);
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    [Fact]
+    public async Task Confirming_a_pass_preserves_setup_but_drops_trial_permissions_and_logout_clears_the_setup()
+    {
+        using var f = new Fixture();
+        var start = new DateOnly(2027, 5, 6);
+        var end = start.AddDays(2);
+        var trial = new TrialAccessStatusDto(true, TrialAccessState.ReadOnly, null, null, 0, 0, "EUR", null);
+        await f.Session.SaveAsync(f.A with { AccessMode = SessionAccessMode.FreeMapPreview, TrialAccess = trial });
+        var trips = new L.BuilderTripStore(f.Api, f.Session, f.Disk, f.State, NullLogger<L.BuilderTripStore>.Instance);
+        var setup = new BuilderTripSetupDto(true, f.A.TripId, 5, start, end, "Japan", "Asia/Tokyo",
+            [new("Kyoto", start, end, "Guest hotel")], TrialAccess: trial);
+        await trips.SaveAsync(setup);
+
+        var paid = f.A with { AccessMode = SessionAccessMode.Builder, ExperienceMode = ExperienceMode.SelfServiceBuilder,
+            TrialAccess = trial with { IsTrial = false, State = TrialAccessState.Paid }, Token = "paid-token" };
+        await f.Session.SaveAsync(paid);
+        await f.Logout.ResetContentAsync(paid.UserId, expectedContextVersion: f.Session.ContextVersion,
+            retainBuilderTrip: paid.TripId);
+        var stored = await trips.GetAsync(paid.Token);
+        Assert.NotNull(stored);
+        Assert.Equal(paid.TripId, stored.TripId);
+        Assert.Equal(start, stored.ArrivalDate);
+        Assert.Equal(end, stored.DepartureDate);
+        Assert.Equal("Guest hotel", Assert.Single(stored.Segments).HotelName);
+        Assert.Null(stored.TrialAccess);
+        var key = $"builder-trip-v1-{System.Globalization.CultureInfo.CurrentUICulture.Name}-trip-{paid.TripId}-{paid.UserId}";
+        Assert.NotNull(await f.Disk.GetAsync<BuilderTripSetupDto>(key));
+        await f.Logout.LogoutAsync();
+        Assert.Null(await f.Disk.GetAsync<BuilderTripSetupDto>(key));
+    }
 
     [Fact]
     public async Task Queued_account_reset_cannot_clear_the_next_sessions_pending_action_or_reset_its_view()

@@ -56,7 +56,11 @@ internal sealed class SuggestionInputScroller(ScrollView scroll)
                 parent = visual.Parent;
             }
             if (parent != scroll.Content) return;
-            var target = SuggestionScrollOffset.Calculate(scroll.ScrollY, scroll.Height, top, entry.Height);
+            var viewport = scroll.Height;
+#if ANDROID
+            viewport = Platforms.Android.SuggestionViewport.VisibleHeight(scroll);
+#endif
+            var target = SuggestionScrollOffset.Calculate(scroll.ScrollY, viewport, top, entry.Height);
             if (_content is Layout layout)
             {
                 var bottomSpace = SuggestionScrollOffset.RequiredBottomSpace(
@@ -67,7 +71,10 @@ internal sealed class SuggestionInputScroller(ScrollView scroll)
                     _bottomSpace = bottomSpace;
                     layout.Padding = new Thickness(_originalPadding.Left, _originalPadding.Top,
                         _originalPadding.Right, _originalPadding.Bottom + bottomSpace);
-                    return; // Recalculate after the padding is measured.
+                    // Bound layouts can absorb padding without firing SizeChanged.
+                    // Give the native scroll range a layout pass in either case.
+                    await Task.Yield();
+                    if (generation != _generation || scroll.Handler is null || !entry.IsFocused) return;
                 }
             }
             if (Math.Abs(target - scroll.ScrollY) > 1)

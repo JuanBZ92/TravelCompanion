@@ -108,6 +108,23 @@ public sealed partial class JournalStore(OfflineCacheService cache, AuthSessionS
         return Ordered(!sync && localSnapshot is not null ? localSnapshot : await ReadLocalSnapshotAsync(scope, ct));
     }
 
+    internal async Task<JournalMemory> OpenActivityAsync(JournalScope scope, ScheduleItemDto item, CancellationToken ct)
+    {
+        var local = await LoadAsync(scope, [item], false, ct);
+        var memory = local.FirstOrDefault(x => !x.IsFree && x.Id == item.Id);
+        // Schedule previews carry the note text, not its revision. Fetch the baseline before
+        // editing, otherwise a first save against revision zero conflicts with the same note.
+        if (memory is null or { Revision: 0, Pending: null, HasConflict: false } && !sessions.IsFreeMapPreview)
+        {
+            var synced = await LoadAsync(scope, [], true, ct);
+            memory = synced.FirstOrDefault(x => !x.IsFree && x.Id == item.Id);
+        }
+        Check(scope);
+        ct.ThrowIfCancellationRequested();
+        return memory ?? new JournalMemory(new(item.Id, scope.TripId, item.Title, item.City, item.Date,
+            "", 0, DateTimeOffset.UtcNow));
+    }
+
     // Search and other local readers must not seed activities or wait for the network.
     public async Task<IReadOnlyList<JournalMemory>> ReadConfirmedLocalAsync(JournalScope scope, CancellationToken ct = default) =>
         Ordered(await ReadLocalSnapshotAsync(scope, ct)).Where(x => !x.IsDraft && x.HasContent).ToArray();

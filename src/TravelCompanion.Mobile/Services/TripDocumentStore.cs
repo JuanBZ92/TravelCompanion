@@ -8,6 +8,10 @@ public enum PreparationManualState { Pending, OutsideApp, NotNeeded }
 public sealed record LocalTripDocument(Guid Id, string Title, string Extension, long Size, DateTimeOffset SavedAt,
     string? SourceUrl = null, LocalDocumentCategory? Category = null);
 public sealed record LocalDocumentPayload(byte[] Bytes);
+internal sealed record BookingDocument(ReservationDocumentLink Link, string StatusKey)
+{
+    public bool IsReady => StatusKey == "OfflineReady";
+}
 
 // Personal files use the existing encrypted, atomic cache writer, but a separate
 // namespace: ordinary session/cache invalidation must not delete user attachments.
@@ -19,8 +23,16 @@ public sealed class TripDocumentStore(OfflineCacheService cache, AuthSessionServ
     private readonly HashSet<(Guid User, Guid Trip)> _deletedTrips = [];
     private static readonly HttpClient DownloadClient = new(new HttpClientHandler { AllowAutoRedirect = false })
     { Timeout = TimeSpan.FromSeconds(60) };
+    private readonly HttpClient _downloadClient = DownloadClient;
+    private long _includedGeneration;
+
+    internal TripDocumentStore(OfflineCacheService cache, AuthSessionService sessions, TravelCompanionApiClient api,
+        ReservationDocumentLinkStore links, HttpClient downloadClient) : this(cache, sessions, api, links) =>
+        _downloadClient = downloadClient;
 
     public bool CanAttach => sessions.HasSession && sessions.CurrentTripId.HasValue;
+    internal long ContextVersion => sessions.ContextVersion;
+    internal bool CanReadIncluded => CanAttach && sessions.HasCuratedDocs && sessions.HasKnownValidAccess;
 
     private (Guid User, Guid Trip) Scope() => sessions.HasSession && sessions.CurrentUserId is { } user && sessions.CurrentTripId is { } trip
         ? (user, trip) : throw new UnauthorizedAccessException();
@@ -47,12 +59,13 @@ public sealed class TripDocumentStore(OfflineCacheService cache, AuthSessionServ
     }
 
     private async Task<LocalTripDocument> SaveAsync((Guid User, Guid Trip) scope, string name, byte[] bytes,
-        string? url, LocalDocumentCategory? category, CancellationToken ct)
+        string? url, LocalDocumentCategory? category, CancellationToken ct, long? generation = null)
     {
         await _gate.WaitAsync(ct);
         try
         {
             EnsureScope(scope);
+            if (generation.HasValue && generation != _includedGeneration) throw new OperationCanceledException();
             if (_deletedAccounts.Contains(scope.User) || _deletedTrips.Contains(scope))
                 throw new OperationCanceledException("The document owner was deleted.");
             if (url is null ? !CanAttach : !sessions.HasCuratedDocs || !sessions.HasKnownValidAccess)
@@ -123,12 +136,15 @@ public sealed class TripDocumentStore(OfflineCacheService cache, AuthSessionServ
     public async Task OpenAsync(Guid id, CancellationToken ct = default)
     {
         var scope = Scope();
+        var generation = _includedGeneration;
         var document = (await ListAsync(ct)).Single(item => item.Id == id);
         EnsureDocumentAccess(document);
         var payload = await cache.GetAsync<LocalDocumentPayload>(FileKey(scope, id), cancellationToken: ct)
             ?? throw new FileNotFoundException();
         EnsureScope(scope);
         EnsureDocumentAccess(document);
+        if (document.SourceUrl is not null && generation != _includedGeneration) throw new OperationCanceledException();
+        if (payload.Value.Bytes.Length != document.Size || document.Size == 0) throw new InvalidDataException();
         var directory = Path.Combine(FileSystem.CacheDirectory, "document-preview");
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, id.ToString("N") + document.Extension);
@@ -137,6 +153,7 @@ public sealed class TripDocumentStore(OfflineCacheService cache, AuthSessionServ
             await File.WriteAllBytesAsync(path, payload.Value.Bytes, ct);
             EnsureScope(scope);
             EnsureDocumentAccess(document);
+            if (document.SourceUrl is not null && generation != _includedGeneration) throw new OperationCanceledException();
             if (!await Launcher.OpenAsync(new OpenFileRequest(document.Title, new ReadOnlyFile(path))))
                 throw new IOException("No compatible viewer is installed.");
         }
@@ -156,10 +173,47 @@ public sealed class TripDocumentStore(OfflineCacheService cache, AuthSessionServ
     public async Task<bool> ExistsAsync(Guid id, CancellationToken ct = default)
     {
         var scope = Scope();
-        if (!(await ListAsync(ct)).Any(doc => doc.Id == id)) return false;
-        var payload = await cache.GetAsync<LocalDocumentPayload>(FileKey(scope, id), cancellationToken: ct);
+        var document = (await ListAsync(ct)).FirstOrDefault(doc => doc.Id == id);
+        return document is not null && await HasFileAsync(scope, document, ct);
+    }
+
+    private async Task<bool> HasFileAsync((Guid User, Guid Trip) scope, LocalTripDocument document, CancellationToken ct)
+    {
+        if (document.SourceUrl is not null && !CanReadIncluded) return false;
+        var payload = await cache.GetAsync<LocalDocumentPayload>(FileKey(scope, document.Id), cancellationToken: ct);
         EnsureScope(scope);
-        return payload is not null;
+        return payload?.Value.Bytes is { Length: > 0 } bytes && bytes.Length == document.Size
+            && (document.SourceUrl is null || CanReadIncluded);
+    }
+
+    // Resolve only files linked to visible reservations. Read the encrypted index once per list.
+    internal async Task<Dictionary<Guid, BookingDocument>> BookingDocumentsAsync(
+        IReadOnlySet<Guid> reservations, CancellationToken ct = default)
+    {
+        var scope = Scope();
+        var version = ContextVersion;
+        var linked = (await links.ListAsync(ct)).Where(link => reservations.Contains(link.ReservationId)).ToList();
+        var result = new Dictionary<Guid, BookingDocument>();
+        if (linked.Count == 0) return result;
+        var index = await ListAsync(ct);
+        foreach (var link in linked)
+        {
+            var file = link.LocalDocumentId is { } id
+                ? index.FirstOrDefault(document => document.Id == id)
+                : index.FirstOrDefault(document => document.SourceUrl == link.CuratedUrl);
+            if (link.LocalDocumentId.HasValue && file is null) continue;
+            var included = link.CuratedUrl is not null || file?.SourceUrl is not null;
+            if (included && !CanReadIncluded) continue;
+            var ready = file is not null && await HasFileAsync(scope, file, ct);
+            if (included && !CanReadIncluded) continue;
+            var resolved = file?.SourceUrl is { } source ? link with { LocalDocumentId = null, CuratedUrl = source, Title = file.Title }
+                : file is null ? link : link with { Title = file.Title };
+            result[link.ReservationId] = new(resolved,
+                ready ? "OfflineReady" : file is null ? "BookingPending" : "BookingFailed");
+        }
+        EnsureScope(scope);
+        if (version != ContextVersion) throw new OperationCanceledException();
+        return result;
     }
 
     public async Task OpenLinkedAsync(ReservationDocumentLink link, CancellationToken ct = default)
@@ -169,14 +223,19 @@ public sealed class TripDocumentStore(OfflineCacheService cache, AuthSessionServ
             await OpenAsync(id, ct);
             return;
         }
-        if (link.CuratedUrl is not { } url || !sessions.HasCuratedDocs)
+        if (link.CuratedUrl is not { } url || !CanReadIncluded)
             throw new UnauthorizedAccessException();
+        var scope = Scope();
         var local = (await ListAsync(ct)).FirstOrDefault(doc => doc.SourceUrl == url);
-        if (local is null)
+        if (local is null || !await HasFileAsync(scope, local, ct))
         {
+            EnsureScope(scope);
+            if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet) throw new FileNotFoundException();
             await DownloadAsync(url, link.Title, ct);
+            EnsureScope(scope);
             local = (await ListAsync(ct)).FirstOrDefault(doc => doc.SourceUrl == url);
         }
+        EnsureScope(scope);
         if (local is null) throw new FileNotFoundException();
         await OpenAsync(local.Id, ct);
     }
@@ -185,13 +244,65 @@ public sealed class TripDocumentStore(OfflineCacheService cache, AuthSessionServ
     {
         var scope = Scope();
         var document = (await ListAsync(ct)).FirstOrDefault(item => item.SourceUrl == url);
-        return document is not null && await cache.GetAsync<LocalDocumentPayload>(FileKey(scope, document.Id), cancellationToken: ct) is not null;
+        return document is not null && await HasFileAsync(scope, document, ct);
+    }
+
+    // Both the document list and offline preparation publish the same authoritative trip snapshot.
+    // Only server files are invalidated. Personal attachments have no source URL.
+    internal async Task UpdateIncludedAsync(TravelDocsDto docs, OfflineCacheMetadata metadata, CancellationToken ct)
+    {
+        var scope = Scope();
+        var version = ContextVersion;
+        var key = $"mobile-docs-{scope.Trip}-{scope.User}";
+        void Check()
+        {
+            EnsureScope(scope);
+            if (scope.Trip != docs.TripId || version != ContextVersion || !CanReadIncluded)
+                throw new OperationCanceledException();
+        }
+        await _gate.WaitAsync(ct);
+        try
+        {
+            Check();
+            var previous = await cache.GetAsync<TravelDocsDto>(key, cancellationToken: ct);
+            var newVersion = long.TryParse(metadata.DataVersion, out var revision);
+            var changed = newVersion && long.TryParse(previous?.Metadata?.DataVersion, out var oldRevision) && revision != oldRevision;
+            var current = docs.HotelDocuments.Concat(docs.OtherDocuments).ToArray();
+            var replacements = current.DistinctBy(doc => doc.FileUrl).ToDictionary(doc => doc.FileUrl);
+            if (previous?.Value.TripId == scope.Trip)
+                foreach (var old in previous.Value.HotelDocuments.Concat(previous.Value.OtherDocuments))
+                {
+                    if (current.FirstOrDefault(doc => doc.Id == old.Id) is { } next) replacements[old.FileUrl] = next;
+                    else if (!current.Any(doc => doc.FileUrl == old.FileUrl)) replacements.Remove(old.FileUrl);
+                }
+            var files = await ListAsync(ct);
+            var outdated = files.Where(file => file.SourceUrl is { } url && (changed
+                || !replacements.TryGetValue(url, out var next) || next.FileUrl != url)).ToList();
+            Check();
+            _includedGeneration++;
+            if (outdated.Count > 0)
+            {
+                await cache.SaveAsync(IndexKey(scope), files.Except(outdated).ToList(), ct);
+                foreach (var file in outdated) await cache.DeleteAsync(FileKey(scope, file.Id));
+            }
+            Check();
+            await links.UpdateIncludedAsync(scope, replacements, ct);
+            Check();
+            await cache.SaveAsync(key, docs, metadata, ct);
+        }
+        finally { _gate.Release(); }
     }
 
     public async Task DownloadAsync(string url, string title, CancellationToken ct = default)
     {
         if (!sessions.HasCuratedDocs || !sessions.HasKnownValidAccess) throw new UnauthorizedAccessException();
         var scope = Scope();
+        var version = ContextVersion;
+        var generation = _includedGeneration;
+        var snapshot = await cache.GetAsync<TravelDocsDto>($"mobile-docs-{scope.Trip}-{scope.User}", cancellationToken: ct);
+        if (snapshot is not null && (snapshot.Value.TripId != scope.Trip
+            || !snapshot.Value.HotelDocuments.Concat(snapshot.Value.OtherDocuments).Any(file => file.FileUrl == url)))
+            throw new FileNotFoundException();
         var uri = new Uri(api.BaseAddress!, url);
         for (var redirect = 0; redirect < 4; redirect++)
         {
@@ -202,7 +313,10 @@ public sealed class TripDocumentStore(OfflineCacheService cache, AuthSessionServ
             if (uri.Scheme != "https" && !(sameOrigin && uri.Scheme == "http")) throw new InvalidDataException("Unsupported document URL.");
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             if (sameOrigin) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await sessions.GetTokenAsync());
-            using var response = await DownloadClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            EnsureScope(scope);
+            if (version != ContextVersion || generation != _includedGeneration || !CanReadIncluded)
+                throw new UnauthorizedAccessException();
+            using var response = await _downloadClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } location)
             { uri = new Uri(uri, location); continue; }
             response.EnsureSuccessStatusCode();
@@ -214,7 +328,8 @@ public sealed class TripDocumentStore(OfflineCacheService cache, AuthSessionServ
             };
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
             var bytes = await LocalDocumentPolicy.ReadAsync(stream, "file" + extension, ct);
-            await SaveAsync(scope, title + extension, bytes, url, null, ct);
+            if (version != ContextVersion) throw new OperationCanceledException();
+            await SaveAsync(scope, title + extension, bytes, url, null, ct, generation);
             return;
         }
         throw new HttpRequestException("Too many document redirects.");

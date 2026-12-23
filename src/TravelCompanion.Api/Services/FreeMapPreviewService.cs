@@ -19,20 +19,33 @@ public sealed class FreeMapPreviewService(
     public async Task<IReadOnlyList<FreeMapCityDto>> GetCitiesAsync(
         CancellationToken cancellationToken = default)
     {
-        return await dbContext.FreeMapCities
+        var cities = await dbContext.FreeMapCities
             .AsNoTracking()
             .Where(city => city.IsEnabled)
             .OrderBy(city => city.SortOrder)
             .ThenBy(city => city.DisplayName)
-            .Select(city => new FreeMapCityDto(
-                city.CitySlug,
-                city.DisplayName,
-                city.CenterLatitude,
-                city.CenterLongitude,
-                0m,
-                city.SortOrder))
             .ToListAsync(cancellationToken);
+        if (cities.Count == 0) return [];
+        try
+        {
+            var catalog = await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken);
+            var groups = catalog.Places.Where(VisibleOnMap)
+                .ToLookup(place => (place.DestinationId, Slug: ResolveCitySlug(place)));
+            return cities.Select(city =>
+            {
+                var places = groups[(city.DestinationId, city.CitySlug)];
+                return ToDto(city) with { PlaceCount = places.Count(), FreeCount = places.Count(p => p.IsFreePreview) };
+            }).ToArray();
+        }
+        catch (PlaceSourceUnavailableException)
+        {
+            // Still allow opening a previously cached city without reporting a false zero.
+            return cities.Select(ToDto).ToArray();
+        }
     }
+
+    private static bool VisibleOnMap(Recommendation place) =>
+        place.AccessLevel == ContentAccessLevel.Free && place.Packages.Count == 0;
 
     public async Task<FreeMapPreviewDto?> GetCityAsync(
         string citySlug,
@@ -50,8 +63,7 @@ public sealed class FreeMapPreviewService(
         }
 
         var catalog = await PlaceCatalog.ReadAsync(dbContext, placeSource, cancellationToken);
-        var recommendations = catalog.Places.Where(item => item.DestinationId == city.DestinationId
-            && item.AccessLevel == ContentAccessLevel.Free && item.Packages.Count == 0);
+        var recommendations = catalog.Places.Where(item => item.DestinationId == city.DestinationId && VisibleOnMap(item));
 
         var candidates = recommendations
             .Where(recommendation => ResolveCitySlug(recommendation) == city.CitySlug)

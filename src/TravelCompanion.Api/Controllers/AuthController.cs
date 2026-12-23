@@ -134,7 +134,12 @@ public sealed class AuthController(
                 }
 
                 grant.RedeemedAtUtc ??= now;
-                await dbContext.SaveChangesAsync(cancellationToken);
+                try { await dbContext.SaveChangesAsync(cancellationToken); }
+                catch (DbUpdateConcurrencyException)
+                {
+                    // A concurrent claim or revocation invalidates the previously loaded owner.
+                    return Conflict(new { code = "activation_conflict" });
+                }
                 var (_, builderToken) = await sessionService.CreateSessionAsync(
                     grant.AppUser,
                     cancellationToken,

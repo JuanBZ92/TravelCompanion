@@ -163,6 +163,23 @@ label {
     font-weight: 700;
 }
 
+.mobile-feature {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    margin: 0;
+    cursor: pointer;
+    color: var(--text);
+    font-size: 16px;
+}
+
+.mobile-feature input {
+    width: 20px;
+    height: 20px;
+    accent-color: var(--accent);
+}
+
 input,
 select,
 textarea {

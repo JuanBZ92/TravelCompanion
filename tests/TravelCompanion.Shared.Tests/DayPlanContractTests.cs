@@ -20,6 +20,12 @@ public sealed class DayPlanContractTests
         Assert.Equal(new DateOnly(2026, 10, 20), request.StartDate);
         Assert.Null(request.Preferences);
         Assert.Null(request.Locale);
+        Assert.False(request.ThreeNearbyIdeas);
+        Assert.DoesNotContain("threeNearbyIdeas", JsonSerializer.Serialize(request, Web));
+        var nearby = request with { ThreeNearbyIdeas = true };
+        var json = JsonSerializer.Serialize(nearby, Web);
+        Assert.Contains("\"threeNearbyIdeas\":true", json);
+        Assert.Equal(nearby, JsonSerializer.Deserialize<DayPlanRequest>(json, Web));
     }
 
     [Fact]

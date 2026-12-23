@@ -8,6 +8,36 @@ namespace TravelCompanion.Mobile.Tests;
 public sealed class JournalStoreTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task First_booking_edit_reads_the_server_revision_and_offline_keeps_the_preview(bool online)
+    {
+        var sessions = new AuthSessionService();
+        var api = new TravelCompanionApiClient();
+        var store = new JournalStore(new(), sessions, api);
+        try
+        {
+            await sessions.SaveAsync(Session());
+            var scope = store.Scope();
+            var item = new ScheduleItemDto(Guid.NewGuid(), null, ReservationType.Event, new(2026, 10, 2),
+                new(9, 0), null, null, "Booking", "Kyoto", "", "", "", "Original",
+                null, null, null, null, null, null, Owner: ItineraryItemOwner.Traveler);
+            api.FetchJournal = async () =>
+            {
+                await Task.Yield();
+                if (!online) throw new HttpRequestException();
+                return [new(item.Id, scope.TripId, item.Title, item.City, item.Date, "Updated", 3, DateTimeOffset.UtcNow)];
+            };
+            var baseline = await store.OpenActivityAsync(scope, item, default);
+            Assert.Equal(online ? "Updated" : "Original", baseline.Text);
+            var local = await store.SaveConfirmedAsync(scope, baseline, "Personal note");
+            Assert.Equal(online ? 3 : 0, local.Pending!.ExpectedRevision);
+            Assert.Equal("Personal note", (await store.OpenActivityAsync(scope, item, default)).Text);
+        }
+        finally { sessions.Clear(); }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task EditingAndAddingPhotosWhileSaveIsInFlightKeepsNewMutation(bool free)

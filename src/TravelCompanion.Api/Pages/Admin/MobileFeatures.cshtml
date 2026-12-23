@@ -1,0 +1,30 @@
+@page "/admin/mobile-features"
+@model TravelCompanion.Api.Pages.Admin.MobileFeaturesModel
+@{
+    ViewData["Title"] = "Funciones de la app";
+}
+
+<h1>Funciones de la app</h1>
+<p class="lede">Los cambios se aplican al sincronizar todos los dispositivos de este entorno. Cada viajero conserva los permisos de su viaje.</p>
+
+@if (Model.StatusMessage is not null)
+{
+    <p class="notice" role="status">@Model.StatusMessage</p>
+}
+
+<form method="post" asp-antiforgery="true" class="panel">
+    <div asp-validation-summary="All" role="alert"></div>
+    <input type="hidden" name="revision" value="@Model.Settings.Revision" />
+    <h2>Funciones visibles</h2>
+    @foreach (var choice in Model.Choices)
+    {
+        <label class="mobile-feature">
+            <input type="checkbox" name="enabled" value="@choice.Key" checked="@choice.Visible" />
+            @choice.Label
+        </label>
+    }
+    <div class="actions">
+        <button type="submit">Guardar cambios</button>
+        <a class="button secondary" asp-page="/Admin/Index">Cancelar</a>
+    </div>
+</form>

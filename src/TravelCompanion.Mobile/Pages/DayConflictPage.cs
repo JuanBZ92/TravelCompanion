@@ -26,7 +26,7 @@ public sealed class DayConflictPage : ContentPage, IQueryAttributable
     public DayConflictPage()
     {
         contextVersion = sessions.ContextVersion; tripId = sessions.CurrentTripId;
-        Title = T("Revisar este día", "Review this day"); BackgroundColor = Paper; SafeAreaEdges = SafeAreaEdges.All;
+        Title = T("Revisar este día", "Review this day"); this.SetDynamicResource(BackgroundColorProperty, "RevBase"); SafeAreaEdges = SafeAreaEdges.All;
         Shell.SetBackButtonBehavior(this, new BackButtonBehavior { Command = new Command(async () => await BackAsync()) });
         Content = new ScrollView { Content = body };
     }
@@ -116,7 +116,7 @@ public sealed class DayConflictPage : ContentPage, IQueryAttributable
             if (!editable) content.Add(Text(T("Este plan es de consulta; no podés modificarlo desde esta cuenta.", "This account can view this plan but cannot edit it."), 12));
             var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
             row.Add(content);
-            row.Add(IconButton(editable && !cached ? "action_edit.svg" : "action_info.svg", editable && !cached ? T("Editar plan", "Edit plan") : T("Ver detalle", "View details"), async () =>
+            row.Add(IconButton(editable && !cached ? new ExpenseIcon("rev_pencil.png", "rev_pencil_night.png") : new ExpenseIcon("rev_chevron.png", "rev_chevron_night.png"), editable && !cached ? T("Editar plan", "Edit plan") : T("Ver detalle", "View details"), async () =>
             {
                 if (navigating || !Current) return;
                 navigating = true;
@@ -126,7 +126,7 @@ public sealed class DayConflictPage : ContentPage, IQueryAttributable
             body.Add(Card(row));
         }
         var controls = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)], ColumnSpacing = 8 };
-        controls.Add(IconButton("tab_trip.svg", T("Volver al itinerario", "Back to itinerary"), ReturnAsync));
+        controls.Add(IconButton(new ExpenseIcon("rev_calendar.png", "rev_calendar_night.png"), T("Volver al itinerario", "Back to itinerary"), ReturnAsync));
         var previous = Button("‹", () => Move(-1)); previous.MinimumWidthRequest = 48; previous.IsEnabled = index > 0; SemanticProperties.SetDescription(previous, T("Conflicto anterior", "Previous conflict")); controls.Add(previous, 1);
         var next = Button("›", () => Move(1)); next.MinimumWidthRequest = 48; next.IsEnabled = index + 1 < issues.Count; SemanticProperties.SetDescription(next, T("Conflicto siguiente", "Next conflict")); controls.Add(next, 2);
         body.Add(controls);

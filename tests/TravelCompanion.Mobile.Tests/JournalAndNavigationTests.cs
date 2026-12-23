@@ -133,14 +133,16 @@ public sealed class JournalAndNavigationTests
     public void Tab_back_walks_the_history_then_stops_at_root_and_clears_on_logout()
     {
         var history = new NavigationTrail();
-        history.Visit("schedule"); history.Visit("assistant"); history.Visit("assistant");
-        history.Visit("journal");
-        Assert.Equal("assistant", history.Previous);
+        history.Visit("schedule"); history.Visit("map"); history.Visit("map");
+        history.Visit("journal"); history.Visit("account");
+        Assert.Equal("journal", history.Previous);
+        history.Pop();
+        Assert.Equal("map", history.Previous);
         history.Pop();
         Assert.Equal("schedule", history.Previous);
         history.Pop();
         Assert.Null(history.Previous);
-        history.Visit("docs"); history.Clear();
+        history.Visit("account"); history.Clear();
         Assert.Null(history.Previous);
     }
 

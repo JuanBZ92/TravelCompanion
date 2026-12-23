@@ -24,15 +24,44 @@ public sealed partial class AccountViewModel(
 
     public ObservableCollection<AccountTripItem> Trips { get; } = [];
     public string PageTitle => Resource("TabAccount");
-    public string Email { get => _email; private set => SetProperty(ref _email, value); }
+    public string Email
+    {
+        get => _email;
+        private set
+        {
+            if (!SetProperty(ref _email, PersonalEmail(value))) return;
+            OnPropertyChanged(nameof(HasEmail));
+            OnPropertyChanged(nameof(EmailActionLabel));
+            OnPropertyChanged(nameof(CanVerifyEmail));
+        }
+    }
+
+    // Keep the reserved domains in sync with EmailAccountService.NormalizeEmail.
+    private static string PersonalEmail(string? value)
+    {
+        var address = value?.Trim() ?? "";
+        var at = address.LastIndexOf('@');
+        if (at <= 0) return "";
+        var domain = address[(at + 1)..].TrimEnd('.').ToLowerInvariant();
+        return domain is "" or "travelcompanion.system" or "travelcompanion.local" or "travelcompanion.invalid"
+            ? "" : address;
+    }
+
+    public bool HasEmail => Email.Length > 0;
+    public string EmailActionLabel => Resource(HasEmail ? "AccountVerifyEmail" : "AccountAddEmail");
     public bool EmailVerified
     {
         get => _emailVerified;
         private set { if (SetProperty(ref _emailVerified, value)) OnPropertyChanged(nameof(CanVerifyEmail)); }
     }
-    public bool CanVerifyEmail => !EmailVerified;
+#if INTERNAL_BETA || INTERNAL_TESTING
+    private static bool EmailDeliveryEnabled => false;
+#else
+    private static bool EmailDeliveryEnabled => true;
+#endif
+    public bool CanVerifyEmail => !EmailVerified && (HasEmail || EmailDeliveryEnabled);
     public bool HasTrips => Trips.Count > 0;
-    public bool HasNoTrips => !HasTrips;
+    public bool HasNoTrips => !HasTrips && !HasCurrentTrip && _accountTrips is not null;
     public string UnlockMethodLabel => Resource(sessions.PreferredUnlockMethod == DeviceUnlockMethod.Biometric
         ? "AccountUnlockBiometric" : "AccountUnlockPin");
     public string UnlockMethodDescription => Resource(sessions.PreferredUnlockMethod == DeviceUnlockMethod.Biometric
@@ -86,7 +115,7 @@ public sealed partial class AccountViewModel(
     [RelayCommand]
     private Task LoadAccountAsync() => LoadForSessionAsync(async (context, ct) =>
     {
-        NotifyUnlockMethod();
+        RefreshAccess();
         RefreshConsent();
         _ = analyticsQueue.RetryWithdrawalAsync();
         var token = await sessions.GetTokenAsync();
@@ -137,6 +166,7 @@ public sealed partial class AccountViewModel(
     {
         OnPropertyChanged(nameof(UnlockMethodLabel));
         OnPropertyChanged(nameof(UnlockMethodDescription));
+        OnPropertyChanged(nameof(UnlockSummary));
     }
 
     [RelayCommand]
@@ -180,11 +210,16 @@ public sealed partial class AccountViewModel(
     private Task VerifyEmailAsync() => LoadForSessionAsync(async (context, ct) =>
     {
         if (!CanVerifyEmail || sessions.EmailVerified) return;
+        if (!EmailDeliveryEnabled)
+        {
+            ErrorMessage = Resource("AccountEmailUnavailable");
+            return;
+        }
         var token = await sessions.GetTokenAsync();
         if (!context.IsCurrent(ct)) return;
         if (string.IsNullOrWhiteSpace(token)) throw new UnauthorizedAccessException();
         var email = await Shell.Current.DisplayPromptAsync(
-            Resource("AccountRecoverTitle"), Resource("AccountRecoverPrompt"),
+            EmailActionLabel, Resource("AccountEmailPrompt"),
             Resource("AccountSendCode"), Resource("CommonCancel"),
             keyboard: Keyboard.Email);
         if (!context.IsCurrent(ct) || string.IsNullOrWhiteSpace(email)) return;
@@ -235,6 +270,7 @@ public sealed partial class AccountViewModel(
         if (!version.HasValue) return false;
         context.Adopt(session, version.Value);
         if (!context.IsCurrent(ct)) return false;
+        RefreshAccess();
         RefreshConsent();
         if (Shell.Current is AppShell shell) shell.ApplySessionTabs(sessions);
         return true;
@@ -243,15 +279,18 @@ public sealed partial class AccountViewModel(
     [RelayCommand]
     private async Task DeleteAccountAsync()
     {
+        var context = new AccountContext(sessions);
+        if (!context.IsCurrent(default) || IsBusy) return;
         var confirmed = await Shell.Current.DisplayAlertAsync(
             Resource("AccountDeleteTitle"), Resource("AccountDeleteWarning"),
             Resource("AccountDeleteConfirm"), Resource("CommonCancel"));
-        if (!confirmed) return;
+        if (!confirmed || !context.IsCurrent(default)) return;
         await LoadAsync(async cancellationToken =>
         {
             var deletingUserId = sessions.CurrentUserId;
             var deletingContext = sessions.ContextVersion;
             var token = await sessions.GetTokenAsync();
+            if (!context.IsCurrent(cancellationToken)) return;
             if (string.IsNullOrWhiteSpace(token) || !await api.DeleteAccountAsync(token, cancellationToken))
                 throw new InvalidOperationException(Resource("AccountDeleteError"));
             if (deletingUserId.HasValue) sessions.DeleteUnlockPreference(deletingUserId.Value);
@@ -285,11 +324,8 @@ public sealed partial class AccountViewModel(
             analyticsQueue.ApplyProfile(snapshot, account.BehaviorAnalyticsConsent);
         RefreshConsent();
         if (!context.IsCurrent(ct)) return;
-        Trips.Clear();
-        foreach (var trip in account.Trips)
-            Trips.Add(AccountTripItem.From(trip, context.TripId == trip.TripId));
-        OnPropertyChanged(nameof(HasTrips));
-        OnPropertyChanged(nameof(HasNoTrips));
+        _accountTrips = account.Trips;
+        RebuildTrips();
     }
 
     private void RefreshConsent()

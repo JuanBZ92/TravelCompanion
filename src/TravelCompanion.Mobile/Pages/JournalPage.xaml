@@ -1,83 +1,142 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
- xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:vm="clr-namespace:TravelCompanion.Mobile.ViewModels" xmlns:services="clr-namespace:TravelCompanion.Mobile.Services"
- x:Class="TravelCompanion.Mobile.Pages.JournalPage" x:DataType="vm:JournalViewModel" x:Name="JournalRoot"
- Title="{Binding Heading}" Shell.NavBarIsVisible="False" SafeAreaEdges="All" BackgroundColor="#F8F3ED">
- <Grid Padding="20,8,20,0" RowDefinitions="Auto,Auto,*" RowSpacing="8">
-  <VerticalStackLayout Spacing="4">
-   <Grid ColumnDefinitions="*,48,48" ColumnSpacing="4">
-    <Label Text="{Binding Heading}" FontFamily="serif" FontSize="31" TextColor="#302920" SemanticProperties.HeadingLevel="Level1" VerticalOptions="Center"/>
-    <ImageButton Grid.Column="1" Source="journal_search.svg" Clicked="OnSearchClicked" IsVisible="{Binding HasTrip}" WidthRequest="48" HeightRequest="48" Padding="12" BackgroundColor="Transparent" SemanticProperties.Description="{Binding [TripSearchTitle], Source={x:Static services:LocalizationResourceManager.Instance}}"/>
-    <Button Grid.Column="2" Text="···" Command="{Binding MenuCommand}" SemanticProperties.Description="{Binding MenuAction}" MinimumHeightRequest="48" MinimumWidthRequest="48" BackgroundColor="Transparent" TextColor="#765831" FontSize="24"/>
-   </Grid>
-   <VerticalStackLayout Spacing="2">
-    <Label Text="{Binding TripTitle}" FontSize="15" TextColor="#765831" FontAttributes="Bold"/>
-    <Label Text="{Binding Summary}" FontSize="14" TextColor="#71675D" LineBreakMode="WordWrap"/>
-   </VerticalStackLayout>
-   <Grid IsVisible="{Binding HasTrip}" Margin="0,12,0,4" ColumnDefinitions="52,*" ColumnSpacing="12">
-    <ImageButton Source="journal_add.svg" Command="{Binding AddMemoryCommand}" SemanticProperties.Description="{Binding WriteAction}" WidthRequest="52" HeightRequest="52" Padding="14" BackgroundColor="#F0E8DE" CornerRadius="14"/>
-    <Label Grid.Column="1" Text="{Binding WriteAction}" FontFamily="serif" FontSize="20" TextColor="#302920" VerticalOptions="Center">
-     <Label.GestureRecognizers><TapGestureRecognizer Command="{Binding AddMemoryCommand}"/></Label.GestureRecognizers>
-    </Label>
-   </Grid>
-   <Grid IsVisible="{Binding HasDrafts}" ColumnDefinitions="48,*" ColumnSpacing="12">
-    <ImageButton Source="action_edit.svg" Command="{Binding ContinueDraftCommand}" SemanticProperties.Description="{Binding DraftAction}" WidthRequest="48" HeightRequest="48" Padding="12" BackgroundColor="Transparent"/>
-    <Label Grid.Column="1" Text="{Binding DraftAction}" FontSize="14" TextColor="#765831" VerticalOptions="Center">
-     <Label.GestureRecognizers><TapGestureRecognizer Command="{Binding ContinueDraftCommand}"/></Label.GestureRecognizers>
-    </Label>
-   </Grid>
-  </VerticalStackLayout>
-  <Label Grid.Row="1" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" TextColor="#765831"/>
-  <RefreshView Grid.Row="2" Command="{Binding RefreshCommand}" IsRefreshing="{Binding IsRefreshing}">
-   <CollectionView x:Name="JournalList" ItemsSource="{Binding Entries}" SelectionMode="None"
-                   ItemsUpdatingScrollMode="KeepScrollOffset" Scrolled="OnJournalScrolled">
-    <CollectionView.EmptyView>
-     <Border Margin="0,24" Padding="26,32" BackgroundColor="#FFFCF8" Stroke="#E5DDD3" StrokeShape="RoundRectangle 14">
-      <VerticalStackLayout Spacing="20">
-       <Image Source="tab_journal.svg" WidthRequest="40" HeightRequest="40" HorizontalOptions="Start" AutomationProperties.IsInAccessibleTree="False"/>
-       <Label Text="{Binding EmptyTitle}" FontFamily="serif" FontSize="28" TextColor="#302920" SemanticProperties.HeadingLevel="Level2"/>
-       <BoxView HeightRequest="1" Color="#D6C5AE" HorizontalOptions="Start" WidthRequest="44"/>
-       <Label Text="{Binding EmptyMessage}" FontSize="17" LineHeight="1.3" TextColor="#71675D"/>
-       <Button Text="{Binding ChooseTripAction}" Command="{Binding OpenAccountCommand}" IsVisible="{Binding NeedsTrip}" MinimumHeightRequest="48" BackgroundColor="#302920" TextColor="White"/>
-      </VerticalStackLayout>
-     </Border>
-    </CollectionView.EmptyView>
-    <CollectionView.ItemTemplate>
-     <DataTemplate x:DataType="vm:JournalRow">
-      <Border Margin="0,0,0,10" Padding="14" BackgroundColor="#FFFCF8" Stroke="#E5DDD3" StrokeShape="RoundRectangle 12">
-       <Grid ColumnDefinitions="48,*,Auto" ColumnSpacing="12" MinimumHeightRequest="92">
-        <VerticalStackLayout Spacing="0" VerticalOptions="Start">
-         <Label Text="{Binding Day}" FontFamily="serif" FontSize="27" TextColor="#765831" HorizontalTextAlignment="Center"/>
-         <Label Text="{Binding Month}" FontSize="11" TextColor="#71675D" HorizontalTextAlignment="Center"/>
-         <Label Text="{Binding Year}" FontSize="10" TextColor="#978A79" HorizontalTextAlignment="Center"/>
-        </VerticalStackLayout>
-        <BoxView Grid.Column="0" WidthRequest="1" HorizontalOptions="End" Color="#E5DDD3"/>
-        <VerticalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
-         <Label Text="{Binding Title}" FontFamily="serif" FontSize="20" TextColor="#302920" MaxLines="2" LineBreakMode="TailTruncation" SemanticProperties.HeadingLevel="Level2"/>
-         <Label Text="{Binding Place}" IsVisible="{Binding HasPlace}" FontSize="12" TextColor="#765831" MaxLines="1" LineBreakMode="TailTruncation"/>
-         <Label Text="{Binding Notes}" IsVisible="{Binding HasNotes}" FontSize="13" TextColor="#71675D" MaxLines="2" LineBreakMode="TailTruncation"/>
-         <Label Text="{Binding PhotoCount}" IsVisible="{Binding HasPhotos}" FontSize="11" TextColor="#765831"/>
-         <Label Text="{Binding Status}" IsVisible="{Binding HasStatus}" FontSize="11" TextColor="#9A693F"/>
-        </VerticalStackLayout>
-        <Button Grid.ColumnSpan="2" SemanticProperties.Description="{Binding OpenDescription}" Command="{Binding BindingContext.OpenEntryCommand, Source={x:Reference JournalRoot}}" CommandParameter="{Binding .}" Padding="0" MinimumHeightRequest="92" BackgroundColor="Transparent"/>
-        <Grid Grid.Column="2" IsVisible="{Binding HasPhotos}" WidthRequest="96" HeightRequest="96" VerticalOptions="Center">
-         <Border IsVisible="{Binding HasSecondPhoto}" WidthRequest="58" HeightRequest="72" Margin="8,0,0,0" Padding="3" Stroke="#D6C5AE" StrokeShape="RoundRectangle 5" BackgroundColor="#FFFCF8" HorizontalOptions="Start" VerticalOptions="Center" TranslationY="6" Rotation="-12" InputTransparent="True">
-          <Image Source="{Binding SecondPhoto.Source}" Aspect="AspectFill" AutomationProperties.IsInAccessibleTree="False"/>
-         </Border>
-         <Border IsVisible="{Binding HasThirdPhoto}" WidthRequest="58" HeightRequest="72" Margin="0,0,8,0" Padding="3" Stroke="#D6C5AE" StrokeShape="RoundRectangle 5" BackgroundColor="#FFFCF8" HorizontalOptions="End" VerticalOptions="Center" TranslationY="6" Rotation="12" InputTransparent="True">
-          <Image Source="{Binding ThirdPhoto.Source}" Aspect="AspectFill" AutomationProperties.IsInAccessibleTree="False"/>
-         </Border>
-         <Border ZIndex="1" WidthRequest="68" HeightRequest="78" Padding="3" Stroke="#E5DDD3" StrokeShape="RoundRectangle 5" BackgroundColor="#FFFCF8" HorizontalOptions="Center" VerticalOptions="Center" TranslationY="-5" InputTransparent="True">
-          <Image Source="{Binding Cover.Source}" Aspect="AspectFill" AutomationProperties.IsInAccessibleTree="False"/>
-         </Border>
-         <Button ZIndex="2" SemanticProperties.Description="{Binding OpenPhotosDescription}" Command="{Binding BindingContext.OpenPhotoCommand, Source={x:Reference JournalRoot}}" CommandParameter="{Binding Cover}" Padding="0" MinimumHeightRequest="48" MinimumWidthRequest="48" BorderWidth="0" BackgroundColor="Transparent"/>
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:TravelCompanion.Mobile.ViewModels"
+             xmlns:pages="clr-namespace:TravelCompanion.Mobile.Pages"
+             xmlns:services="clr-namespace:TravelCompanion.Mobile.Services"
+             x:Class="TravelCompanion.Mobile.Pages.JournalPage"
+             x:Name="JournalRoot" x:DataType="vm:JournalViewModel"
+             Title="{Binding Heading}" Shell.NavBarIsVisible="False"
+             SafeAreaEdges="All" BackgroundColor="{DynamicResource RevBase}">
+    <ContentPage.Resources>
+        <Style x:Key="DiaryIcon" TargetType="ImageButton">
+            <Setter Property="WidthRequest" Value="48" />
+            <Setter Property="HeightRequest" Value="48" />
+            <Setter Property="Padding" Value="12" />
+            <Setter Property="BackgroundColor" Value="Transparent" />
+        </Style>
+        <Style x:Key="DiaryTab" TargetType="Button" BasedOn="{StaticResource RevTextButton}">
+            <Setter Property="TextTransform" Value="None" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="CharacterSpacing" Value="0" />
+            <Setter Property="CornerRadius" Value="24" />
+        </Style>
+        <Style x:Key="DiaryPhoto" TargetType="ImageButton">
+            <Setter Property="Aspect" Value="AspectFill" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="BackgroundColor" Value="{DynamicResource RevSoft}" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="MinimumWidthRequest" Value="48" />
+            <Setter Property="MinimumHeightRequest" Value="48" />
+            <Setter Property="HorizontalOptions" Value="Fill" />
+        </Style>
+        <DataTemplate x:Key="DiaryNote" x:DataType="vm:JournalRow">
+            <Grid MinimumHeightRequest="48" Margin="0,6,0,0">
+                <VerticalStackLayout Spacing="4" InputTransparent="True">
+                    <Label Text="{Binding Title}" Style="{StaticResource RevRow}" FontSize="23" SemanticProperties.HeadingLevel="Level3" />
+                    <Label Text="{Binding Place}" IsVisible="{Binding HasPlace}" Style="{StaticResource RevData}" />
+                    <Label Text="{Binding Notes}" IsVisible="{Binding HasNotes}" Style="{StaticResource RevBody}" MaxLines="6" LineBreakMode="TailTruncation" />
+                    <Label Text="{Binding Status}" IsVisible="{Binding HasStatus}" Style="{StaticResource RevData}" TextColor="{DynamicResource RevAccent}" />
+                </VerticalStackLayout>
+                <Button Command="{Binding BindingContext.OpenEntryCommand, Source={x:Reference JournalRoot}}"
+                        CommandParameter="{Binding .}" SemanticProperties.Description="{Binding OpenDescription}"
+                        BackgroundColor="Transparent" Padding="0" MinimumHeightRequest="48" />
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="DiaryDay" x:DataType="vm:JournalDay">
+            <VerticalStackLayout Margin="24,16,24,0" Spacing="10">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <VerticalStackLayout Spacing="2">
+                        <Label Text="{Binding Subtitle}" Style="{StaticResource RevLabel}" TextColor="{DynamicResource RevAccent}" />
+                        <Label Text="{Binding Title}" Style="{StaticResource RevRow}" FontSize="24" SemanticProperties.HeadingLevel="Level2" />
+                    </VerticalStackLayout>
+                    <Label Grid.Column="1" Text="{Binding PhotoCount}" Style="{StaticResource RevData}" VerticalOptions="Center" />
+                </Grid>
+                <VerticalStackLayout IsVisible="{Binding HasPhotos}" Spacing="6">
+                    <ImageButton Style="{StaticResource DiaryPhoto}" Source="{Binding Cover.Source}" HeightRequest="182"
+                                 SemanticProperties.Description="{Binding Cover.Description}"
+                                 Command="{Binding BindingContext.OpenPhotoCommand, Source={x:Reference JournalRoot}}" CommandParameter="{Binding Cover}" />
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="6" IsVisible="{Binding HasSecond}">
+                        <ImageButton Style="{StaticResource DiaryPhoto}" Grid.ColumnSpan="{Binding SecondSpan}" Source="{Binding Second.Source}" HeightRequest="112"
+                                     SemanticProperties.Description="{Binding Second.Description}"
+                                     Command="{Binding BindingContext.OpenPhotoCommand, Source={x:Reference JournalRoot}}" CommandParameter="{Binding Second}" />
+                        <ImageButton Style="{StaticResource DiaryPhoto}" Grid.Column="1" Source="{Binding Third.Source}" HeightRequest="112"
+                                     IsVisible="{Binding HasThird}" SemanticProperties.Description="{Binding Third.Description}"
+                                     Command="{Binding BindingContext.OpenPhotoCommand, Source={x:Reference JournalRoot}}" CommandParameter="{Binding Third}" />
+                    </Grid>
+                </VerticalStackLayout>
+                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Entries}" BindableLayout.ItemTemplate="{StaticResource DiaryNote}" Spacing="8" />
+                <Button Text="{Binding [RevDiaryWrite], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                        ImageSource="{AppThemeBinding Light=rev_pencil.png, Dark=rev_pencil_night.png}" ContentLayout="Left,10"
+                        Style="{StaticResource DiaryTab}" TextColor="{DynamicResource RevAccent}" HorizontalOptions="Start"
+                        Padding="0,8" Command="{Binding BindingContext.AddMemoryCommand, Source={x:Reference JournalRoot}}"
+                        CommandParameter="{Binding .}" SemanticProperties.Description="{Binding AddDescription}" />
+                <BoxView HeightRequest="1" Color="{DynamicResource RevLine}" />
+            </VerticalStackLayout>
+        </DataTemplate>
+    </ContentPage.Resources>
+    <Grid RowDefinitions="Auto,*">
+        <Grid x:Name="Header" Margin="20,6,20,0" RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,*">
+            <Grid x:Name="TitleBar" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto,Auto,Auto">
+                <Label Text="{Binding Heading}" Style="{StaticResource RevTitle}" VerticalOptions="Center" />
+                <ImageButton Grid.Column="1" Source="{AppThemeBinding Light=rev_search.png, Dark=rev_search_night.png}"
+                             Clicked="OnSearchClicked" IsVisible="{Binding HasTrip}" Style="{StaticResource DiaryIcon}"
+                             SemanticProperties.Description="{Binding [TripSearchTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                <Button Grid.Column="2" Text="···" Command="{Binding MenuCommand}" IsVisible="{Binding HasMenu}"
+                        SemanticProperties.Description="{Binding MenuAction}" Style="{StaticResource RevTextButton}" FontSize="21" Padding="0" />
+                <ImageButton Grid.Column="3" Source="{AppThemeBinding Light=rev_camera.png, Dark=rev_camera_night.png}"
+                             Style="{StaticResource DiaryIcon}" Command="{Binding AddPhotoCommand}" IsVisible="{Binding CanShowCamera}"
+                             SemanticProperties.Description="{Binding [JournalAddPhotos], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+            </Grid>
+            <Border x:Name="Sections" Grid.Row="1" Grid.ColumnSpan="2" StrokeThickness="0" StrokeShape="RoundRectangle 27"
+                    BackgroundColor="{DynamicResource RevSoft}" Padding="3" Margin="0,4">
+                <Grid ColumnDefinitions="*,*">
+                    <Button Text="{Binding [RevDiaryPhotos], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                            Style="{StaticResource DiaryTab}" Clicked="OnNotesClicked">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding ShowingNotes}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{DynamicResource RevSelected}" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
+                    <Button Grid.Column="1" Text="{Binding [UXAuditExpensesSection], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                            Style="{StaticResource DiaryTab}" Clicked="OnExpensesClicked">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding ShowingExpenses}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{DynamicResource RevSelected}" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
+                </Grid>
+            </Border>
+            <Button Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding SelectedDayTitle}" IsVisible="{Binding HasDates}"
+                    Style="{StaticResource DiaryTab}" Clicked="OnChooseDay" ContentLayout="Right,8"
+                    ImageSource="{AppThemeBinding Light=rev_chevron.png, Dark=rev_chevron_night.png}"
+                    SemanticProperties.Hint="{Binding [RevDiaryDate], Source={x:Static services:LocalizationResourceManager.Instance}}" />
         </Grid>
-        <Button Grid.Column="2" Text="›" IsVisible="{Binding HasNoPhotos}" SemanticProperties.Description="{Binding OpenDescription}" Command="{Binding BindingContext.OpenEntryCommand, Source={x:Reference JournalRoot}}" CommandParameter="{Binding .}" MinimumWidthRequest="48" MinimumHeightRequest="48" Padding="0" BackgroundColor="Transparent" TextColor="#765831" FontSize="30"/>
-       </Grid>
-      </Border>
-     </DataTemplate>
-    </CollectionView.ItemTemplate>
-   </CollectionView>
-  </RefreshView>
- </Grid>
+        <Grid Grid.Row="1" RowDefinitions="Auto,Auto,*" IsVisible="{Binding ShowingNotes}">
+            <Button Margin="24,0" Text="{Binding DraftAction}" IsVisible="{Binding HasDrafts}" Command="{Binding ContinueDraftCommand}"
+                    Style="{StaticResource DiaryTab}" TextColor="{DynamicResource RevAccent}" />
+            <Grid Grid.Row="1" Margin="24,0" ColumnDefinitions="*,Auto" IsVisible="{Binding HasError}">
+                <Label Text="{Binding ErrorMessage}" Style="{StaticResource RevData}" VerticalOptions="Center" />
+                <Button Grid.Column="1" Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                        Style="{StaticResource DiaryTab}" Command="{Binding RefreshCommand}" />
+            </Grid>
+            <RefreshView Grid.Row="2" Command="{Binding RefreshCommand}" IsRefreshing="{Binding IsRefreshing}">
+                <CollectionView x:Name="JournalList" ItemsSource="{Binding Days}" ItemTemplate="{StaticResource DiaryDay}"
+                                SelectionMode="None" ItemsUpdatingScrollMode="KeepScrollOffset" Scrolled="OnJournalScrolled">
+                    <CollectionView.EmptyView>
+                        <VerticalStackLayout Padding="24,24" Spacing="16">
+                            <ActivityIndicator IsVisible="{Binding IsInitialLoading}" IsRunning="{Binding IsInitialLoading}" Color="{DynamicResource RevAccent}" />
+                            <Label Text="{Binding EmptyTitle}" Style="{StaticResource RevPlace}" SemanticProperties.HeadingLevel="Level2" />
+                            <Label Text="{Binding EmptyMessage}" Style="{StaticResource RevBody}" />
+                            <Button Text="{Binding WriteAction}" Command="{Binding AddMemoryCommand}" IsVisible="{Binding HasTrip}" Style="{StaticResource RevPrimary}" />
+                            <Button Text="{Binding ChooseTripAction}" Command="{Binding OpenAccountCommand}" IsVisible="{Binding NeedsTrip}" Style="{StaticResource RevPrimary}" />
+                        </VerticalStackLayout>
+                    </CollectionView.EmptyView>
+                </CollectionView>
+            </RefreshView>
+        </Grid>
+        <pages:ExpensesPanel x:Name="Expenses" Grid.Row="1" IsVisible="{Binding ShowingExpenses}" />
+    </Grid>
 </ContentPage>

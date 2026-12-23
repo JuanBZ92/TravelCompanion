@@ -29,12 +29,14 @@ public sealed class Geolocation
     public static Geolocation Default { get; set; } = new();
     public int Reads { get; private set; }
     public Location? Last { get; set; }
+    public Func<Task<Location?>>? PendingReading { get; set; }
     public bool Disabled { get; set; }
     public Task<Location?> GetLastKnownLocationAsync() { Reads++; return Task.FromResult(Last); }
     public Task<Location?> GetLocationAsync(GeolocationRequest request, CancellationToken token)
     {
         Reads++;
         if (Disabled) throw new FeatureNotEnabledException();
+        if (PendingReading is not null) return PendingReading();
         return Task.FromResult<Location?>(new(35, 139, DateTimeOffset.UtcNow));
     }
 }

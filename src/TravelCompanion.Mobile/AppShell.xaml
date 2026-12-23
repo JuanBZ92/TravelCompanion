@@ -4,11 +4,11 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:pages="clr-namespace:TravelCompanion.Mobile.Pages"
-    Title="Travel Companion"
-    Shell.TabBarBackgroundColor="{AppThemeBinding Light={StaticResource AccentSoft}, Dark={StaticResource NightSurface}}"
-    Shell.TabBarForegroundColor="{AppThemeBinding Light={StaticResource Accent}, Dark={StaticResource PrimaryDark}}"
-    Shell.TabBarTitleColor="{AppThemeBinding Light={StaticResource Accent}, Dark={StaticResource Paper}}"
-    Shell.TabBarUnselectedColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource NightMuted}}">
+    Title="YUKU JAPAN"
+    Shell.TabBarBackgroundColor="{DynamicResource RevBase}"
+    Shell.TabBarForegroundColor="{DynamicResource RevAction}"
+    Shell.TabBarTitleColor="{DynamicResource RevAction}"
+    Shell.TabBarUnselectedColor="{DynamicResource RevMuted}">
 
     <ShellContent
         x:Name="LoginTab"
@@ -28,12 +28,6 @@
         ContentTemplate="{DataTemplate pages:ChangePasswordPage}"
         Route="change-password" />
 
-    <ShellContent
-        x:Name="FreeMapTab"
-        Title="Map"
-        ContentTemplate="{DataTemplate pages:FreeMapPage}"
-        Route="free-map" />
-
     <TabBar x:Name="MainTabs" Route="main">
         <ShellContent
             x:Name="ScheduleTab"
@@ -49,13 +43,6 @@
             ContentTemplate="{DataTemplate pages:MapPage}"
             Route="map" />
 
-        <ShellContent
-            x:Name="AssistantTab"
-            Title="Assistant"
-            Icon="tab_ideas.svg"
-            ContentTemplate="{DataTemplate pages:TravelChatPage}"
-            Route="assistant" />
-
         <ShellContent x:Name="JournalTab" Title="Journal" Icon="tab_journal.svg"
                       ContentTemplate="{DataTemplate pages:JournalPage}" Route="journal" />
 
@@ -65,8 +52,6 @@
             Icon="tab_account.svg"
             ContentTemplate="{DataTemplate pages:AccountPage}"
             Route="account" />
-        <ShellContent x:Name="PassTab" Title="Pase Japón" Icon="tab_pass.svg"
-                      ContentTemplate="{DataTemplate pages:PaywallPage}" Route="pass" />
     </TabBar>
 
 </Shell>

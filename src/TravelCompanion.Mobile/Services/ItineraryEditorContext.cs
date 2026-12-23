@@ -14,7 +14,10 @@ internal sealed class ItineraryEditorContext
         Func<Task<bool>> confirmOverlap, CancellationToken ct)
     {
         var version = session.ContextVersion;
-        bool Current() => session.HasSession && session.ContextVersion == version && IsCurrent(version);
+        var denials = session.AccessDenials;
+        bool Current() => session.HasSession && session.HasKnownValidAccess && !session.MustChangePassword
+            && session.ContextVersion == version && IsCurrent(version) && session.AccessDenials == denials
+            && (!request.ExpectedTripId.HasValue || request.ExpectedTripId == session.CurrentTripId);
         if (!Current()) return null;
         try
         {
@@ -22,7 +25,7 @@ internal sealed class ItineraryEditorContext
             ct.ThrowIfCancellationRequested();
             if (!Current()) return null;
             var result = await send(request);
-            if (!Current()) return null;
+            if (!Current() || ct.IsCancellationRequested) return null;
             var declined = false;
             if (result?.HasOverlap == true)
             {
@@ -33,7 +36,7 @@ internal sealed class ItineraryEditorContext
                 if (!declined) result = await send(request with { ConfirmOverlap = true });
             }
 
-            if (creating && Current() && (result?.Success == true || declined))
+            if (creating && Current() && !ct.IsCancellationRequested && (result?.Success == true || declined))
             {
                 // If cleanup fails, the same key can still safely recover the acknowledged item.
                 try { await drafts.FinishCreationAsync(request.IdempotencyKey, version); }

@@ -8,175 +8,100 @@
              x:DataType="viewModels:ScheduleItemDetailViewModel"
              Title=""
              Shell.NavBarIsVisible="False" SafeAreaEdges="All"
-             Shell.BackgroundColor="{StaticResource Mist}"
-             BackgroundColor="{StaticResource Mist}">
+             Shell.BackgroundColor="{DynamicResource RevBase}"
+             BackgroundColor="{DynamicResource RevBase}">
 
-    <ScrollView VerticalScrollBarVisibility="Never">
-        <VerticalStackLayout Spacing="0">
-            <Border HeightRequest="176"
-                    BackgroundColor="{StaticResource AccentSoft}"
-                    Stroke="#D8CFC4"
-                    StrokeThickness="1">
-                <Border.StrokeShape>
-                    <RoundRectangle CornerRadius="0" />
-                </Border.StrokeShape>
-                <Grid x:Name="MapContainer">
-                    <VerticalStackLayout x:Name="MapFallback"
-                                         Padding="28"
-                                         Spacing="8"
-                                         HorizontalOptions="Center"
-                                         VerticalOptions="Center">
-                        <Label Text="{Binding ScheduleItem.LocationName}"
-                               FontFamily="serif"
-                               FontSize="24"
-                               TextColor="#1A1714"
-                               HorizontalTextAlignment="Center"
-                               LineBreakMode="WordWrap"
-                               MaxLines="2" />
-                        <Label Text="{Binding AddressText}"
-                               FontSize="13"
-                               TextColor="#8A8078"
-                               HorizontalTextAlignment="Center"
-                               LineBreakMode="WordWrap"
-                               MaxLines="2" />
+    <pages:TripScopedPage.Resources>
+        <Style x:Key="BookingAction" TargetType="ImageButton">
+            <Setter Property="WidthRequest" Value="48" />
+            <Setter Property="HeightRequest" Value="48" />
+            <Setter Property="Padding" Value="12" />
+            <Setter Property="HorizontalOptions" Value="Center" />
+            <Setter Property="BackgroundColor" Value="{DynamicResource RevSoft}" />
+            <Setter Property="CornerRadius" Value="24" />
+        </Style>
+    </pages:TripScopedPage.Resources>
+    <Grid RowDefinitions="*,Auto">
+        <ScrollView VerticalScrollBarVisibility="Never">
+            <VerticalStackLayout Spacing="0" BackgroundColor="{DynamicResource RevMapBase}">
+                <Grid x:Name="MapContainer" HeightRequest="190">
+                    <VerticalStackLayout x:Name="MapFallback" Padding="28,52,28,18" Spacing="6"
+                                         HorizontalOptions="Center" VerticalOptions="Center">
+                        <Image Source="{AppThemeBinding Light=rev_map_pin.png, Dark=rev_map_pin_night.png}" WidthRequest="26" HeightRequest="26"
+                               AutomationProperties.IsInAccessibleTree="False" />
+                        <Label Text="{Binding ScheduleItem.LocationName}" Style="{StaticResource RevRow}"
+                               HorizontalTextAlignment="Center" MaxLines="2" />
                     </VerticalStackLayout>
-
-                    <Button Text="&lt;"
-                            Clicked="OnBackClicked"
-                            WidthRequest="48"
-                            HeightRequest="48"
-                            Padding="0"
-                            Margin="20,22,0,0"
-                            HorizontalOptions="Start"
-                            VerticalOptions="Start"
-                            BackgroundColor="{StaticResource Mist}"
-                            TextColor="#1A1714"
-                            BorderColor="#D8CFC4"
-                            BorderWidth="1"
-                            CornerRadius="12"
-                            SemanticProperties.Description="{Binding [UxBack], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                            FontSize="20" />
+                    <ImageButton Source="{AppThemeBinding Light=rev_back.png, Dark=rev_back_night.png}"
+                                 Clicked="OnBackClicked" Style="{StaticResource BookingAction}" Margin="18,16,0,0"
+                                 ZIndex="2" HorizontalOptions="Start" VerticalOptions="Start" BackgroundColor="{DynamicResource RevCard}"
+                                 SemanticProperties.Description="{Binding [UxBack], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                 </Grid>
-            </Border>
-
-            <VerticalStackLayout Padding="24,20,24,32"
-                                 Spacing="18">
-                <VerticalStackLayout Spacing="10">
-                    <Label Text="{Binding [UxReservationEyebrow], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                           CharacterSpacing="6"
-                           FontSize="11"
-                           FontAttributes="Bold"
-                           TextColor="{StaticResource Muted}" />
-                    <Label Text="{Binding ScheduleItem.Title}"
-                           FontFamily="serif"
-                           FontSize="34"
-                           TextColor="#1A1714"
-                           LineBreakMode="WordWrap" />
-                    <Label Text="{Binding ReservationReferenceLabel}"
-                           IsVisible="{Binding HasReservationReference}"
-                           FontSize="14"
-                           TextColor="#8A8078"
-                           LineBreakMode="WordWrap" />
-                    <Label Text="{Binding ReservationTypeLabel}"
-                           CharacterSpacing="3"
-                           FontSize="11"
-                           FontAttributes="Bold"
-                           TextTransform="Uppercase"
-                           TextColor="{StaticResource EditorialAccentText}" />
-                    <Label Text="{Binding TransferLabel}" IsVisible="{Binding HasTransfer}" Style="{StaticResource EditorialCaption}" />
-                </VerticalStackLayout>
-
-                <VerticalStackLayout Spacing="8">
-                    <Label Text="{Binding [UxDateTime], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                           CharacterSpacing="3"
-                           FontSize="11"
-                           FontAttributes="Bold"
-                           TextColor="{StaticResource Muted}" />
-                    <Label Text="{Binding ReservationTimeLabel}"
-                           FontSize="15"
-                           LineHeight="1.35"
-                           TextColor="{StaticResource Accent}" />
-                </VerticalStackLayout>
-
-                <VerticalStackLayout Spacing="8">
-                    <Label Text="{Binding [UxAddress], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                           CharacterSpacing="3"
-                           FontSize="11"
-                           FontAttributes="Bold"
-                           TextColor="{StaticResource Muted}" />
-                    <Label Text="{Binding AddressText}"
-                           FontSize="15"
-                           LineHeight="1.35"
-                           TextColor="{StaticResource Accent}" />
-                </VerticalStackLayout>
-
-                <VerticalStackLayout Spacing="8" IsVisible="{Binding HasEditorialReview}">
-                    <Label Text="{Binding EditorialStatus}" FontSize="13" TextColor="{StaticResource Muted}" />
-                </VerticalStackLayout>
-                <VerticalStackLayout Spacing="8" IsVisible="{Binding HasCuratedNotes}">
-                    <Label Text="{Binding [UxCuratedNotes], Source={x:Static services:LocalizationResourceManager.Instance}}" CharacterSpacing="3" FontSize="11" FontAttributes="Bold" TextColor="{StaticResource Muted}" />
-                    <Label Text="{Binding CuratedNotes}" FontSize="15" LineHeight="1.3" TextColor="{StaticResource Accent}" />
-                </VerticalStackLayout>
-                <VerticalStackLayout Spacing="8">
-                    <Grid ColumnDefinitions="*,48">
-                        <Label Text="{Binding [UxPersonalNotes], Source={x:Static services:LocalizationResourceManager.Instance}}" CharacterSpacing="3" FontSize="11"
-                               FontAttributes="Bold" TextColor="{StaticResource Muted}" VerticalOptions="Center" />
-                        <ImageButton Grid.Column="1" Source="action_edit.svg" Command="{Binding OpenJournalCommand}"
-                                     WidthRequest="48" HeightRequest="48" Padding="12" BackgroundColor="Transparent"
-                                     SemanticProperties.Description="{Binding [UxEditMemory], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                    </Grid>
-                    <Label Text="{Binding [UxMemoryHint], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="14" TextColor="{StaticResource InkSoft}">
-                        <Label.Triggers>
-                            <DataTrigger TargetType="Label" Binding="{Binding HasNotes}" Value="True">
-                                <Setter Property="IsVisible" Value="False" />
-                            </DataTrigger>
-                        </Label.Triggers>
-                    </Label>
-                    <Label Text="{Binding NotesText}" IsVisible="{Binding HasNotes}"
-                           FontSize="15"
-                           LineHeight="1.3"
-                           TextColor="{StaticResource Accent}" />
-                </VerticalStackLayout>
-
-                <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="8" Margin="0,4,0,0">
-                    <VerticalStackLayout Grid.Column="3" Spacing="4">
-                        <ImageButton Source="expense_other.svg" Clicked="OnExpenseClicked" BackgroundColor="Transparent" WidthRequest="48" HeightRequest="48" Padding="12" SemanticProperties.Description="{Binding [UxAddExpense], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                        <Label Text="{Binding [UxExpense], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="12" TextColor="{StaticResource InkSoft}" HorizontalTextAlignment="Center" />
-                    </VerticalStackLayout>
-                    <VerticalStackLayout Spacing="4">
-                        <ImageButton Source="today_folded_map.svg" Command="{Binding OpenMapsCommand}" IsEnabled="{Binding CanOpenMaps}"
-                            WidthRequest="52" HeightRequest="52" Padding="13" BackgroundColor="Transparent" HorizontalOptions="Center"
-                            SemanticProperties.Description="{Binding [UxOpenMaps], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                        <Label Text="{Binding [UxMap], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="12" TextColor="{StaticResource InkSoft}" HorizontalTextAlignment="Center" />
-                    </VerticalStackLayout>
-                    <VerticalStackLayout Grid.Column="1" Spacing="4">
-                        <ImageButton Source="tab_journal.svg" Command="{Binding OpenJournalCommand}"
-                            WidthRequest="52" HeightRequest="52" Padding="13" BackgroundColor="Transparent" HorizontalOptions="Center"
-                            SemanticProperties.Description="{Binding [UxOpenJournal], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                        <Label Text="{Binding [UxJournal], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="12" TextColor="{StaticResource InkSoft}" HorizontalTextAlignment="Center" />
-                    </VerticalStackLayout>
-                    <VerticalStackLayout Grid.Column="2" Spacing="4" IsVisible="{Binding CanLinkDocument}">
-                        <ImageButton Source="doc_add.svg" Command="{Binding LinkDocumentCommand}"
-                            WidthRequest="52" HeightRequest="52" Padding="13" BackgroundColor="Transparent" HorizontalOptions="Center"
-                            SemanticProperties.Description="{Binding [UxLinkDocument], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                        <Label Text="{Binding [UxFileActionLabel], Source={x:Static services:LocalizationResourceManager.Instance}}" FontSize="12" TextColor="{StaticResource InkSoft}" HorizontalTextAlignment="Center" />
-                    </VerticalStackLayout>
-                </Grid>
-                <Border Padding="14,12" BackgroundColor="#FFFCF8" Stroke="#DDD4C9"
-                        StrokeThickness="1" IsVisible="{Binding HasLinkedDocument}">
-                    <Border.StrokeShape><RoundRectangle CornerRadius="12" /></Border.StrokeShape>
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                        <VerticalStackLayout Spacing="3">
-                            <Label Text="{Binding [UxDocument], Source={x:Static services:LocalizationResourceManager.Instance}}" CharacterSpacing="2" FontSize="10" TextColor="#9D794F" />
-                            <Label Text="{Binding LinkedDocumentTitle}" FontSize="14" TextColor="#1A1714"
-                                   MaxLines="1" LineBreakMode="TailTruncation" />
+                <Border StrokeThickness="0" StrokeShape="RoundRectangle 26,26,0,0"
+                        BackgroundColor="{DynamicResource RevBase}" Padding="24,24,24,16">
+                    <VerticalStackLayout Spacing="18">
+                        <VerticalStackLayout Spacing="8">
+                            <Label Text="{Binding BookingHeading}" Style="{StaticResource RevLabel}" TextColor="{DynamicResource RevAccent}" />
+                            <Label Text="{Binding ScheduleItem.Title}" Style="{StaticResource RevPlace}" />
+                            <Label Text="{Binding TransferLabel}" IsVisible="{Binding HasTransfer}" Style="{StaticResource RevData}" />
                         </VerticalStackLayout>
-                        <ImageButton Grid.Column="1" Source="doc_open.svg" Command="{Binding OpenLinkedDocumentCommand}"
-                            BackgroundColor="Transparent" Padding="12" WidthRequest="48" HeightRequest="48"
-                            SemanticProperties.Description="{Binding [UxOpenDocument], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                    </Grid>
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="16" RowDefinitions="Auto,Auto" RowSpacing="6">
+                            <Label Text="{Binding [UxDay], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
+                            <Label Grid.Column="1" Text="{Binding [BookingTime], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
+                            <Label Grid.Row="1" Text="{Binding DateLabel}" Style="{StaticResource RevRow}" />
+                            <Label Grid.Row="1" Grid.Column="1" Text="{Binding TimeLabel}" Style="{StaticResource RevRow}" />
+                        </Grid>
+                        <BoxView HeightRequest="1" Color="{DynamicResource RevLine}" />
+                        <Grid IsVisible="{Binding HasCode}" ColumnDefinitions="*,32" RowDefinitions="Auto,Auto" RowSpacing="6">
+                            <Label Grid.ColumnSpan="2" Text="{Binding [BookingCode], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
+                            <Label Grid.Row="1" Text="{Binding ConfirmationCode}" CharacterSpacing="1.5" FontFamily="OutfitLight"
+                                   FontSize="30" TextColor="{DynamicResource RevInk}" LineBreakMode="CharacterWrap" />
+                            <Image Grid.Row="1" Grid.Column="1" Source="{AppThemeBinding Light=rev_ticket.png, Dark=rev_ticket_night.png}"
+                                   WidthRequest="26" HeightRequest="26" AutomationProperties.IsInAccessibleTree="False" />
+                        </Grid>
+                        <VerticalStackLayout Spacing="5">
+                            <Label Text="{Binding [UxAddress], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
+                            <Label Text="{Binding AddressText}" Style="{StaticResource RevBody}" />
+                        </VerticalStackLayout>
+                        <VerticalStackLayout Spacing="6" IsVisible="{Binding HasCuratedNotes}">
+                            <Label Text="{Binding [BookingYukuNote], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" TextColor="{DynamicResource RevAccent}" />
+                            <Label Text="{Binding CuratedNotes}" Style="{StaticResource RevBody}" />
+                        </VerticalStackLayout>
+                        <Label Text="{Binding EditorialStatus}" IsVisible="{Binding HasEditorialReview}" Style="{StaticResource RevData}" />
+                        <VerticalStackLayout Spacing="6" IsVisible="{Binding HasNotes}">
+                            <Label Text="{Binding [UxPersonalNotes], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
+                            <Label Text="{Binding NotesText}" Style="{StaticResource RevBody}" />
+                        </VerticalStackLayout>
+                        <Grid IsVisible="{Binding HasLinkedDocument}" ColumnDefinitions="*,48" ColumnSpacing="12">
+                            <VerticalStackLayout Spacing="4" VerticalOptions="Center">
+                                <Label Text="{Binding LinkedDocumentTitle}" Style="{StaticResource RevBody}" />
+                                <Label Text="{Binding DocumentStatus}" Style="{StaticResource RevData}" />
+                            </VerticalStackLayout>
+                            <ImageButton Grid.Column="1" Source="{AppThemeBinding Light=rev_pencil.png, Dark=rev_pencil_night.png}" Command="{Binding LinkDocumentCommand}"
+                                         Style="{StaticResource BookingAction}" SemanticProperties.Description="{Binding [UxLinkDocument], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="6">
+                            <ImageButton Source="{AppThemeBinding Light=rev_ticket.png, Dark=rev_ticket_night.png}" IsEnabled="{Binding CanLinkDocument}"
+                                         Command="{Binding DocumentCommand}" Style="{StaticResource BookingAction}" SemanticProperties.Description="{Binding DocumentAction}" />
+                            <Label Grid.Row="1" Text="{Binding [BookingDocument], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                   Style="{StaticResource RevData}" HorizontalTextAlignment="Center" />
+                            <ImageButton Grid.Column="1" Source="{AppThemeBinding Light=rev_pencil.png, Dark=rev_pencil_night.png}" IsEnabled="{Binding CanAddMemory}"
+                                         Command="{Binding OpenJournalCommand}" Style="{StaticResource BookingAction}"
+                                         SemanticProperties.Description="{Binding [UxEditMemory], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                            <Label Grid.Row="1" Grid.Column="1" Text="{Binding [BookingNote], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                   Style="{StaticResource RevData}" HorizontalTextAlignment="Center" />
+                            <ImageButton Grid.Column="2" Source="{AppThemeBinding Light=rev_wallet.png, Dark=rev_wallet_night.png}" IsEnabled="{Binding CanAddMemory}"
+                                         Clicked="OnExpenseClicked" Style="{StaticResource BookingAction}"
+                                         SemanticProperties.Description="{Binding [UxAddExpense], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                            <Label Grid.Row="1" Grid.Column="2" Text="{Binding [UxExpense], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                   Style="{StaticResource RevData}" HorizontalTextAlignment="Center" />
+                        </Grid>
+                    </VerticalStackLayout>
                 </Border>
             </VerticalStackLayout>
-        </VerticalStackLayout>
-    </ScrollView>
+        </ScrollView>
+        <Button Grid.Row="1" Margin="24,8,24,14" Text="{Binding [BookingDirections], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                Command="{Binding OpenMapsCommand}" IsEnabled="{Binding CanOpenMaps}" Style="{StaticResource RevPrimary}"
+                SemanticProperties.Description="{Binding [UxOpenMaps], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+    </Grid>
 </pages:TripScopedPage>

@@ -61,9 +61,13 @@ public sealed class UserSessionService(TravelCompanionDbContext dbContext)
         return context?.AccessMode;
     }
 
-    public async Task<UserSessionContext?> GetSessionContextAsync(
+    public Task<UserSessionContext?> GetSessionContextAsync(
         HttpContext httpContext,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ResolveSessionAsync(httpContext, cancellationToken, retryBinding: true);
+
+    private async Task<UserSessionContext?> ResolveSessionAsync(
+        HttpContext httpContext, CancellationToken cancellationToken, bool retryBinding)
     {
         if (httpContext.Items.TryGetValue(SessionContextItemKey, out var cached))
         {
@@ -113,6 +117,15 @@ public sealed class UserSessionService(TravelCompanionDbContext dbContext)
                     cancellationToken);
                 var activeSession = await dbContext.AppUserSessions
                     .FirstOrDefaultAsync(existingSession => existingSession.Id == session.Id, cancellationToken);
+                // A concurrent setup can commit between the session and grant queries.
+                // Recheck the new binding instead of revoking it using the previous trip.
+                if (activeSession is not null && activeSession.TripId != session.TripId)
+                {
+                    dbContext.Entry(activeSession).State = EntityState.Detached;
+                    return retryBinding
+                        ? await ResolveSessionAsync(httpContext, cancellationToken, retryBinding: false)
+                        : null;
+                }
                 if (activeSession is not null && purchasedTripExists)
                 {
                     activeSession.AccessMode = SessionAccessMode.BuilderReadOnly;
@@ -156,6 +169,41 @@ public sealed class UserSessionService(TravelCompanionDbContext dbContext)
             session.ExpiresAt);
         httpContext.Items[SessionContextItemKey] = context;
         return context;
+    }
+
+    // A revoked Free bearer is never a general session. Only this narrow lookup
+    // can match it to the successful conversion that consumed it.
+    internal async Task<PassActivation?> FindPassActivationAsync(
+        HttpContext context, Guid activationId, Guid userId, Guid? tripId, CancellationToken ct)
+    {
+        var bearer = GetBearerToken(context);
+        if (string.IsNullOrEmpty(bearer)) return null;
+        var hash = HashToken(bearer);
+        var now = DateTimeOffset.UtcNow;
+        var since = now.AddMinutes(-15);
+        return await dbContext.PassActivations
+            .Include(a => a.PaidSession).ThenInclude(s => s.User)
+            .Include(a => a.Grant).ThenInclude(g => g.Destination)
+            .SingleOrDefaultAsync(a => a.ActivationId == activationId && a.TripId == tripId
+                && a.SourceSession.TokenHash == hash && a.SourceSession.AccessMode == SessionAccessMode.FreeMapPreview
+                && a.SourceSession.UserId == userId && a.SourceSession.TripId == tripId
+                && a.SourceSession.ExpiresAt > now && a.SourceSession.RevokedAt >= since
+                && a.SourceSession.RevokedAt == a.Grant.RedeemedAtUtc
+                && a.PaidSession.UserId == userId && a.PaidSession.TripId == tripId
+                && a.PaidSession.User!.DeletedAtUtc == null
+                && a.PaidSession.AccessMode == SessionAccessMode.Builder
+                && a.PaidSession.ExpiresAt > now && a.PaidSession.RevokedAt == null
+                && a.Grant.AppUserId == userId && a.Grant.TripId == tripId && !a.Grant.IsTrial
+                && a.Grant.Status == BuilderAccessStatus.Active && a.Grant.RevokedAtUtc == null
+                && a.Grant.ExpiresAtUtc > now
+                && (!tripId.HasValue || a.Grant.Trip!.AppUserId == userId && !a.Grant.Trip.IsArchived), ct);
+    }
+
+    internal static string RotatePassSessionToken(PassActivation activation)
+    {
+        var token = CreateToken();
+        activation.PaidSession.TokenHash = HashToken(token);
+        return token;
     }
 
     public async Task RevokeCurrentSessionAsync(HttpContext httpContext, CancellationToken cancellationToken = default)

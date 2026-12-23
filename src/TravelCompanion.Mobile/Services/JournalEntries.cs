@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Collections.ObjectModel;
 using TravelCompanion.Shared.Dtos;
 
@@ -8,7 +7,7 @@ public sealed record JournalEntry(ScheduleItemDto Item)
 {
     public string Title => Item.Title;
     public string Notes => Item.Notes.Trim();
-    public string Context => $"{Item.Date.ToString("d MMMM", CultureInfo.CurrentCulture)} · {Item.City}";
+    public string Context => $"{Item.Date.ToString("d MMMM", JournalText.Culture)} · {Item.City}";
 }
 
 public static class JournalEntries

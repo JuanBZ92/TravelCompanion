@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using TravelCompanion.Mobile.Services;
 
@@ -10,7 +11,7 @@ public sealed partial class DocsViewModel
     public void SetCategory(LocalDocumentCategory? category)
     {
         SelectedCategory = category;
-        Title = category.HasValue ? CategoryName(category.Value) : Text("TabDocs");
+        Title = category.HasValue ? CategoryName(category.Value) : Text("BookingTitle");
         StatusMessage = null;
         LocalDocumentGroups.Clear();
         NotifySectionsChanged();
@@ -48,8 +49,13 @@ public sealed partial class DocsViewModel
             if (SelectedCategory.HasValue && SelectedCategory.Value != category) continue;
             var rows = personal.Where(item => (item.Category ?? LocalDocumentCategory.Other) == category)
                 .Select(item => new LocalDocumentItemViewModel(item, documentStore,
-                    () => RefreshLocalDocumentsAsync(default), SelectCategoryAsync)).ToList();
-            if (rows.Count > 0) LocalDocumentGroups.Add(new(CategoryName(category), rows));
+                    async () =>
+                    {
+                        if (!IsCurrentDocumentContext(contextVersion, user, trip)) return;
+                        await RefreshLocalDocumentsAsync(default);
+                        await RefreshBookingsAsync(default);
+                    }, SelectCategoryAsync)).ToList();
+            if (rows.Count > 0) LocalDocumentGroups.Add(new(category, rows));
         }
         RebuildDocumentGroups();
     }
@@ -99,15 +105,19 @@ public sealed partial class DocsViewModel
     });
 }
 
-public sealed record LocalDocumentGroupViewModel(string Name, IReadOnlyList<LocalDocumentItemViewModel> Documents);
-
-public sealed class LocalDocumentItemViewModel
+public sealed record LocalDocumentGroupViewModel(LocalDocumentCategory Category, IReadOnlyList<LocalDocumentItemViewModel> Documents)
 {
+    public string Name => LocalizationResourceManager.Instance["DocumentCategory_" + Category];
+}
+
+public sealed class LocalDocumentItemViewModel : ObservableObject
+{
+    private readonly LocalTripDocument _document;
     public LocalDocumentItemViewModel(LocalTripDocument document, TripDocumentStore store, Func<Task> refresh,
         Func<LocalDocumentCategory?, Task<LocalDocumentCategory?>> chooseCategory)
     {
         Title = document.Title;
-        Details = $"{CategoryName(document.Category ?? LocalDocumentCategory.Other)} · {document.Extension.TrimStart('.').ToUpperInvariant()} · {document.Size / 1024d:N0} KB";
+        _document = document;
         OpenCommand = new AsyncRelayCommand(() => ExecuteAsync(() => store.OpenAsync(document.Id)));
         RenameCommand = new AsyncRelayCommand(() => ExecuteAsync(async () =>
         {
@@ -138,7 +148,14 @@ public sealed class LocalDocumentItemViewModel
         }));
     }
     public string Title { get; }
-    public string Details { get; }
+    public string Details => string.Create(LocalizationResourceManager.Instance.CurrentCulture,
+        $"{CategoryName(_document.Category ?? LocalDocumentCategory.Other)} · {_document.Extension.TrimStart('.').ToUpperInvariant()} · {_document.Size / 1024d:N0} KB");
+    internal void RefreshLabels()
+    {
+        OnPropertyChanged(nameof(Details));
+        OnPropertyChanged(nameof(OpenDescription));
+        OnPropertyChanged(nameof(MoreDescription));
+    }
     public string OpenDescription => string.Format(Text("OpenDocumentNamed"), Title);
     public string MoreDescription => string.Format(Text("DocumentActionsNamed"), Title);
     public IAsyncRelayCommand MoreCommand { get; }

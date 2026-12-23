@@ -5,6 +5,19 @@ namespace TravelCompanion.Mobile.Tests;
 public class SuggestionScrollOffsetTests
 {
     [Theory]
+    [InlineData(690, 24, 840, 310, 506)]
+    [InlineData(420, 24, 840, 310, 420)]
+    [InlineData(690, 24, 840, 0, 690)]
+    public void Android_keyboard_only_reduces_the_part_actually_covered(double viewport, double top,
+        double windowHeight, double keyboard, double expected)
+    {
+        var visible = SuggestionScrollOffset.VisibleHeight(viewport, top, windowHeight, keyboard);
+        Assert.Equal(expected, visible);
+        var target = SuggestionScrollOffset.Calculate(0, visible, 465, 48);
+        Assert.True(465 + 48 + 160 - target <= visible);
+    }
+
+    [Theory]
     [InlineData(0, 400, 80, 48, 0)]
     [InlineData(0, 400, 330, 48, 150)]
     [InlineData(150, 400, 330, 48, 150)]

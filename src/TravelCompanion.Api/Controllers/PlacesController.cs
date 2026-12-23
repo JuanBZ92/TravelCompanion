@@ -59,9 +59,17 @@ public sealed class PlacesController(
             : cities.Count > 1 ? [cities[0], cities[^1]] : cities.DefaultIfEmpty();
         foreach (var city in externalCities)
         {
-            var results = await googlePlacesService.AutocompleteAsync(
-                request with { City = city, Cities = null }, cancellationToken);
-            suggestions.AddRange(results.Select(item => item with { City = city }));
+            try
+            {
+                var results = await googlePlacesService.AutocompleteAsync(
+                    request with { City = city, Cities = null }, cancellationToken);
+                suggestions.AddRange(results.Select(item => item with { City = city }));
+            }
+            catch (Exception ex) when (request.Mode == PlaceAutocompleteMode.Hotel && !cancellationToken.IsCancellationRequested
+                && ex is HotelProviderUnavailableException or HttpRequestException or OperationCanceledException)
+            {
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, new { code = "hotel_provider_unavailable" });
+            }
         }
         var hidden = await HiddenPlaceIdsAsync(suggestions.Select(item => item.PlaceId),
             !access.Capabilities.CanViewFullMap, cancellationToken);

@@ -8,13 +8,13 @@
              x:DataType="viewModels:ItineraryItemEditorViewModel"
              Title="{Binding EditorTitle}"
              SafeAreaEdges="All"
-             BackgroundColor="{StaticResource Mist}">
-    <Grid RowDefinitions="*,Auto">
+             BackgroundColor="{DynamicResource RevBase}">
+    <Grid x:Name="EditorRoot" RowDefinitions="*,Auto">
         <ScrollView x:Name="FormScroll">
             <VerticalStackLayout Padding="24" Spacing="20">
-                <Label Text="{Binding EditorTitle}" TextTransform="Uppercase" CharacterSpacing="3" FontSize="11" TextColor="#8E867D" />
+                <Label Text="{Binding EditorTitle}" TextTransform="Uppercase" CharacterSpacing="3" FontSize="11" TextColor="{DynamicResource RevMuted}" />
                 <Label Text="{Binding HeaderTitle}" Style="{StaticResource EditorialHeading}" />
-                <Label Text="{Binding Subtitle}" FontSize="14" TextColor="#6E675F" />
+                <Label Text="{Binding Subtitle}" FontSize="14" TextColor="{DynamicResource RevMuted}" />
                 <Entry MinimumHeightRequest="48" Placeholder="{Binding [UxPlanName], Source={x:Static services:LocalizationResourceManager.Instance}}" Text="{Binding TitleText}" IsVisible="{Binding ShowTitleInput}" />
                 <VerticalStackLayout Spacing="8">
                     <Entry MinimumHeightRequest="48" x:Name="PlaceEntry"
@@ -27,8 +27,8 @@
                         <BindableLayout.ItemTemplate>
                             <DataTemplate x:DataType="dtos:PlaceSuggestionDto">
                                 <Border Padding="12,10" MinimumHeightRequest="48"
-                                        BackgroundColor="#FFFDF9"
-                                        Stroke="#D8CFC4"
+                                        BackgroundColor="{DynamicResource RevCard}"
+                                        Stroke="{DynamicResource RevLineBrush}"
                                         StrokeThickness="1">
                                     <Border.StrokeShape>
                                         <RoundRectangle CornerRadius="0" />
@@ -41,17 +41,17 @@
                                         <Label Text="{Binding Name}"
                                                FontSize="14"
                                                FontAttributes="Bold"
-                                               TextColor="#1A1714"
+                                               TextColor="{DynamicResource RevInk}"
                                                LineBreakMode="TailTruncation"
                                                MaxLines="1" />
                                         <Label Text="{Binding Address}"
                                                FontSize="12"
-                                               TextColor="#6E675F"
+                                               TextColor="{DynamicResource RevMuted}"
                                                LineBreakMode="TailTruncation"
                                                MaxLines="2" />
                                         <Label Text="{Binding Provider}"
                                                FontSize="10"
-                                               TextColor="#8E867D" />
+                                               TextColor="{DynamicResource RevMuted}" />
                                     </VerticalStackLayout>
                                 </Border>
                             </DataTemplate>
@@ -60,7 +60,7 @@
                     <Label Text="{Binding PlaceSearchMessage}"
                            IsVisible="{Binding HasPlaceSearchMessage}"
                            FontSize="12"
-                           TextColor="#6E675F" />
+                           TextColor="{DynamicResource RevMuted}" />
                 </VerticalStackLayout>
                 <Entry MinimumHeightRequest="48" Placeholder="{Binding [UxAddressOptional], Source={x:Static services:LocalizationResourceManager.Instance}}" Text="{Binding Address}" />
                 <VerticalStackLayout Spacing="6"><Label Text="{Binding [UxDay], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}"/><DatePicker MinimumHeightRequest="48" Date="{Binding Date}" MinimumDate="{Binding MinimumDate}" MaximumDate="{Binding MaximumDate}" /></VerticalStackLayout>
@@ -89,7 +89,7 @@
                         <Label Text="{Binding [ItemReminderQuestion], Source={x:Static services:LocalizationResourceManager.Instance}}" VerticalOptions="Center" />
                         <Switch MinimumHeightRequest="48" MinimumWidthRequest="48" Grid.Column="1" IsToggled="{Binding ReminderEnabled}" SemanticProperties.Description="{Binding [ItemReminderQuestion], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                     </Grid>
-                    <Label Text="{Binding ReminderHint}" FontSize="12" TextColor="#6E675F" />
+                    <Label Text="{Binding ReminderHint}" FontSize="12" TextColor="{DynamicResource RevMuted}" />
                     <Label Text="{Binding ReminderPreview}" IsVisible="{Binding ReminderEnabled}" Style="{StaticResource EditorialCaption}" />
                 </VerticalStackLayout>
                 <VerticalStackLayout IsVisible="{Binding IsOrdinaryPlan}" Spacing="6"><Label Text="{Binding [ItemDurationLabel], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}"/><Entry MinimumHeightRequest="48" Text="{Binding DurationMinutes}" Keyboard="Numeric" /></VerticalStackLayout>
@@ -99,7 +99,7 @@
                 <ActivityIndicator IsVisible="{Binding IsBusy}" IsRunning="{Binding IsBusy}" />
             </VerticalStackLayout>
         </ScrollView>
-        <Grid Grid.Row="1" Padding="20,12" ColumnDefinitions="*,*" ColumnSpacing="12" BackgroundColor="#FFFDF9">
+        <Grid Grid.Row="1" Padding="20,12" ColumnDefinitions="*,*" ColumnSpacing="12" BackgroundColor="{DynamicResource RevCard}">
             <Button LineBreakMode="WordWrap" Text="{Binding [CommonCancel], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding CancelCommand}" Style="{StaticResource GhostButton}" />
             <Button LineBreakMode="WordWrap" Grid.Column="1" Text="{Binding SaveButtonText}" Command="{Binding SaveCommand}" IsEnabled="{Binding IsNotBusy}" />
         </Grid>

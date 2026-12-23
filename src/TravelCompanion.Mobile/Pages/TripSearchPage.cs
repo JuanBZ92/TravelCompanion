@@ -27,11 +27,14 @@ public sealed class TripSearchPage : TripScopedPage
     public TripSearchPage(TripSearchKind? initialFilter = null)
     {
         scope = journal.Scope(); filter = initialFilter;
-        BackgroundColor = EditorialUi.Paper; SafeAreaEdges = SafeAreaEdges.All;
+        this.SetDynamicResource(BackgroundColorProperty, "RevBase");
+        SafeAreaEdges = SafeAreaEdges.All;
         var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(new GridLength(48))] };
         var heading = EditorialUi.Heading(EditorialUi.TextResource("TripSearchTitle"));
         header.Add(heading);
-        header.Add(EditorialUi.Icon("action_close.svg", EditorialUi.TextResource("UxClose"), () => Navigation.PopModalAsync()), 1);
+        var close = EditorialUi.Icon("rev_close.png", EditorialUi.TextResource("UxClose"), () => Navigation.PopModalAsync());
+        close.SetAppTheme<ImageSource>(ImageButton.SourceProperty, "rev_close.png", "rev_close_night.png");
+        header.Add(close, 1);
 #if ANDROID
         Platforms.Android.TripSearchTargets.Configure(search);
 #endif

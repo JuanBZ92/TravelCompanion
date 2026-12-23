@@ -24,6 +24,8 @@ internal sealed class MobileSyncFixture
     public S.MobileBootstrapStore Store { get; private set; } = null!;
     public S.OfflineMutationQueueService Queue { get; private set; } = null!;
     public S.OfflineSyncCoordinator Coordinator { get; private set; } = null!;
+    public S.MobileDiscoverStore Discover { get; private set; } = null!;
+    public S.FreeMapStore FreeMap { get; private set; } = null!;
     public ConcurrentQueue<TripScheduleDto> Observed { get; } = new();
     public int Downloads => Api.ScheduleRequests + Api.BootstrapRequests;
 
@@ -58,7 +60,9 @@ internal sealed class MobileSyncFixture
         Store.ScheduleUpdated += (_, args) => Observed.Enqueue(args.Schedule);
         var today = new S.MobileTodayStore();
         Queue = new(Disk, Api, Store, today, State, Session, NullLogger<S.OfflineMutationQueueService>.Instance);
-        Coordinator = new(Queue, Session, Api, State, Store, new(), today, new(), new(), new(), new(),
+        Discover = new();
+        FreeMap = new();
+        Coordinator = new(Queue, Session, Api, State, Store, Discover, today, FreeMap, new(), new(), new(),
             NullLogger<S.OfflineSyncCoordinator>.Instance);
     }
 

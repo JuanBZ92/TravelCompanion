@@ -16,6 +16,8 @@ public static class RecommendationPresentation
             item.OpeningHours, item.AccessLevel, item.Packages.Select(p => p.Id).ToList(), distanceKm)
         {
             ProviderPlaceId = item.ProviderPlaceId,
+            CitySlug = RecommendationCitySlug.FromCity(string.IsNullOrWhiteSpace(item.CitySlug)
+                ? item.Neighborhood : item.CitySlug),
             EditorialReviewedOn = item.EditorialReviewedOn,
             SourceUrl = item.SourceUrl,
             ExtraDescription = Text(item.ExtraDescription, item.ExtraDescriptionEn),

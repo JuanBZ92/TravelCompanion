@@ -201,6 +201,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         if (TodaySections.Any(section => section.Locations.Any(location => !CatalogAccess.Allows(active, location.Recommendation))))
             RebuildSelectedDay();
         OnPropertyChanged(nameof(CanManageItinerary));
+        OnPropertyChanged(nameof(CanOpenStayMap));
         var today = TripToday;
         if (_lastTripToday is { } previous && previous != today)
         {
@@ -216,50 +217,18 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             OnPropertyChanged(nameof(DayEyebrow));
         }
         RefreshUpcomingActivity();
+        RefreshShortcuts();
+        RefreshDepartureCover();
+        RefreshAgenda();
     }
 
     [RelayCommand]
     private Task RedeemPassAsync() => PaywallNavigation.OpenAsync(TravelCompanion.Shared.Dtos.PaywallEntryPoint.Today);
 
     public bool HasSelectedDayItems => TodaySections.Any(section => section.HasContent);
-    private bool IsOverviewCurrent => _sessionService.HasSession
-        && _overviewUserId == _sessionService.CurrentUserId
-        && _overviewSchedule is { } schedule && schedule.TripId == _sessionService.CurrentTripId;
-    public bool HasDailyOverview => IsOverviewCurrent && _selectedDate == TripToday && _dayContext.HasContent;
-    public bool HasFocusItem => HasDailyOverview && _dayContext.Activity is not null;
     public bool ShowFinishedToday => IsOverviewCurrent && _selectedDate == TripToday && !HasFocusItem && !ShowTodayLoading;
     public string TodayStatus => LocalizationResourceManager.Instance[TripDayOverview.TodayMessage(_allItems, TripToday,
         _today?.Sections.Any(x => x.Recommendations.Count > 0) == true)];
-    public bool HasTomorrowOverview => HasDailyOverview && _dayContext.Tomorrow.HasValue;
-    public string TomorrowSummary => _overviewSchedule is { } schedule && _dayContext.Tomorrow is { } date
-        ? TripDayOverview.FirstPlan(schedule, date)?.Title ?? "" : "";
-    public string TomorrowDate => _dayContext.Tomorrow is { } date
-        ? date.ToString("dddd d MMMM", LocalizationResourceManager.Instance.CurrentCulture) : "";
-    public string TomorrowPlanCount
-    {
-        get
-        {
-            if (_overviewSchedule is not { } schedule || _dayContext.Tomorrow is not { } date) return "";
-            var count = TripDayOverview.DayPlans(schedule, date).Count;
-            return count == 1 ? LocalizationResourceManager.Instance["TomorrowPreviewSingle"]
-                : string.Format(LocalizationResourceManager.Instance["TomorrowPreviewCount"], count);
-        }
-    }
-    public string TomorrowDescription => $"{LocalizationResourceManager.Instance["TomorrowTitle"]}. {TomorrowDate}. {TomorrowSummary}. {TomorrowPlanCount}";
-    public bool HasFreeTimeShortcut => IsOverviewCurrent && _selectedDate == TripToday
-        && _tripStartsOn <= TripToday && _tripEndsOn >= TripToday;
-    [RelayCommand] private async Task OpenTomorrowAsync()
-    {
-        RefreshUpcomingActivity();
-        if (!HasTomorrowOverview || _overviewSchedule is not { } schedule || _dayContext.Tomorrow is not { } date) return;
-        await Shell.Current.Navigation.PushModalAsync(new TomorrowOverviewPage(schedule, date, _hotelsByDate.GetValueOrDefault(date)));
-    }
-    [RelayCommand] private async Task FreeTimeAsync()
-    {
-        if (!HasFreeTimeShortcut) return;
-        if (!_sessionService.CanUseAssistant) { await PaywallNavigation.OpenAsync(PaywallEntryPoint.Assistant); return; }
-        await Shell.Current.GoToAsync("//main/assistant", new ShellNavigationQueryParameters { ["FreeTimeDate"] = TripToday });
-    }
     private DateOnly TripToday => DateOnly.FromDateTime(UpcomingActivitySelector.GetTripNow(_tripTimeZoneId, DateTimeOffset.UtcNow));
     public string FocusPlace => _focusItem is null ? string.Empty
         : string.Equals(_focusItem.LocationName, _focusItem.Title, StringComparison.OrdinalIgnoreCase)
@@ -277,14 +246,6 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         && !_tripStartsOn.HasValue;
     public bool HasPreviewMessage => !string.IsNullOrWhiteSpace(PreviewMessage);
     public bool HasStayCard => !string.IsNullOrWhiteSpace(StayTitle);
-    public bool CanOpenStayMap => _selectedHotelBase is not null;
-
-    [RelayCommand]
-    private async Task OpenStayMapAsync()
-    {
-        if (!CanOpenStayMap || _selectedHotelBase is not { } hotel) return;
-        await GoogleMapsLauncher.OpenAsync($"{hotel.Name}, {hotel.Address}", hotel.ProviderPlaceId);
-    }
     public string SelectedCity => _selectedCity;
     public string SelectedDateLabel => _selectedDate.HasValue
         ? FormatLongDate(_selectedDate.Value)
@@ -449,6 +410,9 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
 
     public void ResetForNewSession()
     {
+        _passDay = null;
+        _todayLoadNotice = null;
+        ResetDepartureCover();
         CancelSelectedDayLoading();
         _citiesByDate.Clear();
         _hotelsByDate.Clear();
@@ -552,11 +516,12 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     [RelayCommand]
     private async Task OpenScheduleItemAsync(ScheduleItemDto? item)
     {
-        if (item is null)
+        if (item is null || !IsVisibleStop(item))
         {
             return;
         }
 
+        ActiveStopId = item.Id;
         SelectedItem = null;
         await Shell.Current.GoToAsync(
             nameof(ScheduleItemDetailPage),
@@ -651,9 +616,12 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     }
 
     [RelayCommand]
-    private async Task AddPersonalItemAsync(ScheduleTodaySectionViewModel? section)
+    private Task AddPersonalItemAsync(ScheduleTodaySectionViewModel? section) =>
+        section is null ? Task.CompletedTask : OpenNewItemAsync(section.Date, section.PeriodKey);
+
+    private async Task OpenNewItemAsync(DateOnly date, string period)
     {
-        if (section is null) return;
+        if (!IsOverviewCurrent || date != _selectedDate) return;
         if (!CanEditSelectedDay) { await RedeemPassAsync(); return; }
         if (_sessionService.RequiresTripSetup)
         {
@@ -662,8 +630,8 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         }
         await Shell.Current.GoToAsync(nameof(ItineraryItemEditorPage), new Dictionary<string, object>
         {
-            ["Date"] = section.Date,
-            ["PeriodKey"] = section.PeriodKey
+            ["Date"] = date,
+            ["PeriodKey"] = period
         });
     }
 
@@ -678,7 +646,8 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     [RelayCommand]
     private async Task ShareItineraryAsync()
     {
-        if (!_tripStartsOn.HasValue || !_tripEndsOn.HasValue || _allItems.Count == 0)
+        if (!TripExtras.For(_sessionService).ShareItinerary || _tripId != _sessionService.CurrentTripId
+            || !_tripStartsOn.HasValue || !_tripEndsOn.HasValue || _allItems.Count == 0)
         {
             return;
         }
@@ -690,7 +659,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             _allItems);
         await Share.Default.RequestAsync(new ShareTextRequest
         {
-            Title = $"Mi viaje a {_destinationName}",
+            Title = $"{LocalizationResourceManager.Instance["RevTrip"]} · {_destinationName}",
             Text = text
         });
     }
@@ -844,6 +813,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         var contextVersion = _sessionService.ContextVersion;
         var tripId = _tripId;
         var stopwatch = Stopwatch.StartNew();
+        ClearTodayLoadNotice();
         _selectedDate = day.Date;
         _today = _todayByDate.GetValueOrDefault(day.Date);
         SetTodayLoading(_today is null);
@@ -885,6 +855,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
 
     public new void CancelLoading()
     {
+        UndoAdditionCommand.Cancel();
         base.CancelLoading();
         CancelSelectedDayLoading();
     }
@@ -1016,95 +987,6 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         }
     }
 
-    private async Task LoadTodayForSelectedDateAsync(
-        string token,
-        bool forceRefresh,
-        CancellationToken cancellationToken)
-    {
-        if (!_selectedDate.HasValue)
-        {
-            return;
-        }
-
-        var selectedDate = _selectedDate.Value;
-        var contextVersion = _sessionService.ContextVersion;
-        var tripId = _tripId;
-        bool IsCurrentSelection() => !cancellationToken.IsCancellationRequested
-            && contextVersion == _sessionService.ContextVersion && tripId == _tripId && _selectedDate == selectedDate;
-        var cached = await _todayStore.GetCachedAsync(selectedDate, cancellationToken);
-        if (!IsCurrentSelection()) return;
-        var canShowCached = cached is not null;
-        if (canShowCached && _selectedDate == selectedDate)
-        {
-            ApplyToday(cached!.Value);
-        }
-        else if (_selectedDate == selectedDate)
-        {
-            CompleteTodayLoadingWithScheduleFallback();
-        }
-
-        if (!forceRefresh && _todayStore.HasFreshSnapshot(selectedDate))
-        {
-            if (_selectedDate == selectedDate)
-            {
-                await PromptForNearbyVisitAsync(token, cancellationToken);
-            }
-            return;
-        }
-
-        try
-        {
-            var result = await _todayStore.RefreshResultAsync(
-                token,
-                selectedDate,
-                null,
-                cancellationToken);
-            if (!IsCurrentSelection()) return;
-            if (result.IsUnauthorized)
-            {
-                _sessionService.Clear();
-                await Shell.Current.GoToAsync("//login");
-                return;
-            }
-
-            if (result.Value is { } today && _selectedDate == selectedDate)
-            {
-                ApplyToday(today);
-                await PromptForNearbyVisitAsync(token, cancellationToken);
-            }
-            else if (cached is null && _selectedDate == selectedDate)
-            {
-                CompleteTodayLoadingWithScheduleFallback();
-            }
-            else if (!canShowCached && cached is not null && _selectedDate == selectedDate)
-            {
-                ApplyToday(cached.Value);
-                StatusMessage = null;
-            }
-        }
-        catch (Exception ex) when (IsConnectionError(ex))
-        {
-            if (!IsCurrentSelection())
-            {
-                return;
-            }
-
-            if (cached is not null)
-            {
-                if (!canShowCached)
-                {
-                    ApplyToday(cached.Value);
-                    StatusMessage = null;
-                }
-            }
-            else
-            {
-                StatusMessage = LocalizationResourceManager.Instance["AssistantOfflineStatusNoCache"];
-                CompleteTodayLoadingWithScheduleFallback();
-            }
-        }
-    }
-
     private void ApplyToday(TodayDto today, bool includeHotelMetadata = true)
     {
         _todayByDate[today.Date] = today;
@@ -1122,6 +1004,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             return;
         }
 
+        ClearTodayLoadNotice();
         _today = today;
         SetTodayLoading(false);
         RebuildSelectedDay();
@@ -1134,7 +1017,9 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         foreach (var (date, segment) in TripDayOverview.DayBases(setup))
         {
             _citiesByDate[date] = segment.City;
-            if (!string.IsNullOrWhiteSpace(segment.HotelName) || !string.IsNullOrWhiteSpace(segment.HotelPlaceId))
+            if (!string.IsNullOrWhiteSpace(segment.HotelName) || !string.IsNullOrWhiteSpace(segment.HotelPlaceId)
+                || !string.IsNullOrWhiteSpace(segment.HotelAddress)
+                || RouteDirectionsUri.HasCoordinates(segment.HotelLatitude, segment.HotelLongitude))
             {
                 _hotelsByDate[date] = new TodayHotelBaseDto(
                     string.IsNullOrWhiteSpace(segment.HotelName) ? "Hotel" : segment.HotelName,
@@ -1184,10 +1069,16 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         _overviewUserId = _sessionService.CurrentUserId;
         var stopwatch = Stopwatch.StartNew();
         var sourceItems = schedule.Items ?? [];
-        var previouslySelectedDate = _tripId == schedule.TripId
+        var previouslySelectedDate = TakePassDay(schedule) ?? (_tripId == schedule.TripId
             ? _selectedDate
-            : null;
-        if (_tripId != schedule.TripId) _todayByDate.Clear();
+            : null);
+        if (_tripId != schedule.TripId)
+        {
+            _todayByDate.Clear();
+            _citiesByDate.Clear();
+            _hotelsByDate.Clear();
+            ActiveStopId = null;
+        }
         TripTitle = $"{schedule.DestinationName} for {schedule.TravelerName}";
         TripDates = $"{schedule.StartsOn:MMM d} - {schedule.EndsOn:MMM d, yyyy}";
         _destinationName = schedule.DestinationName;
@@ -1342,6 +1233,9 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         _selectedCity = GetCityForDate(selectedDate, _destinationName);
         _selectedHotelBase = _hotelsByDate.GetValueOrDefault(selectedDate);
         _selectedHotelBase ??= _today?.Date == selectedDate ? _today.HotelBase : null;
+        if (_selectedHotelBase is null && _overviewSchedule is { } trip && TripDayOverview.Hotel(trip, selectedDate) is { } hotel)
+            _selectedHotelBase = new(string.IsNullOrWhiteSpace(hotel.LocationName) ? hotel.Title : hotel.LocationName,
+                hotel.Address, hotel.ProviderPlaceId, hotel.Latitude, hotel.Longitude);
         StayTitle = _selectedHotelBase?.Name ?? GetStayTitleForDate(selectedDate);
         SelectedDayFilter?.UpdateStay(StayTitle, CanOpenStayMap);
         OnPropertyChanged(nameof(CanOpenStayMap));
@@ -2037,7 +1931,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             await PaywallNavigation.OpenAsync(PaywallEntryPoint.Today);
             return;
         }
-        await Shell.Current.GoToAsync("//main/assistant", new ShellNavigationQueryParameters
+        await Shell.Current.GoToAsync("assistant", new ShellNavigationQueryParameters
         {
             ["ReviewDate"] = _selectedDate.Value,
             ["ReviewCity"] = SelectedCity,
@@ -2115,13 +2009,11 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     private void NotifyFocusChanged()
     {
         OnPropertyChanged(nameof(TodayStatus));
-        OnPropertyChanged(nameof(HasDailyOverview));
-        OnPropertyChanged(nameof(HasTomorrowOverview));
+        RefreshShortcuts();
         OnPropertyChanged(nameof(TomorrowSummary));
         OnPropertyChanged(nameof(TomorrowDate));
         OnPropertyChanged(nameof(TomorrowPlanCount));
         OnPropertyChanged(nameof(TomorrowDescription));
-        OnPropertyChanged(nameof(HasFreeTimeShortcut));
         OnPropertyChanged(nameof(HasFocusItem));
         OnPropertyChanged(nameof(CanPlanFocusRoute));
         OnPropertyChanged(nameof(ShowFinishedToday));
@@ -2132,6 +2024,8 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
 
     private void NotifySelectedDayChanged()
     {
+        RefreshDepartureCover();
+        RefreshAgenda(force: true);
         OnPropertyChanged(nameof(SelectedDayFilter));
         OnPropertyChanged(nameof(PreviousDayFilter));
         OnPropertyChanged(nameof(NextDayFilter));

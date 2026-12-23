@@ -45,7 +45,7 @@ public sealed class PaywallViewModelContextTests
         };
         if (payment)
         {
-            await fixture.ViewModel.LoadOfferCommand.ExecuteAsync(null);
+            await fixture.ViewModel.LoadStoreOfferCommand.ExecuteAsync(null);
             await fixture.ViewModel.BuyCommand.ExecuteAsync(null);
             Assert.Equal(message, fixture.ViewModel.ErrorMessage);
         }
@@ -88,7 +88,7 @@ public sealed class PaywallViewModelContextTests
                 fixture.Initial with { MustChangePassword = true, EmailVerified = true });
             if (entry == "payment")
             {
-                await fixture.ViewModel.LoadOfferCommand.ExecuteAsync(null);
+                await fixture.ViewModel.LoadStoreOfferCommand.ExecuteAsync(null);
                 await fixture.ViewModel.BuyCommand.ExecuteAsync(null);
             }
             else if (entry == "login")
@@ -133,7 +133,7 @@ public sealed class PaywallViewModelContextTests
         if (stage == "product") fixture.Store.Product = async () => { entered.TrySetResult(); await release.Task; return new("test.pass", "€10", "EUR", true); };
         try
         {
-            var operation = fixture.ViewModel.LoadOfferCommand.ExecuteAsync(null);
+            var operation = fixture.ViewModel.LoadStoreOfferCommand.ExecuteAsync(null);
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await fixture.ChangeContextAsync(changeAccount);
             release.TrySetResult(); await operation;
@@ -155,7 +155,7 @@ public sealed class PaywallViewModelContextTests
         await using var fixture = await Fixture.CreateAsync();
         var entered = Signal(); var release = Signal();
         fixture.Api.FetchOffer = async (trip, entry) => { entered.TrySetResult(); await release.Task; return Offer(trip, entry); };
-        var operation = fixture.ViewModel.LoadOfferCommand.ExecuteAsync(null);
+        var operation = fixture.ViewModel.LoadStoreOfferCommand.ExecuteAsync(null);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         fixture.ViewModel.CancelOfferLoad();
         release.TrySetResult(); await operation;
@@ -170,7 +170,7 @@ public sealed class PaywallViewModelContextTests
     public async Task Native_purchase_receipt_remains_owned_by_original_user_and_does_not_overwrite_another_pending_purchase(bool changeAccount)
     {
         await using var fixture = await Fixture.CreateAsync();
-        await fixture.ViewModel.LoadOfferCommand.ExecuteAsync(null);
+        await fixture.ViewModel.LoadStoreOfferCommand.ExecuteAsync(null);
         var entered = Signal(); var release = Signal();
         fixture.Store.Purchase = async () => { entered.TrySetResult(); await release.Task; return new(PurchaseIntentState.Active, "owner-a-receipt", StoreEnvironment.Sandbox); };
         var purchase = fixture.ViewModel.BuyCommand.ExecuteAsync(null);
@@ -199,7 +199,7 @@ public sealed class PaywallViewModelContextTests
     public async Task Verification_and_activation_never_restore_a_stale_session(string stage, bool changeAccount)
     {
         await using var fixture = await Fixture.CreateAsync();
-        await fixture.ViewModel.LoadOfferCommand.ExecuteAsync(null);
+        await fixture.ViewModel.LoadStoreOfferCommand.ExecuteAsync(null);
         var entered = Signal(); var release = Signal();
         if (stage == "verify") fixture.Api.VerifyPurchase = async _ => { entered.TrySetResult(); await release.Task; return Paid(fixture.Initial.TripId!.Value); };
         if (stage == "finish") fixture.Store.Finish = async () => { entered.TrySetResult(); await release.Task; };
@@ -240,7 +240,7 @@ public sealed class PaywallViewModelContextTests
     public async Task Logout_during_activation_token_persistence_cannot_publish_the_old_profile_or_token(string action)
     {
         await using var fixture = await Fixture.CreateAsync();
-        await fixture.ViewModel.LoadOfferCommand.ExecuteAsync(null);
+        await fixture.ViewModel.LoadStoreOfferCommand.ExecuteAsync(null);
         var applied = fixture.Initial with { Token = "old-owner-activated-token" };
         fixture.Api.SelectTrip = _ => Task.FromResult<AuthSessionDto?>(applied);
         if (action == "restore") fixture.Api.RestorePasses = () => Task.FromResult<IReadOnlyList<PassAccessDto>>([Paid(applied.TripId!.Value)]);
@@ -280,7 +280,7 @@ public sealed class PaywallViewModelContextTests
     public async Task Successful_purchase_keeps_verification_restore_flow_and_clears_only_its_own_intent()
     {
         await using var fixture = await Fixture.CreateAsync();
-        await fixture.ViewModel.LoadOfferCommand.ExecuteAsync(null);
+        await fixture.ViewModel.LoadStoreOfferCommand.ExecuteAsync(null);
         Assert.True(fixture.ViewModel.CanBuy);
         var other = Pending(Guid.NewGuid(), Guid.NewGuid());
         await fixture.Pending.SaveAsync(other);

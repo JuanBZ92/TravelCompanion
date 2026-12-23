@@ -13,7 +13,7 @@ public sealed class RemoteBetaTests
     private const string Origin = "https://beta.example.test";
     private const string Connection = "Host=postgres.example.test;Database=tc_beta_lab;SSL Mode=Require";
 
-    private static Dictionary<string, string?> Settings() => new()
+    internal static Dictionary<string, string?> Settings() => new()
     {
         ["BetaTesting:ApiOrigin"] = Origin,
         ["BetaTesting:DatabaseName"] = "tc_beta_lab",
@@ -59,13 +59,15 @@ public sealed class RemoteBetaTests
         Assert.Equal("Disabled", config["TransactionalEmail:Provider"]);
         Assert.Equal(196, (await host.Services.GetRequiredService<IPlaceSource>().ReadAsync(default)).Items.Count);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
-        foreach (var path in new[] { "/api/mobile/purchases/verify", "/api/mobile/pass/redeem",
+        foreach (var path in new[] { "/api/mobile/purchases/verify", "/api/mobile/pass/redeem", "/api/mobile/pass/recover",
                      "/api/mobile/purchases/intents", "/api/mobile/purchases/restore",
                      "/api/integrations/yuku/v1/trips/publish", "/api/notifications/devices",
                      "/api/mobile/account/email/code", "/api/mobile/account/email/verify", "/api/providers/store-notifications/google",
                      "https://other.example.test/api/auth/pin-login", "http://beta.example.test/api/auth/pin-login" })
             Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync(path, null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/admin")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/admin/mobile-features")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/admin/mobile-features", null)).StatusCode);
     }
 
     private sealed class BetaFactory : WebApplicationFactory<Program>

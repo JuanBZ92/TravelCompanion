@@ -5,16 +5,20 @@ namespace TravelCompanion.Mobile.Pages;
 
 internal static class JournalUi
 {
-    public static Color Ink => EditorialUi.Ink;
-    public static Color Muted => EditorialUi.Muted;
-    public static Color Paper => EditorialUi.Paper;
-    public static Label Text(string text, double size = 15, bool heading = false) => new()
-    { Text = text, FontSize = size, FontFamily = heading ? "serif" : null,
-        TextColor = heading ? Ink : Muted, LineHeight = 1.2 };
+    public static void StyleInput(InputView input)
+    {
+        input.SetDynamicResource(InputView.TextColorProperty, "RevInk");
+        input.SetDynamicResource(InputView.PlaceholderColorProperty, "RevMuted");
+        input.BackgroundColor = Colors.Transparent;
+        input.MinimumHeightRequest = Math.Max(48, input.MinimumHeightRequest);
+    }
+    public static Label Text(string text, double size = 15, bool heading = false) =>
+        heading ? EditorialUi.Heading(text, size, size >= 30 ? SemanticHeadingLevel.Level1 : SemanticHeadingLevel.Level2)
+            : EditorialUi.Text(text, size);
     public static Button Action(string key, Func<Task> action, bool primary = false)
     {
-        var button = new Button { Text = JournalText.Get(key), MinimumHeightRequest = 48, CornerRadius = 8,
-            BackgroundColor = primary ? Ink : Colors.Transparent, TextColor = primary ? Colors.White : Ink };
+        var button = new Button { Text = JournalText.Get(key) };
+        button.SetDynamicResource(VisualElement.StyleProperty, primary ? "RevPrimary" : "RevTextButton");
         button.Clicked += async (_, _) => { if (!button.IsEnabled) return; button.IsEnabled = false;
             try { await action(); } catch (OperationCanceledException) { }
             catch (Exception) { await Shell.Current.DisplayAlertAsync(JournalText.Get("JournalHeading"), JournalText.Get("JournalFailure"), JournalText.Get("JournalOk")); }
@@ -23,7 +27,17 @@ internal static class JournalUi
     }
     public static ImageButton Icon(string source, string label, Func<Task> action)
     {
-        var button = new ImageButton { Source = source, Padding = 12, WidthRequest = 48, HeightRequest = 48, BackgroundColor = Colors.Transparent };
+        var button = new ImageButton { Padding = 12, WidthRequest = 48, HeightRequest = 48, BackgroundColor = Colors.Transparent };
+        if (source == "action_delete.svg")
+        {
+            button.Source = source;
+            button.SetAppTheme(VisualElement.BackgroundColorProperty, Colors.Transparent, RevampPalette.Get("RevCream", AppTheme.Dark));
+            button.CornerRadius = 24;
+        }
+        else
+        {
+            button.SetAppTheme<ImageSource>(ImageButton.SourceProperty, source + ".png", source + "_night.png");
+        }
         SemanticProperties.SetDescription(button, label);
         button.Clicked += async (_, _) => { if (!button.IsEnabled) return; button.IsEnabled = false;
             try { await action(); } catch (OperationCanceledException) { }
@@ -39,11 +53,17 @@ internal static class JournalUi
         icon.HeightRequest = 52;
         icon.CornerRadius = 14;
         icon.HorizontalOptions = LayoutOptions.Center;
-        if (primary) icon.BackgroundColor = Ink;
+        if (primary)
+        {
+            icon.SetAppTheme(VisualElement.BackgroundColorProperty,
+                RevampPalette.Get("RevAction", AppTheme.Light), RevampPalette.Get("RevAction", AppTheme.Dark));
+            icon.SetAppTheme<ImageSource>(ImageButton.SourceProperty, "rev_check_night.png", "rev_check.png");
+        }
+        var caption = Text(label, 12);
+        caption.HorizontalTextAlignment = TextAlignment.Center;
+        caption.SetDynamicResource(Label.TextColorProperty, primary ? "RevInk" : "RevMuted");
         return new VerticalStackLayout { Spacing = 3, HorizontalOptions = LayoutOptions.Fill,
-            MinimumWidthRequest = 72, Children = { icon, new Label { Text = label, FontSize = 11,
-                LineBreakMode = LineBreakMode.WordWrap, HorizontalTextAlignment = TextAlignment.Center,
-                TextColor = primary ? Ink : Muted } } };
+            MinimumWidthRequest = 72, Children = { icon, caption } };
     }
 }
 
@@ -52,7 +72,7 @@ public sealed class JournalActivityPickerPage : JournalScopedPage
     public JournalActivityPickerPage(IReadOnlyList<ScheduleItemDto> activities, IReadOnlyList<JournalMemory> memories,
         DateOnly? selectedDate = null, Func<ScheduleItemDto, Task>? onSelected = null)
     {
-        BackgroundColor = JournalUi.Paper; SafeAreaEdges = SafeAreaEdges.All;
+        this.SetDynamicResource(BackgroundColorProperty, "RevBase"); SafeAreaEdges = SafeAreaEdges.All;
         var store = MauiProgram.Services.GetRequiredService<JournalStore>(); var scope = store.Scope();
         var search = new SearchBar { Placeholder = JournalText.Get("JournalSearchActivity"), MinimumHeightRequest = 48 };
         SemanticProperties.SetDescription(search, JournalText.Get("JournalSearchActivity"));
@@ -61,7 +81,9 @@ public sealed class JournalActivityPickerPage : JournalScopedPage
             EmptyView = JournalUi.Text(JournalText.Get("JournalNoMatchingActivities")) };
         list.ItemTemplate = new DataTemplate(() => {
             var title = JournalUi.Text("", 19, true); title.SetBinding(Label.TextProperty, "Title");
-            var date = JournalUi.Text("", 12); date.SetBinding(Label.TextProperty, new Binding("Date", stringFormat: "{0:d MMMM}"));
+            var date = JournalUi.Text("", 12);
+            date.BindingContextChanged += (_, _) => date.Text = date.BindingContext is ScheduleItemDto item
+                ? item.Date.ToString("d MMMM", JournalText.Culture) : "";
             return new VerticalStackLayout { Padding = new Thickness(0, 12), Spacing = 6, MinimumHeightRequest = 48, Children = { date, title } }; });
         search.TextChanged += (_, e) => list.ItemsSource = ScheduleActivityLookup.SearchJournalActivities(activities, selectedDate, e.NewTextValue);
         var opening = false;
@@ -83,9 +105,9 @@ public sealed class JournalActivityPickerPage : JournalScopedPage
         };
         var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
         header.Add(JournalUi.Text(selectedDate is { } day
-            ? JournalText.Format("JournalActivitiesOnDate", day.ToString("d MMMM yyyy"))
+            ? JournalText.Format("JournalActivitiesOnDate", day.ToString("d MMMM yyyy", JournalText.Culture))
             : JournalText.Get("JournalChooseActivity"), 26, true));
-        header.Add(JournalUi.Icon("action_close.svg", JournalText.Get("JournalClose"), () => Navigation.PopModalAsync()), 1);
+        header.Add(JournalUi.Icon("rev_close", JournalText.Get("JournalClose"), () => Navigation.PopModalAsync()), 1);
         var grid = new Grid { Padding = 24, RowSpacing = 16, RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star)] };
         grid.Add(header); grid.Add(search, 0, 1); grid.Add(list, 0, 2); Content = grid;
     }
@@ -122,13 +144,17 @@ public sealed class JournalMemoryPage : JournalScopedPage
         if (!memory.IsDraft && !memory.HasConflict && memory.DeletePending is null
             && (memory.Pending is not null || memory.FreePending is not null))
             confirmations.Add(memory); // The pending payload is already visible to this editor.
-        BackgroundColor = JournalUi.Paper; SafeAreaEdges = SafeAreaEdges.All;
-        title = new Entry { Text = memory.Title, Placeholder = JournalText.Get("JournalTitleOptional"), MaxLength = 120, FontFamily = "serif", FontSize = 26, TextColor = JournalUi.Ink, IsVisible = memory.IsFree };
-        place = new Entry { Text = memory.City, Placeholder = JournalText.Get("JournalPlaceOptional"), MaxLength = 200, TextColor = JournalUi.Ink, IsVisible = memory.IsFree };
+        this.SetDynamicResource(BackgroundColorProperty, "RevBase"); SafeAreaEdges = SafeAreaEdges.All;
+        title = new Entry { Text = memory.Title, Placeholder = JournalText.Get("JournalTitleOptional"), MaxLength = 120, FontFamily = "Newsreader", FontSize = 26, IsVisible = memory.IsFree };
+        place = new Entry { Text = memory.City, Placeholder = JournalText.Get("JournalPlaceOptional"), MaxLength = 200, IsVisible = memory.IsFree };
         date = new DatePicker { MinimumDate = new DateTime(1900, 1, 1), MaximumDate = new DateTime(2100, 12, 31),
-            Date = memory.Date.ToDateTime(TimeOnly.MinValue), Format = "d MMMM yyyy", IsEnabled = memory.IsFree, MinimumHeightRequest = 48, TextColor = JournalUi.Ink };
+            Date = memory.Date.ToDateTime(TimeOnly.MinValue), Format = "d MMMM yyyy", IsEnabled = memory.IsFree, MinimumHeightRequest = 48 };
+        date.SetDynamicResource(DatePicker.TextColorProperty, "RevInk");
         editor = new Editor { Text = draft?.Text ?? memory.Text, Placeholder = JournalText.Get("JournalPrompt"), MaxLength = 2000,
-            AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 200, FontSize = 18, TextColor = JournalUi.Ink, BackgroundColor = Colors.Transparent };
+            AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 200, FontFamily = "Newsreader", FontSize = 18 };
+        JournalUi.StyleInput(title);
+        JournalUi.StyleInput(place);
+        JournalUi.StyleInput(editor);
 #if ANDROID
         // The native underline cuts across the paper cards on Android.
         foreach (var field in new Microsoft.Maui.Controls.View[] { title, place, editor })
@@ -143,30 +169,30 @@ public sealed class JournalMemoryPage : JournalScopedPage
         heading.VerticalOptions = LayoutOptions.Center;
         header.Add(heading);
         header.Add(JournalUi.Icon("action_delete.svg", JournalText.Get("JournalDiscardDraft"), DiscardAsync), 1);
-        header.Add(JournalUi.Icon("action_close.svg", JournalText.Get("JournalClose"), CloseAsync), 2);
+        header.Add(JournalUi.Icon("rev_close", JournalText.Get("JournalClose"), CloseAsync), 2);
         var body = new VerticalStackLayout { Padding = new Thickness(22, 18, 22, 28), Spacing = 18 };
         var dateField = new VerticalStackLayout { Spacing = 4, Children = { JournalUi.Text(JournalText.Get("JournalDate"), 12), date } };
         body.Add(dateField);
         if (memory.IsFree)
         {
-            body.Add(new Border { BackgroundColor = Color.FromArgb("#FFFCF8"), Stroke = Color.FromArgb("#E5DDD3"),
-                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = new CornerRadius(12) },
-                Padding = new Thickness(14, 6), Content = new VerticalStackLayout { Spacing = 2, Children = { title, place } } });
+            var fields = EditorialUi.Card(new VerticalStackLayout { Spacing = 2, Children = { title, place } });
+            fields.Padding = new Thickness(14, 6);
+            body.Add(fields);
             body.Add(JournalUi.Text(JournalText.Get("JournalActivityDraftNotice"), 12));
         }
         if (!memory.IsFree) body.Add(JournalUi.Text(JournalText.Title(memory), 28, true));
-        body.Add(new Border { BackgroundColor = Color.FromArgb("#FFFCF8"), Stroke = Color.FromArgb("#E5DDD3"),
-            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = new CornerRadius(12) },
-            Padding = new Thickness(18, 12), Content = editor });
+        var writingArea = EditorialUi.Card(editor);
+        writingArea.Padding = new Thickness(18, 12);
+        body.Add(writingArea);
         body.Add(counter); body.Add(photos);
         body.Add(JournalUi.Text(JournalText.Get("JournalStorageNotice"), 12));
         var tools = new Grid { ColumnSpacing = 8,
             ColumnDefinitions = memory.IsFree
                 ? [new(GridLength.Star), new(GridLength.Star), new(GridLength.Star)]
                 : [new(GridLength.Star), new(GridLength.Star)] };
-        tools.Add(JournalUi.Tool("journal_photo.svg", "JournalAddPhotos", AddPhotosAsync), 0);
-        if (memory.IsFree) tools.Add(JournalUi.Tool("journal_search.svg", "JournalFindDayActivity", FindDayActivityAsync), 1);
-        tools.Add(JournalUi.Tool("action_saved.svg", "JournalSave", SaveAsync, true), memory.IsFree ? 2 : 1);
+        tools.Add(JournalUi.Tool("rev_camera", "JournalAddPhotos", AddPhotosAsync), 0);
+        if (memory.IsFree) tools.Add(JournalUi.Tool("rev_search", "JournalFindDayActivity", FindDayActivityAsync), 1);
+        tools.Add(JournalUi.Tool("rev_check", "JournalSave", SaveAsync, true), memory.IsFree ? 2 : 1);
         retrySynchronization = JournalUi.Action("JournalSyncRetry", RetrySynchronizationAsync);
         retrySynchronization.IsVisible = false;
         retrySynchronization.LineBreakMode = LineBreakMode.WordWrap;
@@ -174,7 +200,7 @@ public sealed class JournalMemoryPage : JournalScopedPage
         conflictAction = JournalUi.Action("JournalCompare", ResolveAsync);
         var footer = new VerticalStackLayout { Padding = new Thickness(22, 8, 22, 16), Spacing = 8,
             Children = { status, retrySynchronization, tools } };
-        footer.BackgroundColor = Color.FromArgb("#FFFCF8");
+        footer.SetDynamicResource(BackgroundColorProperty, "RevCard");
         var grid = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)] };
         grid.Add(header); grid.Add(new ScrollView { Content = body }, 0, 1); grid.Add(footer, 0, 2); Content = grid;
         editor.TextChanged += (_, _) => Changed(); title.TextChanged += (_, _) => Changed(); place.TextChanged += (_, _) => Changed();
@@ -305,7 +331,7 @@ public sealed class JournalMemoryPage : JournalScopedPage
                 RowDefinitions = [new(new GridLength(100)), new(new GridLength(48))],
                 Margin = new Thickness(0, 0, 8, 8), VerticalOptions = LayoutOptions.Start };
             FlexLayout.SetAlignSelf(tile, Microsoft.Maui.Layouts.FlexAlignSelf.Start);
-            var image = JournalUi.Icon("journal_photo.svg", JournalText.Format("JournalPhotoNumber", i + 1, memory.Images.Length),
+            var image = JournalUi.Icon("rev_camera", JournalText.Format("JournalPhotoNumber", i + 1, memory.Images.Length),
                 () => Navigation.PushModalAsync(new JournalPhotoPage(scope, memory, index)));
             image.WidthRequest = 100; image.HeightRequest = 100; image.Padding = 0; image.Aspect = Aspect.AspectFill;
             if (bytes is not null) image.Source = ImageSource.FromStream(() => new MemoryStream(bytes));
@@ -313,13 +339,13 @@ public sealed class JournalMemoryPage : JournalScopedPage
                 StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = new CornerRadius(10) },
                 Content = image });
             var controls = new Grid { ColumnDefinitions = [new(new GridLength(48)), new(new GridLength(48))], ColumnSpacing = 4 };
-            var coverAction = JournalUi.Icon(photo.Id == memory.CoverId ? "expense_check.svg" : "journal_cover.svg",
+            var coverAction = JournalUi.Icon(photo.Id == memory.CoverId ? "rev_check" : "rev_bookmark",
                 JournalText.Get(photo.Id == memory.CoverId ? "JournalCover" : "JournalSetCover"), async () => {
                 if (busy || !store.IsCurrent(scope)) return;
                 busy = true;
                 try { memory = Snapshot() with { CoverId = photo.Id }; dirty = true; await PersistAsync(); await RenderPhotosAsync(); }
                 finally { FinishBusy(); } });
-            coverAction.BackgroundColor = photo.Id == memory.CoverId ? JournalUi.Ink : Colors.Transparent;
+            if (photo.Id == memory.CoverId) coverAction.SetDynamicResource(BackgroundColorProperty, "RevSoft");
             coverAction.CornerRadius = 12;
             controls.Add(coverAction);
             controls.Add(JournalUi.Icon("action_delete.svg", JournalText.Get("JournalRemovePhoto"), async () => {
@@ -346,7 +372,13 @@ public sealed class JournalMemoryPage : JournalScopedPage
             if (files.Count == 0 || !store.IsCurrent(scope)) return;
             memory = await store.AddDraftPhotosAsync(scope, Snapshot(), editor.Text ?? "", files);
             dirty = true; await PersistAsync(); await RenderPhotosAsync();
-        } finally { FinishBusy(); }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is PermissionException or UnauthorizedAccessException)
+        {
+            if (store.IsCurrent(scope)) status.Text = JournalText.Get("RevDiaryPhotoDenied");
+        }
+        finally { FinishBusy(); }
     }
     private async Task SaveAsync()
     {

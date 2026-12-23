@@ -40,7 +40,7 @@ public sealed class JournalReadingPage(JournalScope scope, JournalMemory origina
     private async Task LoadAsync()
     {
         var version = ++loadVersion;
-        BackgroundColor = JournalUi.Paper;
+        this.SetDynamicResource(BackgroundColorProperty, "RevBase");
         SafeAreaEdges = SafeAreaEdges.All;
         try
         {
@@ -59,12 +59,12 @@ public sealed class JournalReadingPage(JournalScope scope, JournalMemory origina
                 ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)] };
             var heading = new VerticalStackLayout { Spacing = 2 };
             var eyebrow = JournalUi.Text(JournalText.Get("JournalMemoryLabel"), 12);
-            eyebrow.TextColor = Color.FromArgb("#765831");
+            eyebrow.SetDynamicResource(Label.TextColorProperty, "RevMuted");
             heading.Add(eyebrow);
-            heading.Add(JournalUi.Text(memory.Date.ToString("d MMMM yyyy"), 14));
+            heading.Add(JournalUi.Text(memory.Date.ToString("d MMMM yyyy", JournalText.Culture), 14));
             header.Add(heading);
             if (memory.IsFree) header.Add(JournalUi.Icon("action_delete.svg", JournalText.Get("JournalDelete"), DeleteAsync), 1);
-            header.Add(JournalUi.Icon("action_close.svg", JournalText.Get("JournalClose"),
+            header.Add(JournalUi.Icon("rev_close", JournalText.Get("JournalClose"),
                 () => Navigation.PopModalAsync()), 2);
 
             var body = new VerticalStackLayout { Padding = new Thickness(22, 10, 22, 28), Spacing = 18 };
@@ -75,25 +75,26 @@ public sealed class JournalReadingPage(JournalScope scope, JournalMemory origina
                 && !string.Equals(memory.Title.Trim(), memory.City.Trim(), StringComparison.CurrentCultureIgnoreCase))
             {
                 var place = JournalUi.Text(memory.City, 15);
-                place.TextColor = Color.FromArgb("#765831");
-                body.Add(new Border { BackgroundColor = Color.FromArgb("#F0E8DE"),
-                    StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = new CornerRadius(12) },
-                    Padding = new Thickness(12, 7), HorizontalOptions = LayoutOptions.Start, Content = place });
+                place.SetDynamicResource(Label.TextColorProperty, "RevAccent");
+                var location = EditorialUi.Card(place);
+                location.Padding = new Thickness(12, 7);
+                location.HorizontalOptions = LayoutOptions.Start;
+                body.Add(location);
             }
 
             if (!string.IsNullOrWhiteSpace(memory.Text))
             {
                 var prose = JournalUi.Text(memory.Text, 18);
-                prose.TextColor = JournalUi.Ink;
+                prose.SetDynamicResource(Label.TextColorProperty, "RevInk");
+                prose.FontFamily = "Newsreader";
                 prose.LineHeight = 1.45;
                 var paper = new Grid { ColumnDefinitions = [new(new GridLength(3)), new(GridLength.Star)],
                     ColumnSpacing = 17 };
-                paper.Add(new BoxView { Color = Color.FromArgb("#D6C5AE"), WidthRequest = 3 });
+                var rule = new BoxView { WidthRequest = 3 };
+                rule.SetDynamicResource(BoxView.ColorProperty, "RevAccent");
+                paper.Add(rule);
                 paper.Add(prose, 1);
-                body.Add(new Border { BackgroundColor = Color.FromArgb("#FFFCF8"),
-                    Stroke = Color.FromArgb("#E5DDD3"),
-                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = new CornerRadius(12) },
-                    Padding = 20, Content = paper });
+                body.Add(EditorialUi.Card(paper, 20));
             }
             if (memory.Images.Length > 0)
             {
@@ -106,7 +107,7 @@ public sealed class JournalReadingPage(JournalScope scope, JournalMemory origina
                 {
                     var bytes = await store.PhotoAsync(scope, memory.Images[index].Id, true);
                     if (!CanDisplay(version)) return;
-                    var image = JournalUi.Icon("journal_photo.svg",
+                    var image = JournalUi.Icon("rev_camera",
                         $"{JournalText.Get("JournalOpenPhotos")} · {JournalText.Format("JournalPhotoNumber", index + 1, memory.Images.Length)}",
                         () => OpenPhotosAsync(index));
                     image.WidthRequest = 68; image.HeightRequest = 68; image.Padding = 0; image.Aspect = Aspect.AspectFill;
@@ -124,7 +125,8 @@ public sealed class JournalReadingPage(JournalScope scope, JournalMemory origina
                     var firstHiddenIndex = JournalEntries.PhotoPreviewIndices(memory, 4)[3];
                     var more = EditorialUi.Button($"+{remaining}", () => OpenPhotosAsync(firstHiddenIndex));
                     more.WidthRequest = 68; more.HeightRequest = 68; more.Padding = 0; more.FontSize = 20;
-                    more.CornerRadius = 10; more.BackgroundColor = Color.FromArgb("#F0E8DE");
+                    more.CornerRadius = 10;
+                    more.SetDynamicResource(BackgroundColorProperty, "RevSoft");
                     more.Margin = new Thickness(0, 0, 8, 8);
                     SemanticProperties.SetDescription(more, JournalText.Format(remaining == 1 ? "JournalMorePhoto" : "JournalMorePhotos", remaining));
                     FlexLayout.SetAlignSelf(more, Microsoft.Maui.Layouts.FlexAlignSelf.Start);
@@ -133,7 +135,7 @@ public sealed class JournalReadingPage(JournalScope scope, JournalMemory origina
                 body.Add(gallery);
             }
             synchronizationStatus = JournalUi.Text("", 13);
-            synchronizationStatus.TextColor = EditorialUi.Muted;
+            synchronizationStatus.SetDynamicResource(Label.TextColorProperty, "RevMuted");
             retrySynchronization = EditorialUi.Button(JournalText.Get("JournalSyncRetry"), RetrySynchronizationAsync);
             retrySynchronization.LineBreakMode = LineBreakMode.WordWrap;
             SemanticProperties.SetDescription(retrySynchronization, JournalText.Get("JournalSyncRetry"));
@@ -147,11 +149,11 @@ public sealed class JournalReadingPage(JournalScope scope, JournalMemory origina
                 ColumnDefinitions = item is null
                     ? [new(GridLength.Star), new(GridLength.Star)]
                     : [new(GridLength.Star), new(GridLength.Star), new(GridLength.Star)] };
-            actions.Add(JournalUi.Tool("action_edit.svg", "JournalEdit",
+            actions.Add(JournalUi.Tool("rev_pencil", "JournalEdit",
                 EditAsync), 0);
-            actions.Add(JournalUi.Tool("journal_photo.svg", "JournalAddPhotos",
+            actions.Add(JournalUi.Tool("rev_camera", "JournalAddPhotos",
                 AddPhotosAsync), 1);
-            if (item is not null) actions.Add(JournalUi.Tool("tab_trip.svg", "JournalActivity", OpenActivityAsync), 2);
+            if (item is not null) actions.Add(JournalUi.Tool("rev_calendar", "JournalActivity", OpenActivityAsync), 2);
 
             var layout = new Grid { RowDefinitions = [new(GridLength.Auto),
                 new(GridLength.Star), new(GridLength.Auto)] };
@@ -171,7 +173,7 @@ public sealed class JournalReadingPage(JournalScope scope, JournalMemory origina
             if (!CanDisplay(version)) return;
             var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
             header.Add(EditorialUi.Heading(JournalText.Get("JournalMemoryLabel")));
-            header.Add(EditorialUi.Icon("action_close.svg", JournalText.Get("JournalClose"),
+            header.Add(JournalUi.Icon("rev_close", JournalText.Get("JournalClose"),
                 () => Navigation.PopModalAsync()), 1);
             Content = new ScrollView { Content = new VerticalStackLayout
             {

@@ -3,116 +3,99 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:pages="clr-namespace:TravelCompanion.Mobile.Pages"
  xmlns:vm="clr-namespace:TravelCompanion.Mobile.ViewModels" xmlns:services="clr-namespace:TravelCompanion.Mobile.Services" x:Class="TravelCompanion.Mobile.Pages.DayPlanProposalPage"
  x:Name="ProposalRoot" x:DataType="vm:DayPlannerViewModel" Shell.NavBarIsVisible="False" Shell.TabBarIsVisible="False"
- BackgroundColor="{StaticResource Mist}" SafeAreaEdges="All">
+ BackgroundColor="{DynamicResource RevBase}" SafeAreaEdges="All">
  <Grid Padding="24,8,24,16" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
-  <Grid ColumnDefinitions="48,*,48" ColumnSpacing="8">
-    <ImageButton Source="planner_back.svg" Clicked="OnBackClicked" Style="{StaticResource EditorialIconButton}" SemanticProperties.Description="{Binding BackLabel}"/>
-    <Label Grid.Column="1" Text="{Binding ResultTitle}" Style="{StaticResource EditorialHeading}" FontSize="25" VerticalTextAlignment="Center"/>
-    <ImageButton Grid.Column="2" Source="itinerary_menu.svg" Clicked="OnMenuClicked" Style="{StaticResource EditorialIconButton}"
-        SemanticProperties.Description="{Binding [UxMoreActions], Source={x:Static services:LocalizationResourceManager.Instance}}" IsEnabled="{Binding IsNotBusy}"/>
-  </Grid>
-  <Label x:Name="PlannerError" Grid.Row="1" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" TextColor="#9A493F" FontSize="14" LineBreakMode="WordWrap"/>
-  <CollectionView Grid.Row="2" ItemsSource="{Binding Days}" IsGrouped="True" SelectionMode="None">
-   <CollectionView.Header>
-    <VerticalStackLayout Padding="0,4,0,8" Spacing="10">
-     <Label Text="{Binding Destination}" FontSize="14" TextColor="{StaticResource EditorialAccentText}"/>
-     <Label Text="{Binding ResultSummary}" FontSize="13" TextColor="{StaticResource Muted}" LineBreakMode="WordWrap"/>
-     <Label Text="{Binding ResultIntro}" Style="{StaticResource EditorialBody}"/>
-     <Label Text="{Binding ResultExistingPlansSummary}" IsVisible="{Binding HasResultExistingPlansSummary}" FontSize="13" TextColor="{StaticResource EditorialMuted}" LineBreakMode="WordWrap"/>
-     <Label Text="{Binding UnavailableDays}" IsVisible="{Binding HasUnavailableDays}" FontSize="13" TextColor="{StaticResource Muted}"/>
-     <Label Text="{Binding SelectionNotice}" FontSize="13" TextColor="{StaticResource Muted}">
-      <Label.Triggers>
-       <DataTrigger TargetType="Label" Binding="{Binding ShowComparison}" Value="True">
-        <Setter Property="IsVisible" Value="False"/>
-       </DataTrigger>
-      </Label.Triggers>
-     </Label>
-     <Label Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}" TextColor="#49634D" FontSize="14"/>
+    <Grid ColumnDefinitions="48,*,48" ColumnSpacing="8">
+      <ImageButton Source="{AppThemeBinding Light=rev_back.png, Dark=rev_back_night.png}" Clicked="OnBackClicked" WidthRequest="48" HeightRequest="48" CornerRadius="24" Padding="13" BackgroundColor="{DynamicResource RevCard}" SemanticProperties.Description="{Binding BackLabel}"/>
+      <ImageButton Grid.Column="2" Source="itinerary_menu.svg" Clicked="OnMenuClicked" Style="{StaticResource EditorialIconButton}"
+                   SemanticProperties.Description="{Binding [UxMoreActions], Source={x:Static services:LocalizationResourceManager.Instance}}" IsEnabled="{Binding IsNotBusy}"/>
+    </Grid>
+    <Label x:Name="PlannerError" Grid.Row="1" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" Style="{StaticResource RevData}" TextColor="{DynamicResource RevError}" />
+    <CollectionView Grid.Row="2" ItemsSource="{Binding FocusedDay}" SelectionMode="None">
+      <CollectionView.Header>
+        <VerticalStackLayout Padding="0,0,0,12" Spacing="6">
+          <Label Text="{Binding FocusedHeading}" Style="{StaticResource RevLabel}" TextColor="{DynamicResource RevAccent}" />
+          <Label Text="{Binding [RevPlanTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevTitle}" />
+          <Label Text="{Binding FocusedSummary}" Style="{StaticResource RevBody}" />
+          <Label Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}" Style="{StaticResource RevData}" TextColor="{DynamicResource RevReady}" />
+          <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never" IsVisible="{Binding CanSwitchDay}" Margin="0,10,0,0">
+            <HorizontalStackLayout Spacing="12" BindableLayout.ItemsSource="{Binding Days}">
+              <BindableLayout.ItemTemplate>
+                <DataTemplate x:DataType="vm:PlannerDayGroup">
+                  <Button Text="{Binding DayLabel}" SemanticProperties.Description="{Binding Heading}"
+                          MinimumWidthRequest="54" MinimumHeightRequest="64" Style="{StaticResource RevTextButton}" TextTransform="None"
+                          FontFamily="OutfitLight" CharacterSpacing="0" FontSize="16" CornerRadius="18"
+                          Command="{Binding FocusDayCommand, Source={RelativeSource AncestorType={x:Type vm:DayPlannerViewModel}}, x:DataType=vm:DayPlannerViewModel}" CommandParameter="{Binding .}">
+                    <Button.Triggers>
+                      <DataTrigger TargetType="Button" Binding="{Binding IsFocused}" Value="True">
+                        <Setter Property="BackgroundColor" Value="{DynamicResource RevAction}" />
+                        <Setter Property="TextColor" Value="{DynamicResource RevActionText}" />
+                        <Setter Property="SemanticProperties.Hint" Value="{Binding [UxCurrentSection], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                      </DataTrigger>
+                      <DataTrigger TargetType="Button" Binding="{Binding IsFocused}" Value="False">
+                        <Setter Property="BackgroundColor" Value="Transparent" />
+                        <Setter Property="TextColor" Value="{DynamicResource RevInk}" />
+                      </DataTrigger>
+                    </Button.Triggers>
+                  </Button>
+                </DataTemplate>
+              </BindableLayout.ItemTemplate>
+            </HorizontalStackLayout>
+          </ScrollView>
      <VerticalStackLayout IsVisible="{Binding ShowComparison}" Spacing="12">
-      <Label Text="{Binding CompareLabel}" FontFamily="serif" FontSize="24" TextColor="{StaticResource Ink}" SemanticProperties.HeadingLevel="Level2"/>
+      <Label Text="{Binding CompareLabel}" FontFamily="Newsreader" FontSize="24" TextColor="{DynamicResource RevInk}" SemanticProperties.HeadingLevel="Level2"/>
       <Border Style="{StaticResource EditorialCard}">
        <VerticalStackLayout Spacing="10">
-        <Label Text="{Binding PreviousOptionLabel}" FontSize="16" TextColor="{StaticResource Ink}"/>
+        <Label Text="{Binding PreviousOptionLabel}" FontSize="16" TextColor="{DynamicResource RevInk}"/>
         <Label Text="{Binding PreviousPreview}" Style="{StaticResource EditorialBody}"/>
        </VerticalStackLayout>
       </Border>
       <Border Style="{StaticResource EditorialCard}">
        <VerticalStackLayout Spacing="10">
-        <Label Text="{Binding CurrentOptionLabel}" FontSize="16" TextColor="{StaticResource Ink}"/>
+        <Label Text="{Binding CurrentOptionLabel}" FontSize="16" TextColor="{DynamicResource RevInk}"/>
         <Label Text="{Binding CurrentPreview}" Style="{StaticResource EditorialBody}"/>
        </VerticalStackLayout>
       </Border>
      </VerticalStackLayout>
-    </VerticalStackLayout>
-   </CollectionView.Header>
-   <CollectionView.GroupHeaderTemplate>
-    <DataTemplate x:DataType="vm:PlannerDayGroup">
-     <VerticalStackLayout Padding="0,20,0,12" Spacing="5">
-      <Grid ColumnDefinitions="*,48">
-       <VerticalStackLayout Spacing="4">
-        <Label Text="{Binding Title}" FontFamily="serif" FontSize="22" TextColor="{StaticResource Ink}" SemanticProperties.HeadingLevel="Level2"/>
-        <Label Text="{Binding Cities}" FontSize="13" TextColor="{StaticResource EditorialAccentText}"/>
-       </VerticalStackLayout>
-       <ImageButton Grid.Column="1" Source="planner_select.svg" Command="{Binding BindingContext.SelectDayCommand, Source={x:Reference ProposalRoot}}" CommandParameter="{Binding .}" Style="{StaticResource EditorialIconButton}" SemanticProperties.Description="{Binding SelectLabel}" IsEnabled="{Binding BindingContext.CanSelect, Source={x:Reference ProposalRoot}}"/>
-      </Grid>
-      <Label Text="{Binding EmptyMessage}" FontSize="12" TextColor="{StaticResource Muted}"/>
-     </VerticalStackLayout>
-    </DataTemplate>
-   </CollectionView.GroupHeaderTemplate>
-   <CollectionView.ItemTemplate>
-    <DataTemplate x:DataType="vm:PlannerStopRow">
-     <Border Style="{StaticResource EditorialCard}" Padding="12" Margin="0,0,0,10">
-      <Grid ColumnDefinitions="48,*,48" ColumnSpacing="8">
-       <CheckBox IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanSelectRow}" MinimumHeightRequest="48" MinimumWidthRequest="48" SemanticProperties.Description="{Binding SelectDescription}" VerticalOptions="Start">
-        <CheckBox.Triggers>
-         <DataTrigger TargetType="CheckBox" Binding="{Binding BindingContext.CanSelect, Source={x:Reference ProposalRoot}}" Value="False">
-          <Setter Property="IsEnabled" Value="False"/>
-         </DataTrigger>
-        </CheckBox.Triggers>
-       </CheckBox>
-       <VerticalStackLayout Grid.Column="1" Spacing="6">
-        <Label Text="{Binding Moment}" FontSize="11" TextColor="{StaticResource EditorialAccentText}"/>
-        <Label Text="{Binding Title}" FontFamily="serif" FontSize="21" TextColor="{StaticResource Ink}"/>
-        <Label Text="{Binding Place}" IsVisible="{Binding HasPlace}" FontSize="13" TextColor="{StaticResource EditorialMuted}" LineBreakMode="WordWrap"/>
-        <Label Text="{Binding Reason}" FontSize="13" TextColor="{StaticResource Muted}"/>
-        <Label Text="{Binding Warnings}" IsVisible="{Binding HasWarnings}" FontSize="12" TextColor="#9A693F"/>
-        <Label Text="{Binding SavedLabel}" IsVisible="{Binding IsSaved}" TextColor="#49634D" FontSize="12"/>
-        <Label Text="{Binding ReplacingLabel}" IsVisible="{Binding IsReplacing}" TextColor="{StaticResource EditorialMuted}" FontSize="12"/>
-        <Label Text="{Binding ReplacementNotice}" IsVisible="{Binding HasReplacementNotice}" TextColor="{StaticResource EditorialMuted}" FontSize="12" LineBreakMode="WordWrap"/>
-       </VerticalStackLayout>
-       <VerticalStackLayout Grid.Column="2" Spacing="6" VerticalOptions="Start">
-        <ImageButton Source="action_info.svg" Command="{Binding BindingContext.OpenStopCommand, Source={x:Reference ProposalRoot}}"
-         CommandParameter="{Binding .}" Style="{StaticResource EditorialIconButton}" SemanticProperties.Description="{Binding OpenDescription}"/>
-        <Grid WidthRequest="48" HeightRequest="48">
-         <Grid.Triggers>
-          <DataTrigger TargetType="Grid" Binding="{Binding IsSaved}" Value="True">
-           <Setter Property="IsVisible" Value="False"/>
-          </DataTrigger>
-         </Grid.Triggers>
-         <ImageButton Source="action_alternative.svg"
-          Command="{Binding BindingContext.ReplaceStopCommand, Source={x:Reference ProposalRoot}}" CommandParameter="{Binding .}"
-          IsEnabled="{Binding CanReplaceRow}" Style="{StaticResource EditorialIconButton}"
-          SemanticProperties.Description="{Binding ReplaceDescription}">
-          <ImageButton.Triggers>
-           <DataTrigger TargetType="ImageButton" Binding="{Binding IsReplacing}" Value="True">
-            <Setter Property="IsVisible" Value="False"/>
-           </DataTrigger>
-           <DataTrigger TargetType="ImageButton" Binding="{Binding BindingContext.IsBusy, Source={x:Reference ProposalRoot}}" Value="True">
-            <Setter Property="IsEnabled" Value="False"/>
-           </DataTrigger>
-          </ImageButton.Triggers>
-         </ImageButton>
-         <ActivityIndicator IsRunning="{Binding IsReplacing}" IsVisible="{Binding IsReplacing}"
-          WidthRequest="24" HeightRequest="24" Color="{StaticResource Gold}"/>
-        </Grid>
-       </VerticalStackLayout>
-      </Grid>
-     </Border>
-    </DataTemplate>
-   </CollectionView.ItemTemplate>
-  </CollectionView>
+        </VerticalStackLayout>
+      </CollectionView.Header>
+      <CollectionView.ItemTemplate>
+        <DataTemplate x:DataType="vm:PlannerStopRow">
+          <VerticalStackLayout Spacing="6" Padding="0,0,0,8">
+            <Grid ColumnDefinitions="1,*" ColumnSpacing="10" Margin="20,0" IsVisible="{Binding HasWalk}">
+              <BoxView Color="{DynamicResource RevLine}" WidthRequest="1"/>
+              <Label Grid.Column="1" Text="{Binding Walk}" Style="{StaticResource RevData}" />
+            </Grid>
+            <Border BackgroundColor="{DynamicResource RevCard}" StrokeShape="RoundRectangle 20" StrokeThickness="0" Padding="18,12,10,6">
+              <Grid ColumnDefinitions="*,48" ColumnSpacing="6">
+                <VerticalStackLayout Spacing="4">
+                  <Label Text="{Binding Period}" TextColor="{DynamicResource RevAccent}" Style="{StaticResource RevLabel}" />
+                  <Label Text="{Binding Title}" Style="{StaticResource RevRow}" SemanticProperties.HeadingLevel="Level2" />
+                  <Label Text="{Binding Description}" Style="{StaticResource RevBody}" LineHeight="1.25" TextColor="{DynamicResource RevMuted}" />
+                  <Label Text="{Binding Warnings}" IsVisible="{Binding HasWarnings}" Style="{StaticResource RevData}" TextColor="{DynamicResource RevAccent}" />
+                  <Label Text="{Binding SavedLabel}" IsVisible="{Binding IsSaved}" Style="{StaticResource RevData}" TextColor="{DynamicResource RevReady}" />
+                  <Label Text="{Binding ReplacingLabel}" IsVisible="{Binding IsReplacing}" Style="{StaticResource RevData}" />
+                  <Label Text="{Binding ReplacementNotice}" IsVisible="{Binding HasReplacementNotice}" Style="{StaticResource RevData}" />
+                  <Button Text="{Binding [RevPlanChange], Source={x:Static services:LocalizationResourceManager.Instance}}" IsEnabled="{Binding CanReplaceRow}" HorizontalOptions="Start" TextTransform="None"
+                          Style="{StaticResource RevTextButton}" CharacterSpacing="0" Padding="0,6" IsVisible="{Binding CanReplaceRow}"
+                          Command="{Binding ReplaceStopCommand, Source={RelativeSource AncestorType={x:Type vm:DayPlannerViewModel}}, x:DataType=vm:DayPlannerViewModel}"
+                          CommandParameter="{Binding .}" SemanticProperties.Description="{Binding ReplaceDescription}" />
+                </VerticalStackLayout>
+                <VerticalStackLayout Grid.Column="1" Spacing="4">
+                  <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" IsEnabled="{Binding CanSelectRow}" Color="{DynamicResource RevAction}"
+                            MinimumHeightRequest="48" MinimumWidthRequest="48" SemanticProperties.Description="{Binding SelectDescription}" />
+                  <ImageButton Source="{AppThemeBinding Light=rev_chevron.png, Dark=rev_chevron_night.png}" BackgroundColor="Transparent" WidthRequest="48" HeightRequest="48" Padding="14"
+                               Command="{Binding OpenStopCommand, Source={RelativeSource AncestorType={x:Type vm:DayPlannerViewModel}}, x:DataType=vm:DayPlannerViewModel}"
+                               CommandParameter="{Binding .}" SemanticProperties.Description="{Binding OpenDescription}"/>
+                </VerticalStackLayout>
+              </Grid>
+            </Border>
+          </VerticalStackLayout>
+        </DataTemplate>
+      </CollectionView.ItemTemplate>
+    </CollectionView>
   <VerticalStackLayout Grid.Row="3" Spacing="8">
-   <Label Text="{Binding ApplyBlockedReason}" IsVisible="{Binding HasApplyBlockedReason}" TextColor="{StaticResource EditorialMuted}" FontSize="13" LineBreakMode="WordWrap"/>
+   <Label Text="{Binding ApplyBlockedReason}" IsVisible="{Binding HasApplyBlockedReason}" TextColor="{DynamicResource RevMuted}" FontSize="13" LineBreakMode="WordWrap"/>
    <VerticalStackLayout IsVisible="{Binding ShowComparison}" Spacing="8">
     <Button Text="{Binding ChoosePreviousLabel}" Command="{Binding ChoosePreviousCommand}"
             IsEnabled="{Binding CanCompare}" Style="{StaticResource EditorialPrimaryButton}"
@@ -126,7 +109,7 @@
            Style="{StaticResource EditorialSecondaryButton}" MinimumHeightRequest="48" MinimumWidthRequest="48"/>
    <Grid ColumnDefinitions="24,*,Auto" ColumnSpacing="8" IsVisible="{Binding IsBusy}">
     <ActivityIndicator IsRunning="{Binding IsBusy}" WidthRequest="24"/>
-    <Label Grid.Column="1" Text="{Binding BusyMessage}" FontSize="13" TextColor="{StaticResource Muted}" VerticalTextAlignment="Center" LineBreakMode="WordWrap"/>
+    <Label Grid.Column="1" Text="{Binding BusyMessage}" FontSize="13" TextColor="{DynamicResource RevMuted}" VerticalTextAlignment="Center" LineBreakMode="WordWrap"/>
     <Button LineBreakMode="WordWrap" Grid.Column="2" Text="{Binding CancelLabel}" Command="{Binding CancelCommand}" Style="{StaticResource EditorialSecondaryButton}" FontSize="13" Padding="8,10"/>
    </Grid>
    <Button LineBreakMode="WordWrap" Text="{Binding ApplyLabel}" Command="{Binding ApplyCommand}" IsEnabled="{Binding CanApply}" IsVisible="{Binding ShowApply}" Style="{StaticResource EditorialPrimaryButton}"/>

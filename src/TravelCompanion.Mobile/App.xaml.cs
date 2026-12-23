@@ -25,12 +25,28 @@ public partial class App : Application
                 AllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - cleanupAllocation });
         }
         InitializeComponent();
-		UserAppTheme = AppTheme.Light;
+        ApplyAppearance(Services.TripAppearance.Resolve(Services.TripAppearance.Mode, DateTimeOffset.UtcNow, null));
 	}
+
+    internal void ApplyAppearance(Services.TripAppearancePlan plan)
+    {
+        UserAppTheme = plan.IsNight ? AppTheme.Dark : AppTheme.Light;
+        Services.RevampPalette.Apply(this, UserAppTheme);
+#if ANDROID
+        // Android edge-to-edge uses the app's background under the system bars.
+        if (Platform.CurrentActivity?.Window is { } window &&
+            AndroidX.Core.View.WindowCompat.GetInsetsController(window, window.DecorView) is { } bars)
+        {
+            bars.AppearanceLightStatusBars = !plan.IsNight;
+            bars.AppearanceLightNavigationBars = !plan.IsNight;
+        }
+#endif
+    }
 
 	protected override Window CreateWindow(IActivationState? activationState)
 	{
 		var window = new Window(new AppShell());
+        Services.TripAppearanceWindow.Attach(this, window, MauiProgram.Services);
         window.Created += (_, _) => Services.ClientDiagnostics.Record("window_created");
         window.Deactivated += (_, _) => Services.ClientDiagnostics.Record("window_deactivated");
         window.Stopped += (_, _) => Services.ClientDiagnostics.Record("window_stopped");

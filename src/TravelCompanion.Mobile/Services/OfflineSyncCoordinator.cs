@@ -30,16 +30,22 @@ public sealed class OfflineSyncCoordinator(
 
         _started = true;
         Connectivity.Current.ConnectivityChanged += OnConnectivityChanged;
+        sessionService.SyncRequested += (_, _) => _ = RefreshSessionSafelyAsync();
         TriggerSynchronize();
     }
 
     public void TriggerSynchronize() => _ = SynchronizeSafelyAsync();
 
-    public async Task<OfflineMutationReplayResult> SynchronizeAsync(
-        CancellationToken cancellationToken = default)
+    public Task<OfflineMutationReplayResult> SynchronizeAsync(CancellationToken cancellationToken = default) =>
+        SynchronizeCoreAsync(force: false, cancellationToken);
+
+    private async Task<OfflineMutationReplayResult> SynchronizeCoreAsync(bool force, CancellationToken cancellationToken)
     {
         if (!await _syncLock.WaitAsync(0, cancellationToken).ConfigureAwait(false))
         {
+            // A normal replay may reuse a recent check. A reconnect or activation
+            // must still revalidate settings, without replaying the queue twice.
+            if (force) await RefreshSettingsAsync(cancellationToken).ConfigureAwait(false);
             return new OfflineMutationReplayResult(0, 0, 0);
         }
 
@@ -65,7 +71,7 @@ public sealed class OfflineSyncCoordinator(
                 await expenseStore.ReplayPendingAsync(cancellationToken).ConfigureAwait(false);
             if (sessionService.CurrentTripId.HasValue)
                 await journalStore.ReplayPendingAsync(cancellationToken).ConfigureAwait(false);
-            await SynchronizeVersionsAsync(token, force: false, cancellationToken).ConfigureAwait(false);
+            await SynchronizeVersionsAsync(token, force, cancellationToken).ConfigureAwait(false);
             await favorites.ReplayAsync(cancellationToken).ConfigureAwait(false);
             await PublishPendingCountAsync(cancellationToken).ConfigureAwait(false);
             return result;
@@ -76,24 +82,47 @@ public sealed class OfflineSyncCoordinator(
         }
     }
 
-    public async Task SynchronizeVersionsAsync(
+    public async Task<bool> RefreshSettingsAsync(CancellationToken cancellationToken = default)
+    {
+        if (!sessionService.HasSession || Connectivity.Current.NetworkAccess != NetworkAccess.Internet) return false;
+        var version = sessionService.ContextVersion;
+        var token = await sessionService.GetTokenAsync().ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(token) || version != sessionService.ContextVersion) return false;
+        return await SynchronizeVersionsCoreAsync(token, force: true, cancellationToken).ConfigureAwait(false)
+            && sessionService.HasFeatureSettings;
+    }
+
+    public Task SynchronizeVersionsAsync(
         string token,
         bool force,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        SynchronizeVersionsCoreAsync(token, force, cancellationToken);
+
+    private async Task<bool> SynchronizeVersionsCoreAsync(string token, bool force, CancellationToken cancellationToken)
     {
         var context = sessionService.ContextVersion;
+        var denials = sessionService.AccessDenials;
         var user = sessionService.CurrentUserId;
         var trip = sessionService.CurrentTripId;
-        bool IsCurrent() => sessionService.ContextVersion == context && sessionService.HasKnownValidAccess
+        bool IsCurrent() => sessionService.ContextVersion == context && sessionService.AccessDenials == denials
+            && sessionService.HasSession && sessionService.HasKnownValidAccess
             && sessionService.CurrentUserId == user && sessionService.CurrentTripId == trip;
 
-        var comparison = await syncStateStore.CheckAsync(force, cancellationToken).ConfigureAwait(false);
-        if (comparison is null) return;
-        // Applying a trial advances ContextVersion. Rebind only the same authenticated session.
-        if (comparison.Current.TrialAccess?.IsTrial == true && sessionService.ContextVersion == context + 1)
-            context++;
-        if (!IsCurrent() || await sessionService.GetTokenAsync().ConfigureAwait(false) != token || !IsCurrent()) return;
+        var check = await syncStateStore.CheckWithStatusAsync(force, cancellationToken).ConfigureAwait(false);
+        if (check is null) return false;
+        var comparison = check.Comparison;
+        // Only a changed trial can advance this check's version. Never adopt an
+        // unrelated context change that arrived after the check was applied.
+        if (comparison.Current.TrialAccess?.IsTrial == true && check.ContextVersion == context + 1)
+            context = check.ContextVersion;
+        if (!IsCurrent() || await sessionService.GetTokenAsync().ConfigureAwait(false) != token || !IsCurrent()) return false;
+        await ApplyVersionsAsync(token, comparison, context, IsCurrent, cancellationToken).ConfigureAwait(false);
+        return check.Revalidated && IsCurrent();
+    }
 
+    private async Task ApplyVersionsAsync(string token, MobileSyncComparison comparison, long context,
+        Func<bool> IsCurrent, CancellationToken cancellationToken)
+    {
         var pending = await bootstrapStore.NeedsItineraryAsync(comparison.Current, cancellationToken).ConfigureAwait(false);
         if (!IsCurrent()) return;
         comparison = comparison with { ItineraryChanged = pending };
@@ -192,11 +221,17 @@ public sealed class OfflineSyncCoordinator(
     {
         try
         {
-            await SynchronizeAsync().ConfigureAwait(false);
+            await SynchronizeCoreAsync(force: true, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Offline mutation synchronization failed.");
         }
+    }
+
+    private async Task RefreshSessionSafelyAsync()
+    {
+        try { await RefreshSettingsAsync().ConfigureAwait(false); }
+        catch (Exception exception) { logger.LogWarning(exception, "Session settings synchronization failed."); }
     }
 }

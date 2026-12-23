@@ -5,7 +5,19 @@ namespace TravelCompanion.Shared;
 public static class ItineraryRoutePolicy
 {
     public static bool HasCoordinatesOrPlace(ScheduleItemDto item) =>
-        !string.IsNullOrWhiteSpace(item.ProviderPlaceId) || item.Latitude.HasValue && item.Longitude.HasValue;
+        !string.IsNullOrWhiteSpace(item.ProviderPlaceId)
+        || item.Latitude is >= -90 and <= 90 && item.Longitude is >= -180 and <= 180;
+
+    // Same stops and order as DayAgenda. A missing location does not erase a stop
+    // or make a different activity the origin of this leg.
+    public static ScheduleItemDto? PreviousForMap(IEnumerable<ScheduleItemDto> items, ScheduleItemDto destination) =>
+        items.Where(item => item.Id != destination.Id && (item.Date == destination.Date
+                || item.Type != ReservationType.Lodging && item.Date < destination.Date && item.EndsOn >= destination.Date))
+            .DistinctBy(item => item.Id)
+            .Append(destination)
+            .OrderBy(item => item.Date).ThenBy(item => item.StartsAt).ThenBy(item => item.SortOrder).ThenBy(item => item.Id)
+            .TakeWhile(item => item.Id != destination.Id)
+            .LastOrDefault();
 
     public static bool TryBounds(ScheduleItemDto item, string tripZoneId,
         out DateTimeOffset start, out DateTimeOffset end)

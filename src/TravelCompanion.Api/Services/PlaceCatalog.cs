@@ -42,6 +42,10 @@ public sealed record PlaceCatalog(IReadOnlyList<Recommendation> Places, IReadOnl
 {
     public static readonly PlaceCatalog Empty = new([], new HashSet<string>(), 0);
 
+    public static string? StablePlaceId(Recommendation? place) =>
+        place is { IsCatalogArchived: false, ProviderPlaceId: { Length: > 0 and <= 160 } placeId }
+            && PlaceSelection.IdFor(placeId) == place.Id ? placeId : null;
+
     public static async Task<PlaceCatalog> ReadAsync(TravelCompanionDbContext db, IPlaceSource? source, CancellationToken ct)
     {
         if (source is null)

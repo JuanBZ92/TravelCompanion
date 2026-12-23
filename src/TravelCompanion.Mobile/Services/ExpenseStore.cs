@@ -8,6 +8,8 @@ public sealed record ExpenseBook(ExpenseSettingsDto Settings, List<LocalExpense>
     string TimeZoneId = "Asia/Tokyo", ExpenseActivityDto[]? Activities = null,
     SaveExpenseSettingsRequest? PendingSettings = null, bool SettingsConflict = false, string LastCurrency = "JPY");
 
+internal enum ExpenseSyncStatus { LocalOnly, Busy, Synced, Offline, Denied }
+
 public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService sessions, TravelCompanionApiClient api)
 {
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -31,7 +33,11 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
     public void DenyPremium(JournalScope scope)
     {
         lock (premiumLock)
-            if (IsCurrent(scope)) Preferences.Default.Set(DenialKey(scope), Guid.NewGuid().ToString("N"));
+        {
+            if (!IsCurrent(scope)) return;
+            Preferences.Default.Set(DenialKey(scope), Guid.NewGuid().ToString("N"));
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     public async Task DeleteAccountAsync(Guid user)
@@ -64,8 +70,29 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
     {
         Check(scope);
         var book = (await cache.GetAsync<ExpenseBook>(Key(scope)))?.Value ?? new(new("EUR", null, 0, Guid.Empty), []);
-        Check(scope); return book.HasPremium && Denial(scope).Length > 0 ? book with { HasPremium = false } : book;
+        Check(scope);
+        if (book.Items.Any(x => !x.Value.Deleted && x.Value.Currency == book.Settings.Currency
+            && (x.Value.Rate is null || x.Pending?.CachedRate?.Source == "identity")))
+            book = book with { Items = book.Items.Select(x => RestoreIdentity(x, book.Settings.Currency)).ToList() };
+        return book.HasPremium && Denial(scope).Length > 0 ? book with { HasPremium = false } : book;
     }
+
+    private static LocalExpense RestoreIdentity(LocalExpense entry, string currency)
+    {
+        var value = entry.Value;
+        if (value.Deleted || value.Currency != currency || entry.Conflict) return entry;
+        // Previously a quote-only retry could enqueue "identity" as a provider quote. The API
+        // rejects that source. Drop only the generated request for an already-saved, unchanged item.
+        if (entry.Pending is { CachedRate: { Source: "identity", Rate: 1m } quote, ManualRate: null, Deleted: false } retry
+            && quote.Currency == currency && quote.BaseCurrency == currency && value.Rate is null
+            && value.Revision > 0 && retry.ExpectedRevision == value.Revision
+            && retry.Amount == value.Amount && retry.Currency == value.Currency && retry.Date == value.Date
+            && retry.ActivityId == value.ActivityId && retry.Category == value.Category && retry.Concept == value.Concept)
+            entry = entry with { Pending = null, NeedsEdit = false };
+        if (entry.NeedsEdit || entry.Pending is { ManualRate: not null } or { CachedRate: not null }) return entry;
+        return entry with { Value = ExpenseSummary.InCurrency(value, currency) };
+    }
+
     private async Task Write(JournalScope scope, ExpenseBook book)
     { Check(scope); await cache.SaveAsync(Key(scope), book); Check(scope); Changed?.Invoke(this, EventArgs.Empty); }
 
@@ -100,12 +127,30 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
         {
             var book = await ReadAsync(scope);
             var request = new SaveExpenseSettingsRequest(currency, budget, settings.Revision, Guid.NewGuid());
-            if (currency != book.Settings.Currency && book.Items.Count > 0)
+            if (currency != ExpenseSummary.Effective(book).Settings.Currency && book.Items.Count > 0)
             {
-                if (book.Items.Any(x => x.Pending is not null) || book.PendingSettings is not null)
+                // A new unconverted local expense in the chosen currency can be sent after
+                // settings are acknowledged. Existing edits still need their original revision.
+                if (book.Items.Any(x => x.Pending is { } edit && (x.Conflict || x.NeedsEdit || edit.Deleted
+                        || edit.ExpectedRevision != 0 || edit.Currency != currency || x.Value.Rate is not null
+                        || edit.ManualRate is not null || edit.CachedRate is not null))
+                    || book.PendingSettings is not null)
                     throw new InvalidOperationException(LocalizationResourceManager.Instance["UxExpensePendingCurrencyChange"]);
             }
             await Write(scope, book with { PendingSettings = request, SettingsConflict = false });
+        }
+        finally { gate.Release(); }
+    }
+    internal async Task InitializeCurrencyAsync(JournalScope scope)
+    {
+        await gate.WaitAsync();
+        try
+        {
+            var book = await ReadAsync(scope);
+            if (book.Items.Count != 0 || book.PendingSettings is not null || book.SettingsConflict
+                || book.Settings.Revision != 0 || book.Settings.MutationId != Guid.Empty
+                || book.Settings.Budget.HasValue || book.Settings.Currency == "JPY") return;
+            await Write(scope, book with { PendingSettings = new("JPY", null, 0, Guid.NewGuid()) });
         }
         finally { gate.Release(); }
     }
@@ -119,12 +164,14 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
         if (book.PendingSettings is not null || book.Items.Any(x => x.Pending is not null || (!x.Value.Deleted && x.Value.Rate is null)))
             await SyncAsync(scope, ct);
     }
-    public async Task SyncAsync(JournalScope scope, CancellationToken ct = default)
+    public Task SyncAsync(JournalScope scope, CancellationToken ct = default) => SynchronizeAsync(scope, ct);
+
+    internal async Task<ExpenseSyncStatus> SynchronizeAsync(JournalScope scope, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         Check(scope);
-        if (sessions.IsFreeMapPreview) return;
-        if (!await syncGate.WaitAsync(0, ct)) return;
+        if (sessions.IsFreeMapPreview) return ExpenseSyncStatus.LocalOnly;
+        if (!await syncGate.WaitAsync(0, ct)) return ExpenseSyncStatus.Busy;
         try
         {
             var book = await SnapshotAsync(scope, ct);
@@ -146,7 +193,8 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
                 var entry = book.Items[i];
                 if (entry.Conflict || entry.NeedsEdit) continue;
                 var pending = entry.Pending;
-                if (pending is null && entry.Value.Rate is null && !entry.Value.Deleted)
+                if (pending is null && entry.Value.Rate is null && !entry.Value.Deleted
+                    && entry.Value.Currency != book.Settings.Currency && entry.Value.BaseCurrency == book.Settings.Currency)
                 {
                     var value = entry.Value;
                     var rate = await api.GetExpenseRateAsync(token, scope.TripId, value.Currency, book.Settings.Currency, value.Date, timeout.Token);
@@ -166,10 +214,20 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
                 {
                     await MergeExpenseAsync(scope, entry.Value.Id, pending, null, rejected: true, ct); continue;
                 }
+                if (result.Entry is { } returned && (returned.Id != entry.Value.Id || returned.TripId != scope.TripId))
+                {
+                    DenyPremium(scope);
+                    return ExpenseSyncStatus.Denied;
+                }
                 await MergeExpenseAsync(scope, entry.Value.Id, pending, result, rejected: false, ct);
             }
             var observedDenial = Denial(scope);
             var remote = await api.GetExpensesAsync(token, scope.TripId, timeout.Token); Check(scope);
+            if (remote.Items.Any(value => value.TripId != scope.TripId))
+            {
+                DenyPremium(scope);
+                return ExpenseSyncStatus.Denied;
+            }
             if (!remote.HasPremium) DenyPremium(scope);
             await gate.WaitAsync(ct);
             try
@@ -194,11 +252,12 @@ public sealed class ExpenseStore(OfflineCacheService cache, AuthSessionService s
                 }
             }
             finally { gate.Release(); }
+            return ExpenseSyncStatus.Synced;
         }
         catch (HttpRequestException error) when (error.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized)
-        { DenyPremium(scope); }
-        catch (HttpRequestException) { /* Retain pending mutations and their IDs. */ }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested) { }
+        { DenyPremium(scope); return ExpenseSyncStatus.Denied; }
+        catch (HttpRequestException) { return ExpenseSyncStatus.Offline; }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested) { return ExpenseSyncStatus.Offline; }
         finally { syncGate.Release(); }
     }
 

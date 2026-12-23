@@ -1,9 +1,12 @@
+using System.Text.Json.Serialization;
+
 namespace TravelCompanion.Shared.Dtos;
 
 public sealed record DayPlanPreferencesDto(string TravelPace, string Budget, IReadOnlyList<string> Interests);
 
 public sealed record DayPlanRequest(Guid TripId, int ExpectedRevision, DateOnly StartDate, int DayCount,
-    Guid OperationId, DayPlanPreferencesDto? Preferences = null, string? Locale = null);
+    Guid OperationId, DayPlanPreferencesDto? Preferences = null, string? Locale = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ThreeNearbyIdeas = false);
 
 public sealed record DayPlanOptionsDto(bool Enabled, Guid? TripId, int Revision, DateOnly? StartsOn,
     DateOnly? EndsOn, IReadOnlyList<int> DayCounts, TravelPreferenceProfileDto Profile,

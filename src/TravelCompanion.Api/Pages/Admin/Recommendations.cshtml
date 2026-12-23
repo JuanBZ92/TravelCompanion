@@ -24,11 +24,15 @@ else
     <p>@Model.Total lugares · Página @Model.PageNumber de @Model.PageCount</p>
     <div class="table-wrap">
         <table>
-            <thead><tr><th>Nombre</th><th>Ciudad</th><th>Tipo</th><th>Ficha Free</th></tr></thead>
+            <thead><tr><th>Nombre</th><th>Ciudad</th><th>Tipo</th><th>Ficha Free</th><th>YUKU</th></tr></thead>
             <tbody>
             @foreach (var place in Model.Places)
             {
-                <tr><td>@place.Title</td><td>@place.Neighborhood</td><td>@(place.RefinedType ?? place.Category)</td><td>@(place.IsFreePreview ? "Sí" : "Bloqueada")</td></tr>
+                <tr>
+                    <td>@place.Title</td><td>@place.Neighborhood</td><td>@(place.RefinedType ?? place.Category)</td>
+                    <td>@(place.IsFreePreview ? "Sí" : "Bloqueada")</td>
+                    <td><a asp-page="./PlacePhoto" asp-route-id="@place.Id">@Services.ProductLanguage.Text(HttpContext, "Manage photo", "Administrar foto")</a></td>
+                </tr>
             }
             </tbody>
         </table>

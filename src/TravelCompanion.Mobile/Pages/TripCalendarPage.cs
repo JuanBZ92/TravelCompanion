@@ -83,6 +83,7 @@ public sealed class TripCalendarPage : TripScopedPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        if (!Current()) { CloseIfDisabled(); return; }
         Connectivity.Current.ConnectivityChanged += ConnectivityChanged;
         sessions.StateChanged += SessionChanged;
         (accessWatch ??= new(this, CheckExportAccess)).Start();
@@ -99,8 +100,20 @@ public sealed class TripCalendarPage : TripScopedPage
         base.OnDisappearing();
     }
     private void ConnectivityChanged(object? sender, ConnectivityChangedEventArgs args) => Dispatcher.Dispatch(UpdateState);
-    private void SessionChanged(object? sender, EventArgs args) => Dispatcher.Dispatch(() => { if (!Current()) lifetime.Cancel(); UpdateState(); });
-    private bool Current() => sessions.HasSession && user.HasValue && trip.HasValue && sessions.CurrentUserId == user
+    private void SessionChanged(object? sender, EventArgs args) => Dispatcher.Dispatch(() =>
+    {
+        if (!Current()) { CloseIfDisabled(); return; }
+        UpdateState();
+    });
+
+    private void CloseIfDisabled()
+    {
+        lifetime.Cancel();
+        if (!TripExtras.For(sessions).Calendar && Navigation.ModalStack.LastOrDefault() == this)
+            _ = Navigation.PopModalAsync(false);
+    }
+
+    private bool Current() => TripExtras.For(sessions).Calendar && user.HasValue && trip.HasValue && sessions.CurrentUserId == user
         && sessions.CurrentTripId == trip && sessions.ContextVersion == version;
     private void Check() { lifetime.Token.ThrowIfCancellationRequested(); if (!Current()) throw new OperationCanceledException(); }
     private bool CanImport => Current() && sessions.CanEditItinerary && sessions.HasKnownValidAccess

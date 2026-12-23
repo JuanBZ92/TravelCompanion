@@ -126,6 +126,7 @@ namespace TravelCompanion.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("TokenHash")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
@@ -239,6 +240,7 @@ namespace TravelCompanion.Api.Data.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset?>("ExpiresAtUtc")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("FreePolicy")
@@ -259,6 +261,7 @@ namespace TravelCompanion.Api.Data.Migrations
                         .HasColumnType("character varying(24)");
 
                     b.Property<string>("PinHash")
+                        .IsConcurrencyToken()
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
 
@@ -269,6 +272,7 @@ namespace TravelCompanion.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset?>("RedeemedAtUtc")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset?>("RevokedAtUtc")
@@ -312,6 +316,34 @@ namespace TravelCompanion.Api.Data.Migrations
                     b.HasIndex("Status", "ExpiresAtUtc");
 
                     b.ToTable("BuilderAccessGrants");
+                });
+
+            modelBuilder.Entity("TravelCompanion.Api.Models.BuilderSetupReceipt", b =>
+                {
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TripId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("OperationId");
+
+                    b.HasIndex("SessionId");
+
+                    b.HasIndex("TripId");
+
+                    b.ToTable("BuilderSetupReceipts");
                 });
 
             modelBuilder.Entity("TravelCompanion.Api.Models.Destination", b =>
@@ -730,6 +762,54 @@ namespace TravelCompanion.Api.Data.Migrations
                     b.ToTable("MobileDataVersions");
                 });
 
+            modelBuilder.Entity("TravelCompanion.Api.Models.MobileFeatureSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Calendar")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ExpensesCsv")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("JournalPdf")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("PlanNow")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("ShareItinerary")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("Tomorrow")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("MobileFeatureSettings", t =>
+                        {
+                            t.HasCheckConstraint("CK_MobileFeatureSettings_Singleton", "\"Id\" = 1");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Calendar = false,
+                            ExpensesCsv = false,
+                            JournalPdf = false,
+                            PlanNow = false,
+                            Revision = 0L,
+                            ShareItinerary = false,
+                            Tomorrow = false
+                        });
+                });
+
             modelBuilder.Entity("TravelCompanion.Api.Models.NotificationDeviceRegistration", b =>
                 {
                     b.Property<Guid>("Id")
@@ -868,6 +948,58 @@ namespace TravelCompanion.Api.Data.Migrations
                     b.HasIndex("UserId", "Status");
 
                     b.ToTable("NotificationOutboxItems");
+                });
+
+            modelBuilder.Entity("TravelCompanion.Api.Models.PassActivation", b =>
+                {
+                    b.Property<Guid>("SourceSessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActivationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GrantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PaidSessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TripId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("SourceSessionId");
+
+                    b.HasIndex("GrantId")
+                        .IsUnique();
+
+                    b.HasIndex("PaidSessionId")
+                        .IsUnique();
+
+                    b.HasIndex("TripId");
+
+                    b.ToTable("PassActivations");
+                });
+
+            modelBuilder.Entity("TravelCompanion.Api.Models.PlacePhoto", b =>
+                {
+                    b.Property<string>("PlaceId")
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("PlaceId");
+
+                    b.ToTable("PlacePhotos", t =>
+                        {
+                            t.HasCheckConstraint("CK_PlacePhotos_Content", "octet_length(\"Content\") BETWEEN 1 AND 4194304");
+                        });
                 });
 
             modelBuilder.Entity("TravelCompanion.Api.Models.PlanningApplicationReceipt", b =>
@@ -1160,6 +1292,9 @@ namespace TravelCompanion.Api.Data.Migrations
                     b.Property<string>("CreationRequestHash")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<int?>("CreationRevision")
+                        .HasColumnType("integer");
 
                     b.Property<string>("CuratedNotes")
                         .HasColumnType("text");
@@ -2561,6 +2696,20 @@ namespace TravelCompanion.Api.Data.Migrations
                     b.Navigation("Trip");
                 });
 
+            modelBuilder.Entity("TravelCompanion.Api.Models.BuilderSetupReceipt", b =>
+                {
+                    b.HasOne("TravelCompanion.Api.Models.AppUserSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TravelCompanion.Api.Models.Trip", null)
+                        .WithMany()
+                        .HasForeignKey("TripId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
             modelBuilder.Entity("TravelCompanion.Api.Models.FavoritePlace", b =>
                 {
                     b.HasOne("TravelCompanion.Api.Models.AppUser", null)
@@ -2667,6 +2816,38 @@ namespace TravelCompanion.Api.Data.Migrations
                     b.Navigation("Reservation");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("TravelCompanion.Api.Models.PassActivation", b =>
+                {
+                    b.HasOne("TravelCompanion.Api.Models.BuilderAccessGrant", "Grant")
+                        .WithOne()
+                        .HasForeignKey("TravelCompanion.Api.Models.PassActivation", "GrantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TravelCompanion.Api.Models.AppUserSession", "PaidSession")
+                        .WithOne()
+                        .HasForeignKey("TravelCompanion.Api.Models.PassActivation", "PaidSessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TravelCompanion.Api.Models.AppUserSession", "SourceSession")
+                        .WithOne()
+                        .HasForeignKey("TravelCompanion.Api.Models.PassActivation", "SourceSessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TravelCompanion.Api.Models.Trip", null)
+                        .WithMany()
+                        .HasForeignKey("TripId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Grant");
+
+                    b.Navigation("PaidSession");
+
+                    b.Navigation("SourceSession");
                 });
 
             modelBuilder.Entity("TravelCompanion.Api.Models.PlanningApplicationReceipt", b =>

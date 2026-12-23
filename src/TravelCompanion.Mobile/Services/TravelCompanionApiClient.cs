@@ -106,22 +106,6 @@ public sealed partial class TravelCompanionApiClient
         return await response.Content.ReadFromJsonAsync<AuthSessionDto>(JsonOptions, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<AuthSessionDto?> RedeemTravelPassAsync(
-        string token,
-        string pin,
-        CancellationToken cancellationToken = default)
-    {
-        using var request = CreateAuthorizedRequest(HttpMethod.Post, "api/mobile/pass/redeem", token);
-        request.Content = JsonContent.Create(new RedeemTravelPassRequest(pin), options: JsonOptions);
-        using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            return null;
-        }
-
-        return await response.Content.ReadFromJsonAsync<AuthSessionDto>(JsonOptions, cancellationToken).ConfigureAwait(false);
-    }
-
     public async Task<PaywallOfferDto?> GetPaywallOfferAsync(string token, Guid tripId, PaywallEntryPoint entryPoint, string platform, CancellationToken ct = default)
     {
         using var request = CreateAuthorizedRequest(HttpMethod.Get,
@@ -934,12 +918,15 @@ public sealed partial class TravelCompanionApiClient
         return result;
     }
 
-    public async Task<ItineraryItemMutationResponse?> DeleteItineraryItemAsync(string token, Guid id, int expectedRevision, CancellationToken cancellationToken = default)
+    public async Task<ItineraryItemMutationResponse?> DeleteItineraryItemAsync(string token, Guid id, int expectedRevision,
+        CancellationToken cancellationToken = default, Guid? undoTripId = null)
     {
-        using var request = CreateAuthorizedRequest(HttpMethod.Delete, $"api/mobile/itinerary/{id}?expectedRevision={expectedRevision}", token);
+        var path = $"api/mobile/itinerary/{id}?expectedRevision={expectedRevision}";
+        if (undoTripId.HasValue) path += $"&undo=true&expectedTripId={undoTripId.Value}";
+        using var request = CreateAuthorizedRequest(HttpMethod.Delete, path, token);
         using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
         var result = await response.Content.ReadFromJsonAsync<ItineraryItemMutationResponse>(JsonOptions, cancellationToken).ConfigureAwait(false);
-        if (response.IsSuccessStatusCode && result?.Success == true && ItineraryChanged is { } changed)
+        if (!undoTripId.HasValue && response.IsSuccessStatusCode && result?.Success == true && ItineraryChanged is { } changed)
             await changed().ConfigureAwait(false);
         return result;
     }

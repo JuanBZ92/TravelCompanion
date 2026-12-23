@@ -64,7 +64,10 @@ namespace TravelCompanion.Mobile.Pages
 {
     public sealed class DayConflictPage;
     public sealed class DayPlanProposalPage;
-    public sealed class RecommendationDetailPage;
+    public sealed class RecommendationDetailPage
+    {
+        public Task ShowTimeSheetAsync(TravelCompanion.Shared.Dtos.RecommendationDto place) => Task.CompletedTask;
+    }
     public sealed class TripReviewPage;
     public sealed class DocsPage;
 }
@@ -81,6 +84,14 @@ namespace TravelCompanion.Mobile.Services
     public sealed class MobileTodayStore
     {
         public int Invalidations { get; private set; }
+        public long Generation => Invalidations;
+        public TodayDto? CachedDay { get; set; }
+        public bool Fresh { get; set; }
+        public bool HasFreshSnapshot(DateOnly date) => Fresh && CachedDay?.Date == date;
+        public Task<OfflineCacheResult<TodayDto>?> GetCachedAsync(DateOnly date, CancellationToken ct) =>
+            Task.FromResult(CachedDay?.Date == date
+                ? new OfflineCacheResult<TodayDto>(CachedDay, DateTimeOffset.UtcNow)
+                : null);
         public Task InvalidateAllAsync() { Invalidations++; return Task.CompletedTask; }
         public Func<DateOnly, Task<ApiCallResult<TodayDto>>> Refresh { get; set; } = _ => throw new NotSupportedException();
         public Task<ApiCallResult<TodayDto>> RefreshResultAsync(string token, DateOnly date, GeoPointDto? location, CancellationToken ct) =>

@@ -1,4 +1,6 @@
 using Android.Gms.Maps;
+using Android.Gms.Maps.Model;
+using TravelCompanion.Mobile.Controls;
 using TravelCompanion.Mobile.Pages;
 using TravelCompanion.Mobile.Services;
 using MauiMap = Microsoft.Maui.Controls.Maps.Map;
@@ -35,6 +37,7 @@ internal sealed class MapZoomControls : VerticalStackLayout
         map.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(map.IsVisible)) IsVisible = _camera is not null && map.IsVisible;
+            if (args.PropertyName == nameof(BatchedMap.NativeTheme)) ApplyMapTheme();
         };
         Connect();
     }
@@ -43,6 +46,24 @@ internal sealed class MapZoomControls : VerticalStackLayout
     {
         if (_map.Handler?.PlatformView is MapView view)
             view.GetMapAsync(new Ready(this, view));
+    }
+
+    // Reuse the map-ready callback. Styling must not move the camera or recreate pins.
+    private void ApplyMapTheme()
+    {
+        if (_camera is null || _map is not BatchedMap map) return;
+        var theme = map.NativeTheme;
+        if (theme == AppTheme.Unspecified) return;
+        try
+        {
+            var json = NativeMapStyle.Create(key => RevampPalette.Get(key, theme).ToHex());
+            using var style = new MapStyleOptions(json);
+            if (!_camera.SetMapStyle(style)) ClientDiagnostics.Record("native_map_style_rejected");
+        }
+        catch (Java.Lang.RuntimeException ex)
+        {
+            ClientDiagnostics.Record("native_map_style_failed", exception: ex);
+        }
     }
 
     // OnMapReady can run while the native view is still hidden or has no bounds.
@@ -92,8 +113,17 @@ internal sealed class MapZoomControls : VerticalStackLayout
         button.Padding = 0;
         button.FontSize = 24;
         button.FontAutoScalingEnabled = false;
-        button.BackgroundColor = EditorialUi.Paper;
-        button.BorderColor = EditorialUi.Line;
+        if (_map is BatchedMap)
+        {
+            button.SetDynamicResource(BackgroundColorProperty, "RevCard");
+            button.SetDynamicResource(Button.TextColorProperty, "RevInk");
+            button.SetDynamicResource(Button.BorderColorProperty, "RevLine");
+        }
+        else
+        {
+            button.BackgroundColor = EditorialUi.Paper;
+            button.BorderColor = EditorialUi.Line;
+        }
         button.BorderWidth = 1;
         button.SetBinding(SemanticProperties.DescriptionProperty,
             new Binding($"[{description}]", source: LocalizationResourceManager.Instance));
@@ -113,6 +143,7 @@ internal sealed class MapZoomControls : VerticalStackLayout
             // Each page already offers its own access-aware Maps action. The SDK toolbar overlaps zoom.
             googleMap.UiSettings.MapToolbarEnabled = false;
             controls._camera = googleMap;
+            controls.ApplyMapTheme();
             controls.IsVisible = controls._map.IsVisible;
             controls.CheckCameraBounds(current);
         }

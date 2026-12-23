@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:TravelCompanion.Mobile.ViewModels"
+             xmlns:services="clr-namespace:TravelCompanion.Mobile.Services"
+             x:Class="TravelCompanion.Mobile.Pages.DepartureCover"
+             x:DataType="vm:ScheduleViewModel"
+             BackgroundColor="{DynamicResource RevNight}">
+    <ContentView.Resources>
+        <Style x:Key="CoverAction" TargetType="Button" BasedOn="{StaticResource RevTextButton}">
+            <Setter Property="MinimumHeightRequest" Value="64" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="12" />
+        </Style>
+        <Style x:Key="CoverIcon" TargetType="Image">
+            <Setter Property="HeightRequest" Value="22" />
+            <Setter Property="WidthRequest" Value="22" />
+            <Setter Property="VerticalOptions" Value="Center" />
+            <Setter Property="AutomationProperties.IsInAccessibleTree" Value="False" />
+        </Style>
+    </ContentView.Resources>
+    <Grid RowDefinitions="*,Auto">
+        <Image Source="rev_departure.jpg" Aspect="AspectFill" Margin="0,0,0,-28"
+               InputTransparent="True" AutomationProperties.IsInAccessibleTree="False" />
+        <Image Source="rev_shade_photo.png" Aspect="Fill" InputTransparent="True" AutomationProperties.IsInAccessibleTree="False" />
+        <ScrollView x:Name="CoverScroll" VerticalScrollBarVisibility="Never">
+            <Grid RowDefinitions="Auto,*,Auto" MinimumHeightRequest="{Binding Height, Source={x:Reference CoverScroll}}">
+                <Label Text="YUKU JAPAN" Style="{StaticResource RevLabel}" Margin="24,36,24,0"
+                       CharacterSpacing="2.4" TextColor="{DynamicResource RevCream}" />
+                <VerticalStackLayout Grid.Row="2" Padding="24,0,24,32" Spacing="2">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                    <Label Text="{Binding Departure.DaysToGo}" Style="{StaticResource RevNumber}"
+                           AutomationId="DepartureCountdown" TextColor="{DynamicResource RevCream}"
+                           SemanticProperties.Description="{Binding Departure.CountdownDescription}" />
+                    <Label Grid.Column="1" Text="{Binding Departure.CountdownLabel}" Style="{StaticResource RevData}"
+                           TextColor="{DynamicResource RevCream}" VerticalOptions="End" Margin="0,0,0,10"
+                           AutomationProperties.IsInAccessibleTree="False" />
+                    </Grid>
+                    <Label Text="{Binding Departure.Dates}" Style="{StaticResource RevBody}"
+                           TextColor="{DynamicResource RevCream}" />
+                    <Label Text="{Binding Departure.Cities}" Style="{StaticResource RevBody}"
+                           TextColor="{DynamicResource RevCreamSoft}" />
+                </VerticalStackLayout>
+            </Grid>
+        </ScrollView>
+        <Border Grid.Row="1" StrokeThickness="0" BackgroundColor="{DynamicResource RevCard}"
+                StrokeShape="RoundRectangle 26,26,0,0" Padding="24,8,24,12">
+            <Grid RowDefinitions="Auto,1,Auto">
+                <Grid ColumnDefinitions="24,*,Auto,20" ColumnSpacing="12" Padding="0,10"
+                      InputTransparent="True" VerticalOptions="Center" AutomationProperties.IsInAccessibleTree="False">
+                    <Image Source="{AppThemeBinding Light=rev_calendar.png, Dark=rev_calendar_night.png}"
+                           Style="{StaticResource CoverIcon}" />
+                    <Label Grid.Column="1" Text="{Binding [TabToday], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                           Style="{StaticResource RevRow}" VerticalOptions="Center" />
+                    <Label Grid.Column="2" Text="{Binding Departure.ItineraryCount}" Style="{StaticResource RevData}"
+                           VerticalOptions="Center" />
+                    <Image Grid.Column="3" Source="{AppThemeBinding Light=rev_chevron.png, Dark=rev_chevron_night.png}"
+                           Style="{StaticResource CoverIcon}" />
+                </Grid>
+                <Button Style="{StaticResource CoverAction}" Clicked="OnItineraryClicked" AutomationId="DepartureItinerary"
+                        SemanticProperties.Description="{Binding Departure.ItineraryDescription}" />
+                <BoxView Grid.Row="1" Color="{DynamicResource RevLine}" HeightRequest="1" />
+                <Grid Grid.Row="2" ColumnDefinitions="24,*,Auto,20" ColumnSpacing="12" Padding="0,10"
+                      InputTransparent="True" VerticalOptions="Center" AutomationProperties.IsInAccessibleTree="False">
+                    <Image Source="{AppThemeBinding Light=rev_ticket.png, Dark=rev_ticket_night.png}"
+                           Style="{StaticResource CoverIcon}" />
+                    <Label Grid.Column="1" Text="{Binding [TripSearchReservations], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                           Style="{StaticResource RevRow}" VerticalOptions="Center" />
+                    <Label Grid.Column="2" Text="{Binding Departure.BookingsCount}" Style="{StaticResource RevData}"
+                           VerticalOptions="Center" />
+                    <Image Grid.Column="3" Source="{AppThemeBinding Light=rev_chevron.png, Dark=rev_chevron_night.png}"
+                           Style="{StaticResource CoverIcon}" />
+                </Grid>
+                <Button Grid.Row="2" Style="{StaticResource CoverAction}" Clicked="OnReservationsClicked" AutomationId="DepartureReservations"
+                        SemanticProperties.Description="{Binding Departure.ReservationsDescription}" />
+            </Grid>
+        </Border>
+    </Grid>
+</ContentView>

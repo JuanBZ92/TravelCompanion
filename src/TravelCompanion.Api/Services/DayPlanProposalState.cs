@@ -12,6 +12,7 @@ internal sealed class DayPlanProposalState
     public DayPlanProposalState() { }
     public DayPlanPreferencesDto? Preferences { get; set; }
     public string? Locale { get; set; }
+    public bool ThreeNearbyIdeas { get; set; }
     public HashSet<Guid> SeenRecommendationIds { get; set; } = [];
     public HashSet<string> SeenTitles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> SeenProviderPlaceIds { get; set; } = [];

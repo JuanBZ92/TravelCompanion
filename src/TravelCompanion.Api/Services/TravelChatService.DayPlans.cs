@@ -15,7 +15,10 @@ public sealed partial class TravelChatService
         var catalog = await planning.LoadUnlockedRecommendationsAsync(access.User, [trip.DestinationId],
             string.Empty, cancellationToken, dayPlanMode: access.Session.AccessMode);
         var recommendations = catalog.ToDictionary(item => item.Id);
-        var loaded = new LoadedDayPlanContext(trip, profile, planning, catalog);
+        var loaded = new LoadedDayPlanContext(trip, profile, planning, catalog)
+        {
+            ThreeNearbyIdeas = request.ThreeNearbyIdeas
+        };
         loaded.ExcludeSavedPlaces();
         var days = new List<DayPlanDayDto>();
         var locale = request.Locale ?? "es";
@@ -35,15 +38,16 @@ public sealed partial class TravelChatService
             var stops = response.Cards.Select(card => ToDayPlanStop(request.OperationId, date, card,
                 recommendations[Guid.Parse(card.RecommendationId!)], cities)).ToList();
             loaded.Excluded.UnionWith(stops.Select(stop => stop.RecommendationId.ToString()));
-            var expected = (profile.TravelPace switch
+            var expected = request.ThreeNearbyIdeas ? new[] { "morning", "midday", "afternoon" } : profile.TravelPace switch
             {
                 "relaxed" => new[] { "morning", "midday", "afternoon" },
                 "efficient" => new[] { "morning", "morning", "midday", "afternoon", "night" },
                 _ => new[] { "morning", "midday", "afternoon", "night" }
-            });
+            };
             days.Add(new DayPlanDayDto(date, cities, stops,
                 expected.GroupBy(period => period).SelectMany(group => Enumerable.Repeat(group.Key,
-                    Math.Max(0, group.Count() - stops.Count(stop => stop.PeriodKey == group.Key)))).ToList()));
+                    Math.Max(0, group.Count() - stops.Count(stop => stop.PeriodKey == group.Key))))
+                    .Take(expected.Length - stops.Count).ToList()));
         }
         var count = days.Sum(day => day.Stops.Count);
         var english = IsEnglish(locale);
@@ -58,7 +62,7 @@ public sealed partial class TravelChatService
     internal async Task<DayPlanStopDto?> ReplaceDayPlanStopAsync(TravelerAccessContext access, Guid operationId,
         DayPlanDayDto day, DayPlanStopDto target, Trip trip, TravelPreferenceProfile profile,
         TravelRecommendationPlanningService planning, ISet<Guid> seen, ISet<string> seenTitles,
-        ISet<string> seenProviderIds, string locale, CancellationToken ct)
+        ISet<string> seenProviderIds, bool threeNearbyIdeas, string locale, CancellationToken ct)
     {
         var catalog = await planning.LoadUnlockedRecommendationsAsync(access.User, [trip.DestinationId],
             string.Empty, ct, dayPlanMode: access.Session.AccessMode);
@@ -67,6 +71,7 @@ public sealed partial class TravelChatService
         var loaded = new LoadedDayPlanContext(trip, profile, planning, catalog)
         {
             ReplacementSlot = slot,
+            ThreeNearbyIdeas = threeNearbyIdeas,
             VisibleStops = day.Stops.Where(stop => stop.Id != target.Id).ToList()
         };
         loaded.ExcludeSavedPlaces();
@@ -145,6 +150,9 @@ public sealed partial class TravelChatService
         public TravelPreferenceProfile Profile { get; } = profile;
         public TravelRecommendationPlanningService Planning { get; } = planning;
         public int? ReplacementSlot { get; init; }
+        public bool ThreeNearbyIdeas { get; init; }
+        public BuilderTripSetupSegmentDto? Hotel(DateOnly date) => segments.FirstOrDefault(segment =>
+            segment.StartsOn <= date && date <= segment.EndsOn && segment.HotelLatitude.HasValue && segment.HotelLongitude.HasValue);
         public IReadOnlyList<DayPlanStopDto> VisibleStops { get; init; } = [];
         public Recommendation? FindRecommendation(Guid id) => catalog.FirstOrDefault(item => item.Id == id);
         public HashSet<string> Excluded { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -176,6 +184,12 @@ public sealed partial class TravelChatService
         }
         public void ExcludeSavedPlaces()
         {
+            if (ThreeNearbyIdeas)
+                foreach (var segment in segments)
+                {
+                    if (!string.IsNullOrWhiteSpace(segment.HotelName)) excludedTitles.Add(segment.HotelName.Trim());
+                    if (!string.IsNullOrWhiteSpace(segment.HotelPlaceId)) excludedProviderIds.Add(segment.HotelPlaceId.Trim());
+                }
             foreach (var day in Trip.DayPlans)
             {
                 if (!string.IsNullOrWhiteSpace(day.HotelBase)) excludedTitles.Add(day.HotelBase.Trim());

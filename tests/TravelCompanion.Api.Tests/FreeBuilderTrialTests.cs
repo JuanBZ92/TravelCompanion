@@ -267,7 +267,7 @@ public sealed partial class FreeBuilderTrialTests
         using var client = factory.CreateClient();
         var login = await LoginAsync(client, "retired-planning");
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.Token);
-        var date = new DateOnly(2026, 10, 5);
+        var date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10);
         using var setupResponse = await client.PutAsJsonAsync(
             "/api/mobile/builder/setup",
             new SaveBuilderTripSetupRequest(
@@ -374,7 +374,7 @@ public sealed partial class FreeBuilderTrialTests
         using var client = factory.CreateClient();
         var login = await LoginAsync(client, "buyer-installation");
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.Token);
-        var arrival = new DateOnly(2026, 11, 1);
+        var arrival = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10);
         var setupResponse = await client.PutAsJsonAsync(
             "/api/mobile/builder/setup",
             new SaveBuilderTripSetupRequest(
@@ -403,6 +403,7 @@ public sealed partial class FreeBuilderTrialTests
         var paid = await redeem.Content.ReadFromJsonAsync<AuthSessionDto>(JsonOptions);
         Assert.Equal(SessionAccessMode.Builder, paid?.AccessMode);
         Assert.Equal(setup?.TripId, paid?.TripId);
+        Assert.Equal(TrialAccessState.Paid, paid?.TrialAccess?.State);
         Assert.False(paid?.TrialAccess?.IsTrial);
         Assert.Equal(policy, paid?.TrialAccess?.FreePolicy);
 
