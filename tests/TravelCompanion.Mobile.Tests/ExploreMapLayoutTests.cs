@@ -12,6 +12,37 @@ public sealed class ExploreMapLayoutTests
         new($"key-{number}", number, lat, lon, locked, $"Place {number}", Saved: true);
 
     [Fact]
+    public void Header_offset_preserves_the_panned_view_when_switching_back_to_map()
+    {
+        var camera = new ExploreCamera(35, 135, 0.0002);
+        var native = camera.ShiftForHeader(180);
+        var restored = native.ShiftForHeader(-180);
+        Assert.Equal(camera.Longitude, restored.Longitude);
+        Assert.Equal(camera.Scale, restored.Scale);
+        Assert.InRange(Math.Abs(camera.Latitude - restored.Latitude), 0, camera.LatitudeScale);
+        Assert.Equal(camera, camera.ShiftForHeader(0));
+    }
+
+    [Theory]
+    [InlineData(390, 508, 174)]
+    [InlineData(390, 508, 232)]
+    [InlineData(680, 318, 156)]
+    public void City_and_selected_pins_use_the_area_below_floating_filters(double width, double height, double header)
+    {
+        ExplorePlace[] places = [Place(4, 34.93m, 135.71m), Place(7, 35.06m, 135.83m)];
+        var fit = ExploreCamera.Fit(places, width, height - header);
+        var native = fit.ShiftForHeader(header);
+        foreach (var place in places)
+        {
+            double ScreenY(ExploreCamera camera) =>
+                height / 2 + (camera.Latitude - (double)place.Latitude) / camera.LatitudeScale;
+            Assert.InRange(ScreenY(native), header + 38, height - 38);
+            var selected = fit.CenterOn(place).ShiftForHeader(header);
+            Assert.InRange(Math.Abs(ScreenY(selected) - (height + header) / 2), 0, 1);
+        }
+    }
+
+    [Fact]
     public void First_frame_rejects_default_region_world_zoom_and_wrong_city_until_the_city_is_rendered()
     {
         var opening = new ExploreMapOpening();

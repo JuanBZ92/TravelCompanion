@@ -23,6 +23,7 @@ public sealed class ExploreMapPanel : ContentView
     private bool _centerSelection;
     private bool _resultsChanged;
     private double _captionScale;
+    private double _headerHeight;
     private bool _initialMove;
     private bool _restore;
     private bool _selecting;
@@ -45,7 +46,7 @@ public sealed class ExploreMapPanel : ContentView
 
     public ExploreMapPanel()
     {
-        var root = new Grid();
+        var root = new Grid { SafeAreaEdges = SafeAreaEdges.None };
         root.SetDynamicResource(BackgroundColorProperty, "RevMapBase");
 #if !WINDOWS
         _map.BindNativeTheme();
@@ -121,6 +122,18 @@ public sealed class ExploreMapPanel : ContentView
     private bool Current => ExploreMapLayout.CanRead(_sessions) && _scope == CurrentScope;
     private void SessionChanged(object? sender, EventArgs e) => Dispatcher.Dispatch(() => { if (!Current) Clear(); });
     private void CultureChanged(object? sender, EventArgs e) => Dispatcher.Dispatch(QueueLayout);
+
+    internal void SetHeaderHeight(double height)
+    {
+        if (height <= 0 || _headerHeight == height) return;
+        _headerHeight = height;
+        _error.Margin = new Thickness(12, height + 12, 12, 12);
+#if ANDROID
+        _spinner.Margin = new Thickness(0, height, 0, 0);
+#endif
+        _restore = true;
+        QueueLayout();
+    }
 
     public void Render(IReadOnlyList<ExplorePlace> places, string citySlug, string? selectedKey)
     {
@@ -262,7 +275,7 @@ public sealed class ExploreMapPanel : ContentView
                 return;
             }
         }
-        _camera = new(region.Center.Latitude, region.Center.Longitude, scale);
+        _camera = new ExploreCamera(region.Center.Latitude, region.Center.Longitude, scale).ShiftForHeader(-_headerHeight);
         // Panning does not touch pins. Reconsider caption spacing only after a zoom.
         if (scale > _captionScale * 1.3 || scale < _captionScale / 1.3) QueueLayout();
     }
@@ -272,10 +285,12 @@ public sealed class ExploreMapPanel : ContentView
         if (_places.Length == 0) { UpdatePins([]); return; }
         var width = _map.Width;
         var height = _map.Height;
-        var camera = _camera ?? ExploreCamera.Fit(_places, width, height);
+        var visibleHeight = height - _headerHeight;
+        if (visibleHeight < 48) return;
+        var camera = _camera ?? ExploreCamera.Fit(_places, width, visibleHeight);
         var selected = _places.FirstOrDefault(place => place.Key == _selection);
         if (_centerSelection && selected is not null) camera = camera.CenterOn(selected);
-        else if (_resultsChanged && selected is null && !_places.Any(place => camera.Contains(place, width, height)))
+        else if (_resultsChanged && selected is null && !_places.Any(place => camera.Contains(place, width, visibleHeight)))
             camera = camera.CenterOn(_places[0]);
         var move = _restore || _camera != camera;
         _initialMove |= _camera == null;
@@ -283,6 +298,8 @@ public sealed class ExploreMapPanel : ContentView
         _captionScale = camera.Scale;
         _camera = camera;
         UpdatePins(ExploreMapLayout.Markers(_places, _selection, camera, Text("ExplorePassPlace")));
+        // Keep the stored camera centered on the usable area. The native map also paints behind the header.
+        camera = camera.ShiftForHeader(_headerHeight);
 #if ANDROID
         if (_opening.Stage == ExploreMapStage.Loading)
         {

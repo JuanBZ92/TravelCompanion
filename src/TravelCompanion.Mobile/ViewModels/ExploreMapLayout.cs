@@ -39,6 +39,9 @@ internal readonly record struct ExploreCamera(double Latitude, double Longitude,
     internal ExploreCamera CenterOn(ExplorePlace place) =>
         this with { Latitude = (double)place.Latitude, Longitude = (double)place.Longitude };
 
+    internal ExploreCamera ShiftForHeader(double height) =>
+        this with { Latitude = Latitude + LatitudeScale * height / 2 };
+
     internal bool Contains(ExplorePlace place, double width, double height) =>
         Math.Abs((double)place.Latitude - Latitude) <= LatitudeScale * Math.Max(height / 4, height / 2 - 38)
         && Math.Abs((double)place.Longitude - Longitude) <= Scale * Math.Max(width / 4, width / 2 - 38);

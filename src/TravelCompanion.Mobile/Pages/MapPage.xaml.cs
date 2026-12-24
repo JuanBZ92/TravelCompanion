@@ -75,7 +75,6 @@ public partial class MapPage : ContentPage
         {
             _lastCity = city.Slug;
             _collapsed = false;
-
         }
         EditorialUi.SetSegmentSelected(ListMode, _model.ShowList);
         EditorialUi.SetSegmentSelected(MapMode, _model.ShowMap);
@@ -97,6 +96,7 @@ public partial class MapPage : ContentPage
                 _map.Selected += OnMarkerSelected;
                 MapHost.Add(_map);
             }
+            _map.SetHeaderHeight(Header.Height);
             _map.Render(_model.Results, city.Slug, _model.Selected?.Key);
         }
     }
@@ -108,14 +108,18 @@ public partial class MapPage : ContentPage
         _model.OpenPlaceCommand.Execute(place);
     }
 
-    private void OnCitySizeChanged(object? sender, EventArgs e) => LayoutSheet();
+    private void OnCitySizeChanged(object? sender, EventArgs e)
+    {
+        if (_model.ShowMap) _map?.SetHeaderHeight(Header.Height);
+        LayoutSheet();
+    }
 
     private void LayoutSheet()
     {
-        var height = CityBody.Height;
+        if (!_model.InCity) return;
+        var height = PageLayout.Height - Header.Height;
         if (height <= 0) return;
-        Grid.SetRow(Sheet, _model.ShowList ? 0 : 1);
-        Grid.SetRowSpan(Sheet, _model.ShowList ? 2 : 1);
+        Grid.SetRow(Sheet, _model.ShowList ? 1 : 2);
         Sheet.HeightRequest = _model.ShowList ? -1 : _collapsed ? 54 : Math.Min(318, height * .47);
         Rows.IsVisible = !_collapsed || _model.ShowList;
         LockedSheet.MaximumHeightRequest = _model.ShowList ? height : Math.Max(100, height * .72);
