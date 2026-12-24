@@ -4,11 +4,33 @@ using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Mobile.ViewModels;
 
+// Keep only the navigation state. Places and access grants are read again on return.
+internal sealed record DayNearbySelection(long Version, Guid Trip, int Revision, DateOnly Date,
+    string City, DayGap? Gap, ExploreFilter Filter, Guid? FirstVisiblePlace = null);
+
 public sealed partial class ScheduleViewModel
 {
     private int _directionsRequest;
     private bool CanUseSelectedDay => IsOverviewCurrent && DayMapMarker.CanRead(_sessionService)
         && SelectedDayFilter is { IsLocked: false } day && day.Date == _selectedDate;
+
+    internal DayNearbySelection? NearbySelection(DayGap? gap = null)
+    {
+        if (!CanUseSelectedDay || _overviewSchedule is not { } schedule || SelectedDayFilter is not { } day
+            || gap is not null && DateOnly.FromDateTime(gap.Start) != day.Date) return null;
+        return new(_sessionService.ContextVersion, schedule.TripId, schedule.Revision, day.Date,
+            day.City, gap, ExploreFilter.All);
+    }
+
+    internal DayNearbySelection? ResolveNearbySelection(DayNearbySelection previous, IReadOnlyList<AgendaRow> agenda)
+    {
+        if (NearbySelection(previous.Gap) != (previous with { Filter = ExploreFilter.All, FirstVisiblePlace = null })) return null;
+        if (previous.Gap is not { } gap) return previous;
+        // Today's opening time can advance while the detail page is on screen.
+        var current = agenda.Select(row => row.Gap).FirstOrDefault(candidate => candidate is not null
+            && candidate.Period == gap.Period && candidate.End == gap.End && candidate.Start >= gap.Start);
+        return current is null ? null : previous with { Gap = current };
+    }
 
     public Task OpenNearbyAssistantAsync(DayGap? gap)
     {

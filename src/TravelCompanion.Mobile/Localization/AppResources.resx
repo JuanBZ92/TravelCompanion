@@ -1313,9 +1313,11 @@ Your way.</value></data>
   <data name="VisitAddAt" xml:space="preserve"><value>Add at this time</value></data>
   <data name="DayMapNearbyStop" xml:space="preserve"><value>Near this stop</value></data>
   <data name="RevNearbyAsk" xml:space="preserve"><value>Ask the assistant</value></data>
-  <data name="RevNearbyNoHits" xml:space="preserve"><value>No nearby places match this filter.</value></data>
+  <data name="RevNearbyNoHits" xml:space="preserve"><value>No places match this filter.</value></data>
   <data name="RevNearbyNoData" xml:space="preserve"><value>There are no nearby places available.</value></data>
-  <data name="RevNearbyNoPoint" xml:space="preserve"><value>Choose a stop with a location to search nearby.</value></data>
+  <data name="DayMapExploreCity" xml:space="preserve"><value>See recommendations</value></data>
+  <data name="DayMapInCity" xml:space="preserve"><value>In {0}</value></data>
+  <data name="DayMapCityEmpty" xml:space="preserve"><value>No recommendations are available for this selection.</value></data>
   <data name="RevNearbyOffline" xml:space="preserve"><value>Offline · saved selection</value></data>
   <data name="RevNearbyAdd" xml:space="preserve"><value>Add {0} to your trip</value></data>
   <data name="RevNearbyMode" xml:space="preserve"><value>Travel mode</value></data>

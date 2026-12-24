@@ -10,22 +10,25 @@ internal sealed class DayNearbySheet : Grid
     private readonly DayMapPanel _map;
     private readonly ScheduleViewModel _model;
     private readonly AuthSessionService _session = MauiProgram.Services.GetRequiredService<AuthSessionService>();
-    private readonly DayGap? _gap;
-    private readonly VerticalStackLayout _body = new() { Padding = new Thickness(22, 8, 22, 16), Spacing = 3 };
+    internal DayNearbySelection Selection { get; private set; }
+    private readonly Grid _body = new()
+    {
+        Padding = new Thickness(22, 8, 22, 0), RowSpacing = 3,
+        RowDefinitions = { new(GridLength.Auto), new(GridLength.Star) }
+    };
     private readonly HorizontalStackLayout _filters = new() { Spacing = 6, Padding = new Thickness(12, 0) };
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Func<DayNearbyResult, DayNearbyPlace, Task> _add;
     private readonly Action _close;
     private DayNearbyResult? _result;
-    private ExploreFilter _filter;
     private bool _loading;
 
-    internal DayNearbySheet(DayMapPanel map, ScheduleViewModel model, DayGap? gap, Action close,
+    internal DayNearbySheet(DayMapPanel map, ScheduleViewModel model, DayNearbySelection selection, Action close,
         Func<DayNearbyResult, DayNearbyPlace, Task> add)
     {
         _map = map;
         _model = model;
-        _gap = gap;
+        Selection = selection;
         _close = close;
         _add = add;
         ZIndex = 2;
@@ -42,7 +45,7 @@ internal sealed class DayNearbySheet : Grid
         var panel = new Border
         {
             StrokeThickness = 0, StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(26, 26, 0, 0) },
-            Content = new ScrollView { Content = _body }
+            Content = _body
         };
         panel.SetDynamicResource(BackgroundColorProperty, "RevBase");
         this.Add(panel, 0, 1);
@@ -70,7 +73,7 @@ internal sealed class DayNearbySheet : Grid
         Render();
         try
         {
-            var result = await _map.LoadNearbyAsync(_gap, _lifetime.Token, retry);
+            var result = await _map.LoadNearbyAsync(Selection.Gap, _lifetime.Token, retry);
             if (_lifetime.IsCancellationRequested) return;
             if (result is null || !_map.IsNearbyCurrent(result)) { _close(); return; }
             _result = result;
@@ -94,16 +97,17 @@ internal sealed class DayNearbySheet : Grid
         _body.Clear();
         _filters.Clear();
         var result = _result;
-        var title = TextResource(result?.AlongRoute == true ? "DayMapNearby" : "DayMapNearbyStop");
+        var title = result?.City is { Length: > 0 } city ? string.Format(TextResource("DayMapInCity"), city)
+            : TextResource(result?.AlongRoute == true ? "DayMapNearby" : "DayMapNearbyStop");
         var heading = new VerticalStackLayout { VerticalOptions = LayoutOptions.Center };
 
-        heading.Add(Heading(_gap?.Label ?? title, 23, SemanticHeadingLevel.Level2));
+        heading.Add(Heading(Selection.Gap?.Label ?? title, 23, SemanticHeadingLevel.Level2));
         var exit = Icon("rev_close.png", TextResource("AssistantClose"), () => { _close(); return Task.CompletedTask; });
         exit.SetAppTheme<ImageSource>(ImageButton.SourceProperty, "rev_close.png", "rev_close_night.png");
         var header = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) } };
         header.Add(heading);
-        if (result != null && _gap != null)
-            header.Add(new VerticalStackLayout { VerticalOptions = LayoutOptions.Center, Children = { Text(_gap.Range, 14) } }, 1);
+        if (result != null && Selection.Gap is { } gap)
+            header.Add(new VerticalStackLayout { VerticalOptions = LayoutOptions.Center, Children = { Text(gap.Range, 14) } }, 1);
         else header.Add(exit, 1);
         _body.Add(header);
         if (_loading)
@@ -111,13 +115,15 @@ internal sealed class DayNearbySheet : Grid
             _map.UpdateSuggestions([]);
             var spinner = new ActivityIndicator { IsRunning = true, HeightRequest = 32, WidthRequest = 32 };
             spinner.SetDynamicResource(ActivityIndicator.ColorProperty, "RevAccent");
-            _body.Add(spinner);
+            _body.Add(spinner, 0, 1);
             return;
         }
         if (result is null)
         {
-            _body.Add(Text(TextResource("UxActionFailed"), 15));
-            _body.Add(Button(TextResource("UxRetry"), () => LoadAsync(true)));
+            var error = new VerticalStackLayout();
+            error.Add(Text(TextResource("UxActionFailed"), 15));
+            error.Add(Button(TextResource("UxRetry"), () => LoadAsync(true)));
+            _body.Add(error, 0, 1);
             return;
         }
         var scope = Chip(title + "  ×", () => { _close(); return Task.CompletedTask; }, true);
@@ -127,39 +133,38 @@ internal sealed class DayNearbySheet : Grid
         foreach (var filter in new[] { ExploreFilter.Food, ExploreFilter.Tea, ExploreFilter.Walk })
             _filters.Add(Chip(TextResource("Explore" + filter), () =>
             {
-                if (Current(result)) { _filter = _filter == filter ? ExploreFilter.All : filter; Render(); }
+                if (Current(result))
+                {
+                    Selection = Selection with
+                    {
+                        Filter = Selection.Filter == filter ? ExploreFilter.All : filter, FirstVisiblePlace = null
+                    };
+                    Render();
+                }
                 return Task.CompletedTask;
-            }, _filter == filter));
+            }, Selection.Filter == filter));
 
         if (_map.CanRoute)
             _filters.Add(Chip(ModeTitle(_map.Mode) + "  ⌄", () => ChooseModeAsync(result), false));
 
-        if (result.Offline) _body.Add(Text(TextResource("RevNearbyOffline"), 13));
-        var places = result.Places.Where(p => _filter == ExploreFilter.All || ExploreCatalog.Category(p.Place) == _filter)
-            .Take(3).ToArray();
+        var places = result.ForFilter(Selection.Filter);
+        var summary = ExploreCatalog.CountText(places.Count);
+        if (result.Offline) summary += " · " + TextResource("RevNearbyOffline");
+        heading.Add(Text(summary, 13));
         _map.UpdateSuggestions(places);
-        if (places.Length == 0)
+        var footer = new VerticalStackLayout { Spacing = 3, Padding = new Thickness(0, 4, 0, 16) };
+        if (places.Count == 0)
         {
-            var reason = result.Origin?.HasCoordinates != true ? "RevNearbyNoPoint"
-                : result.Places.Count == 0 ? "RevNearbyNoData" : "RevNearbyNoHits";
-            _body.Add(Text(TextResource(reason), 15));
-        }
-        foreach (var place in places)
-        {
-            if (place != places[0])
-            {
-                var divider = new BoxView { HeightRequest = 1 };
-                divider.SetDynamicResource(BoxView.ColorProperty, "RevLine");
-                _body.Add(divider);
-            }
-            _body.Add(PlaceRow(result, place));
+            var reason = result.Places.Count > 0 ? "RevNearbyNoHits"
+                : result.City is not null ? "DayMapCityEmpty" : "RevNearbyNoData";
+            footer.Add(Text(TextResource(reason), 15));
         }
         if (result.Places.Count == 0 || result.Offline)
-            _body.Add(Button(TextResource("UxRetry"), () => LoadAsync(true)));
+            footer.Add(Button(TextResource("UxRetry"), () => LoadAsync(true)));
         if (_session.CanUseAssistant)
         {
             var ask = Button(TextResource("RevNearbyAsk"), () => Current(result)
-                ? _model.OpenNearbyAssistantAsync(_gap) : Task.CompletedTask);
+                ? _model.OpenNearbyAssistantAsync(Selection.Gap) : Task.CompletedTask);
             ask.SetDynamicResource(BackgroundColorProperty, "RevCard");
             ask.SetAppTheme<ImageSource>(Microsoft.Maui.Controls.Button.ImageSourceProperty, "rev_arrow.png", "rev_arrow_night.png");
             ask.ContentLayout = new Microsoft.Maui.Controls.Button.ButtonContentLayout(
@@ -168,40 +173,80 @@ internal sealed class DayNearbySheet : Grid
             ask.FontFamily = "Newsreader";
             ask.FontSize = 17;
             ask.CharacterSpacing = 0;
-            _body.Add(ask);
+            footer.Add(ask);
         }
+        if (places.Count == 0)
+        {
+            _body.Add(new ScrollView { Content = footer }, 0, 1);
+            return;
+        }
+
+        var list = new CollectionView
+        {
+            SelectionMode = SelectionMode.None, ItemsSource = places,
+            ItemTemplate = new DataTemplate(() => PlaceRow(result)), Footer = footer
+        };
+        // Restore by place, not index: the eligible list may change while viewing a detail.
+        if (Selection.FirstVisiblePlace is { } anchor && places.FirstOrDefault(p => p.Place.Id == anchor) is { } first)
+            list.Loaded += (_, _) => list.ScrollTo(first, position: ScrollToPosition.Start, animate: false);
+        list.Scrolled += (_, args) =>
+        {
+            var index = args.FirstVisibleItemIndex;
+            if (list.Parent != _body || index < 0 || index >= places.Count) return;
+            var id = places[index].Place.Id;
+            if (Selection.FirstVisiblePlace != id) Selection = Selection with { FirstVisiblePlace = id };
+        };
+        _body.Add(list, 0, 1);
     }
 
-    private Grid PlaceRow(DayNearbyResult result, DayNearbyPlace entry)
+    private Grid PlaceRow(DayNearbyResult result)
     {
-        var place = entry.Place;
-        var distance = string.Format(LocalizationResourceManager.Instance.CurrentCulture,
-            TextResource(result.AlongRoute ? "RevNearbyDistance" : "RevStopDistance"), entry.DistanceMeters);
-        var meta = string.Join("  ·  ", new[] { place.Category, distance,
-            place.SuggestedDurationMinutes > 0 ? $"{place.SuggestedDurationMinutes} min" : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
         var row = new Grid
         {
             ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) },
-            Padding = new Thickness(0, 1), ColumnSpacing = 6
+            RowDefinitions = { new(GridLength.Auto), new(1) },
+            Padding = new Thickness(0, 3), ColumnSpacing = 6, RowSpacing = 3
         };
-        var detail = Button("", () => Current(result)
-            ? Shell.Current.GoToAsync(nameof(RecommendationDetailPage), new ShellNavigationQueryParameters
-                { ["Recommendation"] = place, ["IsUnlocked"] = true }) : Task.CompletedTask);
-        SemanticProperties.SetDescription(detail, $"{place.Title}. {meta}");
+        var detail = Button("", () => row.BindingContext is DayNearbyPlace entry && Current(result)
+            ? _map.OpenSuggestionAsync(result, entry) : Task.CompletedTask);
         row.Add(detail);
+        var title = Heading("", 19, SemanticHeadingLevel.Level3);
+        var meta = Text("", 13);
         var info = new VerticalStackLayout { InputTransparent = true, VerticalOptions = LayoutOptions.Center };
-        info.Add(Heading(place.Title, 19, SemanticHeadingLevel.Level3));
-        info.Add(Text(meta, 13));
+        info.Add(title);
+        info.Add(meta);
         row.Add(info);
+        var divider = new BoxView { HeightRequest = 1 };
+        divider.SetDynamicResource(BoxView.ColorProperty, "RevLine");
+        Grid.SetColumnSpan(divider, 2);
+        row.Add(divider, 0, 1);
+        ImageButton? plus = null;
         if (_model.CanEditSelectedDay)
         {
-            var plus = Icon("rev_plus.png", string.Format(TextResource("RevNearbyAdd"), place.Title),
-                () => Current(result) && _model.CanEditSelectedDay ? _add(result, entry) : Task.CompletedTask);
+            plus = Icon("rev_plus.png", "", () => row.BindingContext is DayNearbyPlace entry
+                && Current(result) && _model.CanEditSelectedDay ? _add(result, entry) : Task.CompletedTask);
             plus.SetAppTheme<ImageSource>(ImageButton.SourceProperty, "rev_plus.png", "rev_plus_night.png");
             plus.SetDynamicResource(BackgroundColorProperty, "RevSoft");
             plus.CornerRadius = 24;
             row.Add(plus, 1);
         }
+        row.BindingContextChanged += (_, _) =>
+        {
+            if (row.BindingContext is not DayNearbyPlace entry) return;
+            var place = entry.Place;
+            title.Text = place.Title;
+            var distance = entry.DistanceMeters is { } meters ? string.Format(LocalizationResourceManager.Instance.CurrentCulture,
+                TextResource(result.AlongRoute ? "RevNearbyDistance" : "RevStopDistance"), meters) : null;
+            var filter = entry.Category;
+            var category = filter == ExploreFilter.All ? place.Category : TextResource("Explore" + filter);
+            meta.Text = string.Join("  ·  ", new[] { category, distance,
+                place.SuggestedDurationMinutes > 0 ? $"{place.SuggestedDurationMinutes} min" : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            SemanticProperties.SetDescription(detail, $"{place.Title}. {meta.Text}");
+            if (plus is null) return;
+            var add = string.Format(TextResource("RevNearbyAdd"), place.Title);
+            SemanticProperties.SetDescription(plus, add);
+            ToolTipProperties.SetText(plus, add);
+        };
         return row;
     }
 

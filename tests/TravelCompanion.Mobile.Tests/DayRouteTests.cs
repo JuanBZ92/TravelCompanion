@@ -94,7 +94,7 @@ public sealed class DayRouteTests : IDisposable
         Assert.Equal(result.Generation, (await second)!.Generation);
         var match = Assert.Single(result.Places);
         Assert.Equal(street, match.Place);
-        Assert.InRange(match.DistanceMeters, 10, 12);
+        Assert.InRange(Assert.IsType<double>(match.DistanceMeters), 10, 12);
         var bounds = _leg.Bounds((await _service.Geometry)!);
         Assert.Equal(35.02m, bounds.Max(m => m.Latitude));
         Assert.Equal(135.04m, bounds.Max(m => m.Longitude));
@@ -217,6 +217,104 @@ public sealed class DayRouteTests : IDisposable
         Assert.Equal(shortVisit, Assert.Single((await _service.LoadNearbyAsync(schedule, _leg, gap, false, default))!.Places).Place);
         _store.Value = _store.Value! with { Entitlements = _store.Value.Entitlements with { UserId = Guid.NewGuid() } };
         Assert.Empty((await NearbyAsync())!.Places);
+    }
+
+    [Theory]
+    [InlineData("morning", 8, 12)]
+    [InlineData("midday", 12, 15)]
+    [InlineData("afternoon", 15, 20)]
+    [InlineData("night", 20, 22)]
+    public async Task Empty_day_offers_only_authorized_city_places_that_fit_the_requested_gap(string period, int from, int to)
+    {
+        await _session.SaveAsync(_paid);
+        var date = _schedule.EndsOn;
+        var gap = new DayGap(period, date.ToDateTime(new(from, 0)), date.ToDateTime(new(to, 0)));
+        var visit = Place("Museum", 35, 135) with { CitySlug = "kyoto", Neighborhood = "Gion", ProviderPlaceId = "museum" };
+        var planned = Place("Already in itinerary", 35, 135);
+        var schedule = _schedule with { Items = [_leg.Origin!.Item with { RecommendationId = planned.Id }] };
+        Catalog(visit, visit with { Id = Guid.NewGuid() }, planned,
+            Place("Other city", 35, 135) with { CitySlug = "tokyo" },
+            Place("Too long", 35, 135) with { SuggestedDurationMinutes = (to - from) * 60 + 1 },
+            Place("Locked", 35, 135) with { AccessLevel = ContentAccessLevel.Subscription },
+            Place("Outside catalog", 35, 135) with { Provider = "Google" }, Place("No point", 0, 0));
+        _service.Select(schedule, date, default, "WALK", true, city: "Kioto");
+        var result = Assert.IsType<DayNearbyResult>(await _service.LoadNearbyAsync(schedule, default, gap, false, default));
+        Assert.Equal(date, result.Date);
+        Assert.Equal(gap, result.Gap);
+        Assert.Equal("Kioto", result.City);
+        Assert.False(result.AlongRoute);
+        var entry = Assert.Single(result.Places);
+        Assert.Equal(visit, entry.Place);
+        Assert.Null(entry.DistanceMeters);
+        Assert.Empty(_handler.Requests);
+        Assert.True(_service.Select(schedule, date, default, "WALK", true, city: "Tokyo"));
+        Assert.False(_service.IsCurrent(result));
+    }
+
+    [Fact]
+    public async Task City_gap_returns_the_entire_eligible_list_and_filters_without_truncating_or_reordering()
+    {
+        await _session.SaveAsync(_paid);
+        var date = _schedule.EndsOn;
+        var gap = new DayGap("morning", date.ToDateTime(new(9, 38)), date.ToDateTime(new(12, 0)));
+        var catalog = Enumerable.Range(0, 500).Select(i => Place($"Tokyo {i}", 35, 139 + i / 10000m) with
+        {
+            CitySlug = "tokyo",
+            Category = (i % 5) switch { 3 => "Museum", 4 => "Other", _ => "Food" },
+            Tags = i % 5 == 2 ? ["coffee"] : []
+        }).ToArray();
+        Catalog([.. catalog, catalog[1], catalog[2] with { Id = Guid.NewGuid(), SuggestedDurationMinutes = 143 },
+            catalog[0] with { Id = Guid.NewGuid(), AccessLevel = ContentAccessLevel.AdminOnly },
+            Place("Other city", 35, 135)]);
+        _service.Select(_schedule, date, default, "WALK", true, city: "Tokio");
+        var result = Assert.IsType<DayNearbyResult>(await _service.LoadNearbyAsync(_schedule, default, gap, false, default));
+        var all = result.ForFilter(ExploreFilter.All);
+        Assert.Equal(catalog, all.Select(entry => entry.Place));
+        Assert.Equal(catalog.Where((_, i) => i % 5 < 2), result.ForFilter(ExploreFilter.Food).Select(entry => entry.Place));
+        Assert.Equal(catalog.Where((_, i) => i % 5 == 2), result.ForFilter(ExploreFilter.Tea).Select(entry => entry.Place));
+        Assert.Equal(catalog.Where((_, i) => i % 5 == 3), result.ForFilter(ExploreFilter.Walk).Select(entry => entry.Place));
+        Assert.Same(all, result.ForFilter(ExploreFilter.All));
+        Assert.Empty(_handler.Requests);
+    }
+
+    [Fact]
+    public async Task Free_stop_without_coordinates_uses_only_unlocked_places_in_the_selected_city()
+    {
+        await _session.SaveAsync(_paid with { AccessMode = SessionAccessMode.FreeMapPreview });
+        var stop = _leg.Origin!;
+        var leg = new DayLeg(stop with { Item = stop.Item with { Latitude = null } }, null);
+        var visit = Place("Garden", 35, 135);
+        Catalog(visit, visit with { Id = Guid.NewGuid(), AccessLevel = ContentAccessLevel.Subscription },
+            visit with { Id = Guid.NewGuid(), PackageIds = [Guid.NewGuid()] },
+            Place("Other city", 35, 135) with { CitySlug = "osaka" });
+        _service.Select(_schedule, _schedule.StartsOn, leg, "WALK", true, city: "京都");
+        var result = Assert.IsType<DayNearbyResult>(await _service.LoadNearbyAsync(_schedule, leg, null, false, default));
+        var entry = Assert.Single(result.Places);
+        Assert.Equal(visit, entry.Place);
+        Assert.Null(entry.DistanceMeters);
+        _service.Select(_schedule, _schedule.StartsOn, leg, "WALK", true, city: "");
+        Assert.Empty((await _service.LoadNearbyAsync(_schedule, leg, null, false, default))!.Places);
+        Assert.Empty(_handler.Requests);
+    }
+
+    [Fact]
+    public async Task Map_without_stops_loads_a_missing_catalog_once_and_can_work_offline_with_cache()
+    {
+        await _session.SaveAsync(_paid);
+        var cached = _store.Value;
+        _store.Value = null;
+        _store.Refresh = (_, _) => Task.FromResult(_store.Value = cached);
+        var date = _schedule.EndsOn;
+        _service.Select(_schedule, date, default, "WALK", true, city: "Kyoto");
+        var result = await _service.LoadNearbyAsync(_schedule, default, null, false, default);
+        Assert.Equal(2, result!.Places.Count);
+        Assert.Equal(1, _store.RefreshRequests);
+        _service.Select(_schedule, date, default, "WALK", false, city: "Kyoto");
+        var offline = await _service.LoadNearbyAsync(_schedule, default, null, true, default);
+        Assert.True(offline!.Offline);
+        Assert.Equal(2, offline.Places.Count);
+        Assert.Equal(1, _store.RefreshRequests);
+        Assert.Empty(_handler.Requests);
     }
 
     [Fact]

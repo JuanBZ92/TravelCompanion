@@ -77,8 +77,8 @@ public partial class MapPage : ContentPage
             _collapsed = false;
 
         }
-        Highlight(ListMode, _model.ShowList);
-        Highlight(MapMode, _model.ShowMap);
+        EditorialUi.SetSegmentSelected(ListMode, _model.ShowList);
+        EditorialUi.SetSegmentSelected(MapMode, _model.ShowMap);
         foreach (var chip in Filters.Children.OfType<Button>())
         {
             var selected = (string)chip.CommandParameter == _model.Filter.ToString();
@@ -99,14 +99,6 @@ public partial class MapPage : ContentPage
             }
             _map.Render(_model.Results, city.Slug, _model.Selected?.Key);
         }
-    }
-
-    private static void Highlight(Button button, bool selected)
-    {
-        if (selected) button.SetDynamicResource(BackgroundColorProperty, "RevSelected");
-        else button.BackgroundColor = Colors.Transparent;
-        button.SetDynamicResource(Button.TextColorProperty, selected ? "RevInk" : "RevMuted");
-        SemanticProperties.SetHint(button, selected ? EditorialUi.TextResource("UxCurrentSection") : null);
     }
 
     private void OnMarkerSelected(ExplorePlace place)

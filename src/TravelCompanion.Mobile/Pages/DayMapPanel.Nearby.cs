@@ -49,17 +49,20 @@ public sealed partial class DayMapPanel
                 if (_shown is { } result && IsNearbyCurrent(result) && entries.Count > 0)
                 {
                     var bounds = (_routeBounds ?? _markers.Where(m => m.Contains(result.Origin?.Item.Id)).ToArray()).ToList();
+                    var allowed = ReferenceEquals(entries, result.Places)
+                        ? null : result.Places.ToHashSet(ReferenceEqualityComparer.Instance);
                     foreach (var entry in entries)
                     {
-                        if (!result.Places.Contains(entry)) continue;
+                        if (allowed != null && !allowed.Contains(entry)) continue;
                         var pin = new NearbyMapPin(entry);
                         pin.MarkerClicked += OnSuggestionTapped;
                         _map.Pins.Add(pin);
                         bounds.Add(new(entry.Place.Latitude, entry.Place.Longitude, []));
                     }
-                    _suggestionBounds = bounds;
+                    if (bounds.Count > 0) _suggestionBounds = bounds;
                 }
             }
+            UpdateMapVisibility();
             QueueFrame();
         }
         catch (Exception ex) { MapFailed(ex); }
@@ -75,14 +78,24 @@ public sealed partial class DayMapPanel
         _choosing = true;
         try
         {
-            await Shell.Current.GoToAsync(nameof(RecommendationDetailPage), new ShellNavigationQueryParameters
-                { ["Recommendation"] = pin.Entry.Place, ["IsUnlocked"] = true });
+            await OpenSuggestionAsync(shown, pin.Entry);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { ClientDiagnostics.Record("nearby_detail_failed", exception: ex); }
         finally { _choosing = false; }
     }
 #endif
+
+    internal Task OpenSuggestionAsync(DayNearbyResult result, DayNearbyPlace entry)
+    {
+        if (!IsNearbyCurrent(result) || !result.Places.Contains(entry)) return Task.CompletedTask;
+        var args = new ShellNavigationQueryParameters
+        {
+            ["Recommendation"] = entry.Place, ["IsUnlocked"] = true, ["VisitDate"] = result.Date
+        };
+        if (result.Gap is not null) args["VisitGap"] = result.Gap;
+        return Shell.Current.GoToAsync(nameof(RecommendationDetailPage), args);
+    }
 
     public void SetMode(string mode)
     {
@@ -168,13 +181,13 @@ public sealed partial class DayMapPanel
         return DayLeg.Select(_stops, _selected, _gap, schedule.TimeZoneId).Origin;
     }
 
-    private (TripScheduleDto Schedule, DateOnly Date, DayLeg Leg)? CurrentLeg()
+    private (TripScheduleDto Schedule, DateOnly Date, DayLeg Leg, string City)? CurrentLeg()
     {
         if (!_active || !IsCurrent || _model?.NearbySchedule is not { } schedule
             || _model.SelectedDayFilter is not { IsLocked: false } day
             || _stops.Count > 0 && !ReferenceEquals(_stops, _model.DayStops)) return null;
         if (_gap is not null && !_model.Agenda.Any(row => row.Gap == _gap)) _gap = null;
-        return (schedule, day.Date, DayLeg.Select(_stops, _selected, _gap, schedule.TimeZoneId));
+        return (schedule, day.Date, DayLeg.Select(_stops, _selected, _gap, schedule.TimeZoneId), day.City);
     }
 
     private void SyncRoute(bool notify = true, bool retry = false)
@@ -182,7 +195,7 @@ public sealed partial class DayMapPanel
         var selection = CurrentLeg();
         var changed = selection is { } active
             ? _routes.Select(active.Schedule, active.Date, active.Leg, Mode,
-                Connectivity.Current.NetworkAccess == NetworkAccess.Internet, retry)
+                Connectivity.Current.NetworkAccess == NetworkAccess.Internet, retry, active.City)
             : _routes.Clear();
         if (!changed) return;
         _shown = null;
@@ -197,6 +210,7 @@ public sealed partial class DayMapPanel
         _active && IsCurrent && _routes.IsCurrent(result)
         && result.Offline == (Connectivity.Current.NetworkAccess != NetworkAccess.Internet)
         && CurrentLeg() is { } current && current.Date == result.Date && result.Gap == _gap
+        && (result.City is null || result.City == current.City.Trim())
         && current.Leg.Origin?.Item == result.Origin?.Item && current.Leg.Destination?.Item == result.Destination?.Item;
 
     internal Task<bool> WaitForDayAsync() => _ready.Task;

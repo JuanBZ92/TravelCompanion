@@ -277,28 +277,35 @@ public sealed partial class DayMapPanel : ContentView
     private void UpdateNotice()
     {
         if (!IsLoaded) return;
-        _nearby.Text = Text(_routeBounds is null ? "DayMapNearbyStop" : "DayMapNearby");
-        var showNearby = !_sheetOpen && !_failed && _markers.Count > 0 && NearbyRequested is not null;
+        _nearby.Text = Text(_markers.Count == 0 ? "DayMapExploreCity"
+            : _routeBounds is null ? "DayMapNearbyStop" : "DayMapNearby");
+        var showNearby = !_sheetOpen && !_failed && IsCurrent && _model?.NearbySchedule is not null
+            && _model.SelectedDayFilter is { IsLocked: false } && NearbyRequested is not null;
         if (_nearby.IsVisible != showNearby)
         {
             _nearby.IsVisible = showNearby;
             QueueFrame();
         }
         _retry.IsVisible = _failed;
-        var key = !IsCurrent ? "DayMapAccessUnavailable" : _failed ? "MapLoadError" : _stops.Count == 0 ? "UXAuditNoPlans"
-            : _markers.Count == 0 ? "DayMapNoPins"
+        var key = !IsCurrent ? "DayMapAccessUnavailable" : _failed ? "MapLoadError"
+            : _markers.Count == 0 && _stops.Count > 0 ? "DayMapNoPins"
             : Connectivity.Current.NetworkAccess != NetworkAccess.Internet ? "DayMapOffline" : null;
         _notice.IsVisible = key is not null && !_sheetOpen;
         _notice.VerticalOptions = _failed || _markers.Count == 0 ? LayoutOptions.Center : LayoutOptions.End;
         _message.Text = key is null ? "" : Text(key);
     }
 
+#if !WINDOWS
+    private void UpdateMapVisibility() =>
+        _map.IsVisible = !_failed && (_markers.Count != 0 || _sheetOpen && _suggestionBounds is { Count: > 0 });
+#endif
+
     private void RenderMap(bool rebuild)
     {
 #if !WINDOWS
         try
         {
-            _map.IsVisible = _markers.Count != 0;
+            UpdateMapVisibility();
             using (_map.BeginUpdate())
             {
                 var retained = new HashSet<DayMapMarker>();

@@ -15,6 +15,14 @@ internal static class EditorialUi
     public static Color Gold => Resource("RevAccent");
     public static string TextResource(string key) => LocalizationResourceManager.Instance[key];
 
+    public static void SetSegmentSelected(Button button, bool selected)
+    {
+        // A local transparent value can mask the dynamic background on the next selection.
+        button.SetDynamicResource(VisualElement.BackgroundColorProperty, selected ? "RevAction" : "RevSoft");
+        button.SetDynamicResource(Microsoft.Maui.Controls.Button.TextColorProperty, selected ? "RevActionText" : "RevMuted");
+        SemanticProperties.SetHint(button, selected ? TextResource("UxCurrentSection") : null);
+    }
+
     public static Label Text(string text, double size = 17)
     {
         var label = new Label

@@ -95,6 +95,62 @@ public sealed class NearbyNavigationTests : IDisposable
     }
 
     [Fact]
+    public async Task Returning_from_detail_keeps_the_day_gap_and_filter_as_the_clock_advances()
+    {
+        var vm = await OpenAsync();
+        var morning = Assert.IsType<DayNearbySelection>(vm.NearbySelection(Gap)) with
+        {
+            Filter = ExploreFilter.Food, FirstVisiblePlace = Guid.NewGuid()
+        };
+        var later = Gap with { Start = Gap.Start.AddMinutes(2) };
+        var other = Gap with { Start = Gap.End, End = Gap.End.AddHours(1) };
+        AgendaRow[] agenda = [new(null, other, other.Start), new(null, later, later.Start)];
+        var restored = vm.ResolveNearbySelection(morning, agenda);
+        Assert.Equal(morning with { Gap = later }, restored);
+        Assert.Null(vm.ResolveNearbySelection(morning, [agenda[0]]));
+        Assert.Null(vm.ResolveNearbySelection(morning, []));
+        var city = Assert.IsType<DayNearbySelection>(vm.NearbySelection()) with { Filter = ExploreFilter.Tea };
+        Assert.Equal(city, vm.ResolveNearbySelection(city, []));
+        Assert.Null(vm.NearbySelection(Gap with { Start = Gap.Start.AddDays(1) }));
+    }
+
+    [Theory]
+    [InlineData("logout")]
+    [InlineData("day")]
+    [InlineData("city")]
+    [InlineData("trip")]
+    [InlineData("revision")]
+    [InlineData("expired")]
+    [InlineData("locked")]
+    [InlineData("session")]
+    public async Task Back_does_not_restore_recommendations_for_a_stale_day_or_session(string change)
+    {
+        var vm = await OpenAsync();
+        var selection = Assert.IsType<DayNearbySelection>(vm.NearbySelection(Gap));
+        AgendaRow[] agenda = [new(null, Gap, Gap.Start)];
+        Assert.Equal(selection, vm.ResolveNearbySelection(selection, agenda));
+        switch (change)
+        {
+            case "logout": _session.Clear(); break;
+            case "day": await vm.SelectInitialDateAsync(_date.AddDays(1)); break;
+            case "city": vm.SelectedDayFilter = new(_date, 1, "Osaka"); break;
+            case "trip": vm.SetOverviewForTest(Schedule with { TripId = Guid.NewGuid() }, _date, _date); break;
+            case "revision": vm.SetOverviewForTest(Schedule with { Revision = 10 }, _date, _date); break;
+            case "expired": Expire(); break;
+            case "locked": vm.SelectedDayFilter = new(_date, 1, "Kyoto", isLocked: true); break;
+            case "session":
+                var user = _session.CurrentUserId!.Value;
+                _session.Clear();
+                await _session.SaveAsync(new(user, "test@example.invalid", "Test", false, "local", _trip,
+                    AccessMode: SessionAccessMode.Builder, ExperienceMode: ExperienceMode.SelfServiceBuilder,
+                    Capabilities: Paid));
+                Assert.NotNull(vm.NearbySelection(Gap));
+                break;
+        }
+        Assert.Null(vm.ResolveNearbySelection(selection, agenda));
+    }
+
+    [Fact]
     public async Task Invalid_coordinates_and_disabled_GPS_use_real_address_without_leaking_booking_details()
     {
         _item = _item with { Latitude = 0, Longitude = 0, Address = "12 & 14", LocationName = "" };

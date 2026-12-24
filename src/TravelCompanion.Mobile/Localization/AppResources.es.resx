@@ -1313,9 +1313,11 @@ A tu manera.</value></data>
   <data name="VisitAddAt" xml:space="preserve"><value>Agregar en este horario</value></data>
   <data name="DayMapNearbyStop" xml:space="preserve"><value>Cerca de esta parada</value></data>
   <data name="RevNearbyAsk" xml:space="preserve"><value>Preguntar al asistente</value></data>
-  <data name="RevNearbyNoHits" xml:space="preserve"><value>No hay lugares cercanos para este filtro.</value></data>
+  <data name="RevNearbyNoHits" xml:space="preserve"><value>No hay lugares para este filtro.</value></data>
   <data name="RevNearbyNoData" xml:space="preserve"><value>No hay lugares cercanos disponibles.</value></data>
-  <data name="RevNearbyNoPoint" xml:space="preserve"><value>Elegí una parada con ubicación para buscar cerca.</value></data>
+  <data name="DayMapExploreCity" xml:space="preserve"><value>Ver recomendaciones</value></data>
+  <data name="DayMapInCity" xml:space="preserve"><value>En {0}</value></data>
+  <data name="DayMapCityEmpty" xml:space="preserve"><value>No hay recomendaciones disponibles para esta selección.</value></data>
   <data name="RevNearbyOffline" xml:space="preserve"><value>Sin conexión · selección guardada</value></data>
   <data name="RevNearbyAdd" xml:space="preserve"><value>Agregar {0} al viaje</value></data>
   <data name="RevNearbyMode" xml:space="preserve"><value>Medio de transporte</value></data>

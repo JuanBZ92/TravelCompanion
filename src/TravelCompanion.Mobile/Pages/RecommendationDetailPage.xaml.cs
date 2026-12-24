@@ -41,7 +41,7 @@ public partial class RecommendationDetailPage : ContentPage
         _sheet = new VisitTimeSheet { BindingContext = editor, ZIndex = 5 };
         Grid.SetRowSpan(_sheet, 2);
         DetailRoot.Add(_sheet);
-        await editor.InitializePlaceAsync(place);
+        await editor.InitializePlaceAsync(place, _viewModel.VisitDate, gap: _viewModel.VisitGap);
     }
 
     private void CheckAccess()

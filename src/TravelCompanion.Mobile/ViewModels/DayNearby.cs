@@ -4,10 +4,18 @@ using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Mobile.ViewModels;
 
-internal sealed record DayNearbyPlace(RecommendationDto Place, double DistanceMeters);
+internal sealed record DayNearbyPlace(RecommendationDto Place, double? DistanceMeters)
+{
+    public ExploreFilter Category => ExploreCatalog.Category(Place);
+}
 
 internal sealed record DayNearbyResult(bool AlongRoute, DayStop? Origin, DayStop? Destination, DateOnly Date,
-    string Mode, IReadOnlyList<DayNearbyPlace> Places, DayGap? Gap, bool Offline, long Generation);
+    string Mode, IReadOnlyList<DayNearbyPlace> Places, DayGap? Gap, bool Offline, long Generation,
+    string? City = null)
+{
+    public IReadOnlyList<DayNearbyPlace> ForFilter(ExploreFilter filter) =>
+        filter == ExploreFilter.All ? Places : Places.Where(p => p.Category == filter).ToArray();
+}
 
 internal readonly record struct DayLeg(DayStop? Origin, DayStop? Destination)
 {
@@ -56,19 +64,21 @@ internal static class DayNearby
 
     public static IReadOnlyList<DayNearbyPlace> Rank(IEnumerable<RecommendationDto> catalog,
         UserEntitlementsDto? grants, TripScheduleDto schedule, DayStop? origin,
-        IReadOnlyList<ItineraryRoutePointDto>? route, DayGap? gap, CancellationToken ct)
+        IReadOnlyList<ItineraryRoutePointDto>? route, DayGap? gap, CancellationToken ct, string? city = null)
     {
-        if (origin is not { HasCoordinates: true }) return [];
+        var cityOnly = origin is not { HasCoordinates: true };
+        var slug = cityOnly ? ExploreCatalog.Slug(city) : "";
+        if (cityOnly && slug.Length == 0) return [];
         var visited = schedule.Items.Where(i => i.RecommendationId.HasValue)
             .Select(i => i.RecommendationId!.Value).ToHashSet();
         var external = schedule.Items.Select(i => i.ProviderPlaceId).OfType<string>()
             .Where(id => !string.IsNullOrWhiteSpace(id)).ToHashSet(StringComparer.Ordinal);
-        var path = route ?? [new((double)origin.Item.Latitude!.Value, (double)origin.Item.Longitude!.Value)];
+        var path = cityOnly ? null : route ?? [new((double)origin!.Item.Latitude!.Value, (double)origin.Item.Longitude!.Value)];
         var radius = route is null ? StopRadius : RouteRadius;
-        var south = path.Min(p => p.Latitude) - radius / MetresPerDegree;
-        var north = path.Max(p => p.Latitude) + radius / MetresPerDegree;
-        var west = path.Min(p => p.Longitude);
-        var east = path.Max(p => p.Longitude);
+        var south = path?.Min(p => p.Latitude) - radius / MetresPerDegree;
+        var north = path?.Max(p => p.Latitude) + radius / MetresPerDegree;
+        var west = path?.Min(p => p.Longitude);
+        var east = path?.Max(p => p.Longitude);
         var places = new List<DayNearbyPlace>();
         foreach (var place in catalog)
         {
@@ -79,6 +89,11 @@ internal static class DayNearby
                 || place.Latitude == 0 && place.Longitude == 0
                 || gap is not null && place.SuggestedDurationMinutes > (gap.End - gap.Start).TotalMinutes) continue;
 
+            if (path is null)
+            {
+                if (ExploreCatalog.CityOf(place) == slug) places.Add(new(place, null));
+                continue;
+            }
             var lat = (double)place.Latitude;
             var lon = (double)place.Longitude;
             var scale = MetresPerDegree * Math.Cos(lat * Math.PI / 180);
@@ -86,7 +101,9 @@ internal static class DayNearby
             var distance = DistanceToPath(lat, lon, scale, path);
             if (distance <= radius) places.Add(new(place, distance));
         }
-        return places.OrderBy(p => p.DistanceMeters).ThenBy(p => p.Place.Id)
+        // Keep the catalog order when there is no point to measure distance from.
+        var ranked = cityOnly ? places.AsEnumerable() : places.OrderBy(p => p.DistanceMeters).ThenBy(p => p.Place.Id);
+        return ranked
             .DistinctBy(p => p.Place.Id)
             .Where(p => string.IsNullOrWhiteSpace(p.Place.ProviderPlaceId) || external.Add(p.Place.ProviderPlaceId))
             .ToArray();

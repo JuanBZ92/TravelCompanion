@@ -16,6 +16,8 @@ public sealed partial class RecommendationDetailViewModel(
     private sealed record Visit(Guid Id, Guid Destination, string Scope, string Catalog, long Denials,
         string? City, string? Marker, long? Generation);
     private Visit? _visit;
+    internal DateOnly? VisitDate { get; private set; }
+    internal DayGap? VisitGap { get; private set; }
     private CancellationTokenSource? _loading;
     private long _photoRevision;
     private bool _paused;
@@ -103,6 +105,13 @@ public sealed partial class RecommendationDetailViewModel(
 
         var restricted = sessionService.CatalogCachePrefix.Length > 0;
         if (restricted && place.Id == Guid.Empty) return;
+        if (query.TryGetValue("VisitDate", out var date) && date is DateOnly day)
+        {
+            VisitDate = day;
+            if (query.TryGetValue("VisitGap", out var window) && window is DayGap gap
+                && gap.Start < gap.End && DateOnly.FromDateTime(gap.Start) == day)
+                VisitGap = gap;
+        }
         _visit = new(place.Id, place.DestinationId, sessionService.SyncScope, sessionService.CatalogCachePrefix,
             sessionService.AccessDenials, city, marker, marker is null ? null : freeMapStore!.Generation);
         // A route argument alone cannot prove membership of the Free selection.
@@ -173,6 +182,8 @@ public sealed partial class RecommendationDetailViewModel(
     private void Block()
     {
         _visit = null;
+        VisitDate = null;
+        VisitGap = null;
         CancelLoad();
         DetailUnavailable = false;
         Recommendation = null;

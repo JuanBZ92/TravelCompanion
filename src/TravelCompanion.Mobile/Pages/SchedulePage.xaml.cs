@@ -39,7 +39,11 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
         }
         else if (returningToItinerary) await _viewModel.UpdateOfflineStatusAsync();
     }
-    private void OnMapClicked(object? sender, EventArgs e) => ShowDayMap();
+    private async void OnMapClicked(object? sender, EventArgs e)
+    {
+        ShowDayMap();
+        if (_viewModel.DayStops.Count == 0) await OpenNearbyAsync(_viewModel.NearbySelection());
+    }
 
     private void ShowDayMap(DayGap? gap = null)
     {
@@ -81,10 +85,12 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
 
     private async void OnGapClicked(object? sender, EventArgs e)
     {
-        if (sender is not Button { BindingContext: AgendaRow { Gap: { } gap } } ||
-            _viewModel.SelectedDayFilter?.Date != DateOnly.FromDateTime(gap.Start)) return;
+        if (sender is not Button { BindingContext: AgendaRow { Gap: { } gap } }
+            || _viewModel.SelectedDayFilter is not { IsLocked: false } day
+            || day.Date != DateOnly.FromDateTime(gap.Start)
+            || !_viewModel.Agenda.Any(row => row.Gap == gap)) return;
         ShowDayMap(gap);
-        await OpenNearbyAsync(gap);
+        await OpenNearbyAsync(_viewModel.NearbySelection(gap));
     }
 
     private async void OnStopMenuClicked(object? sender, EventArgs e)
@@ -140,23 +146,12 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     }
     private void UpdateSectionButtons()
     {
-        var sections = new[]
-        {
-            (ItinerarySectionButton, ItineraryContent.IsVisible && AgendaRefresh.IsVisible),
-            (MapSectionButton, ItineraryContent.IsVisible && MapHost.IsVisible)
-        };
-        foreach (var (button, selected) in sections)
-        {
-            if (selected) button.SetDynamicResource(BackgroundColorProperty, "RevSelected");
-            else button.BackgroundColor = Colors.Transparent;
-            button.SetDynamicResource(Button.TextColorProperty, selected ? "RevInk" : "RevMuted");
-            SemanticProperties.SetHint(button, selected ? EditorialUi.TextResource("UxCurrentSection") : null);
-        }
+        EditorialUi.SetSegmentSelected(ItinerarySectionButton, ItineraryContent.IsVisible && AgendaRefresh.IsVisible);
+        EditorialUi.SetSegmentSelected(MapSectionButton, ItineraryContent.IsVisible && MapHost.IsVisible);
     }
     protected override bool OnBackButtonPressed()
     {
         if (_nearbyVisit != null) { CloseNearbyVisit(); return true; }
-        if (_nearby != null) { CloseNearby(); return true; }
         if (!FolderPanelView.IsVisible && !MapHost.IsVisible) return base.OnBackButtonPressed();
         OnItinerarySectionClicked(this, EventArgs.Empty); return true;
     }
@@ -168,6 +163,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     {
         if (query.TryGetValue("InitialDate", out var value) && value is DateOnly date)
         {
+            _returnToNearby = null;
             if (query.TryGetValue("PassContext", out var context))
             {
                 if (context is not long version || !_viewModel.RememberPassDay(version, date)) return;
@@ -225,7 +221,9 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
 
     protected override async void OnAppearing()
     {
-        _appearanceVersion++;
+        var version = ++_appearanceVersion;
+        var returning = _returnToNearby;
+        _returnToNearby = null;
         base.OnAppearing();
         UpdateSectionButtons();
         _dayStripActive = true;
@@ -249,12 +247,18 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
         _isHandlingAppearance = true;
         StartAccessTimer();
         await Dispatcher.DispatchAsync(HandleAppearingAsync);
+        if (version == _appearanceVersion && MapHost.IsVisible && ItineraryContent.IsVisible)
+        {
+            if (returning is not null) await OpenNearbyAsync(returning);
+            else if (_viewModel.DayStops.Count == 0) await OpenNearbyAsync(_viewModel.NearbySelection());
+        }
     }
 
     protected override void OnDisappearing()
     {
         _appearanceVersion++;
         _dayStripActive = false;
+        _returnToNearby = _nearby?.Selection;
         LeaveDayMap();
         _viewModel.DirectionsCommand.Cancel();
         _viewModel.OpenStayMapCommand.Cancel();
@@ -365,12 +369,14 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
 #endif
     }
 
-    private void OnSchedulePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    private async void OnSchedulePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ScheduleViewModel.SelectedDayFilter))
         {
             UpdateDayStripMetrics();
             CenterSelectedDay(animate: _centeredDay is not null);
+            if (!_isHandlingAppearance && MapHost.IsVisible && _viewModel.DayStops.Count == 0 && _nearby is null)
+                await OpenNearbyAsync(_viewModel.NearbySelection());
         }
     }
 

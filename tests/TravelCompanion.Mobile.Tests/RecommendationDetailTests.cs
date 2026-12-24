@@ -56,6 +56,23 @@ public sealed class RecommendationDetailTests : IDisposable
         _vm.ApplyQueryAttributes(query);
     }
 
+    [Fact]
+    public async Task Opening_from_the_day_map_carries_the_gap_only_for_this_visit()
+    {
+        await _session.SaveAsync(_account);
+        var day = new DateOnly(2026, 12, 25);
+        var gap = new DayGap("morning", day.ToDateTime(new(8, 0)), day.ToDateTime(new(12, 0)));
+        _vm.ApplyQueryAttributes(new Dictionary<string, object>
+        {
+            ["Recommendation"] = _place, ["VisitDate"] = day, ["VisitGap"] = gap
+        });
+        Assert.Equal(day, _vm.VisitDate);
+        Assert.Equal(gap, _vm.VisitGap);
+        Open();
+        Assert.Null(_vm.VisitDate);
+        Assert.Null(_vm.VisitGap);
+    }
+
     private async Task<FreeMapMarkerDto> OpenFreeCityAsync()
     {
         await _session.SaveAsync(_account with { TripId = null, AccessMode = SessionAccessMode.FreeMapPreview });

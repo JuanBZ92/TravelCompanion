@@ -54,6 +54,7 @@ public sealed partial class ItineraryItemEditorViewModel
     {
         IsPlaceSheet = true;
         _requestedGap = gap;
+        if (date.HasValue) Date = date.Value.ToDateTime(TimeOnly.MinValue);
         _sheetVersion = sessionService.ContextVersion;
         _denials = sessionService.AccessDenials;
         _scope = sessionService.SyncScope;

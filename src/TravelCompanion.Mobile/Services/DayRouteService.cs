@@ -9,7 +9,7 @@ internal sealed class DayRouteService(AuthSessionService session, TravelCompanio
     MobileBootstrapStore bootstrap, bool compatibleMap)
 {
     private sealed record Key(long Version, Guid Trip, int Revision, DateOnly Date, ScheduleItemDto? From,
-        ScheduleItemDto? To, string Mode, bool Online, bool RoutesAllowed);
+        ScheduleItemDto? To, string Mode, bool Online, bool RoutesAllowed, string? City);
 
     private Key? _key;
     private CancellationTokenSource? _pending;
@@ -17,13 +17,15 @@ internal sealed class DayRouteService(AuthSessionService session, TravelCompanio
     public Task<IReadOnlyList<ItineraryRoutePointDto>?> Geometry { get; private set; } =
         Task.FromResult<IReadOnlyList<ItineraryRoutePointDto>?>(null);
 
-    public bool Select(TripScheduleDto schedule, DateOnly date, DayLeg leg, string mode, bool online, bool retry = false)
+    public bool Select(TripScheduleDto schedule, DateOnly date, DayLeg leg, string mode, bool online, bool retry = false,
+        string? city = null)
     {
         if (schedule.TripId != session.CurrentTripId || !DayMapMarker.CanRead(session)
             || date < schedule.StartsOn || date > schedule.EndsOn || mode is not ("WALK" or "TRANSIT" or "DRIVE"))
             return Clear();
         var key = new Key(session.ContextVersion, schedule.TripId, schedule.Revision, date, leg.Origin?.Item,
-            leg.Destination?.Item, mode, online, compatibleMap && session.CanCalculateRoutes);
+            leg.Destination?.Item, mode, online, compatibleMap && session.CanCalculateRoutes,
+            leg.Origin is { HasCoordinates: true } ? null : city?.Trim());
         if (_key == key && !(retry && Geometry.IsCompletedSuccessfully && Geometry.Result is null
             && key.Online && key.RoutesAllowed && leg.CanDraw)) return false;
 
@@ -108,10 +110,10 @@ internal sealed class DayRouteService(AuthSessionService session, TravelCompanio
             var catalog = await ReadCatalogAsync(key, retry, token);
             if (!Current(key) || token.IsCancellationRequested) return null;
             var grants = CatalogAccess.Active(session, bootstrap.CurrentEntitlements, DateTimeOffset.UtcNow);
-            var places = await Task.Run(() => DayNearby.Rank(catalog, grants, schedule, leg.Origin, path, gap, token), token);
+            var places = await Task.Run(() => DayNearby.Rank(catalog, grants, schedule, leg.Origin, path, gap, token, key.City), token);
             if (!Current(key) || token.IsCancellationRequested) return null;
             var result = new DayNearbyResult(path is not null, leg.Origin, leg.Destination, key.Date,
-                key.Mode, places, gap, !key.Online, _generation);
+                key.Mode, places, gap, !key.Online, _generation, key.City);
             return IsCurrent(result) ? result : null;
         }
         catch (OperationCanceledException) { return null; }
@@ -125,9 +127,13 @@ internal sealed class DayRouteService(AuthSessionService session, TravelCompanio
             // Bootstrap is scoped to the current user, trip and language. Its
             // Free selection contains only places unlocked by the server.
             data = (await bootstrap.GetCachedAsync(cancellationToken: ct))?.Value;
-            if (retry && key.Online && Current(key) && data?.Recommendations.Count is null or 0
+            if (key.Online && Current(key) && (data is null || retry && data.Recommendations.Count == 0)
                 && await session.GetTokenAsync() is { Length: > 0 } token && Current(key))
-                data = (await bootstrap.RefreshResultAsync(token, cancellationToken: ct)).Value;
+            {
+                var response = await bootstrap.RefreshResultAsync(token, cancellationToken: ct);
+                if (response.IsUnauthorized && Current(key)) session.ExpireIfCurrent(key.Version);
+                data = response.Value;
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception) { ClientDiagnostics.Record("day_nearby_catalog_unavailable"); }

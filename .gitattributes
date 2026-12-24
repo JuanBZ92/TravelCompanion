@@ -3,6 +3,7 @@
 ###############################################################################
 * text=auto
 scripts/build-ios-storekit.sh text eol=lf
+scripts/archive-testflight.sh text eol=lf
 
 ###############################################################################
 # Set default behavior for command prompt diff.

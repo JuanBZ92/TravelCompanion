@@ -6,25 +6,36 @@ public partial class SchedulePage
 {
     private DayNearbySheet? _nearby;
     private VisitTimeSheet? _nearbyVisit;
+    private DayNearbySelection? _returnToNearby;
 
-    private async void OnNearbyRequested(object? sender, EventArgs e) => await OpenNearbyAsync(null);
+    private async void OnNearbyRequested(object? sender, EventArgs e) => await OpenNearbyAsync(_viewModel.NearbySelection());
 
-    private async Task OpenNearbyAsync(DayGap? gap)
+    private async Task OpenNearbyAsync(DayNearbySelection? selection)
     {
-        if (_dayMap is null || _nearby != null || !_dayStripActive || !MapHost.IsVisible ||
-            _viewModel.SelectedDayFilter is not { IsLocked: false }) return;
+        if (selection is null || _dayMap is null || _nearby != null || !_dayStripActive || !MapHost.IsVisible) return;
         var version = _appearanceVersion;
-        var schedule = _viewModel.NearbySchedule;
-        var day = _viewModel.SelectedDayFilter.Date;
         if (!await _dayMap.WaitForDayAsync() || version != _appearanceVersion || _nearby != null
-            || !MapHost.IsVisible || !ItineraryContent.IsVisible || _viewModel.SelectedDayFilter?.Date != day
-            || schedule?.TripId != _viewModel.NearbySchedule?.TripId
-            || gap != null && !_viewModel.Agenda.Any(row => row.Gap == gap)) return;
+            || !MapHost.IsVisible || !ItineraryContent.IsVisible) return;
+        if (_viewModel.ResolveNearbySelection(selection, _viewModel.Agenda) is not { } current)
+        {
+            if (_viewModel.SelectedDayFilter?.Date == selection.Date)
+                OnItinerarySectionClicked(this, EventArgs.Empty);
+            return;
+        }
         _dayMap.SetSheetOpen(true);
-        var sheet = new DayNearbySheet(_dayMap, _viewModel, gap, CloseNearby, OpenNearbyVisitAsync);
+        var sheet = new DayNearbySheet(_dayMap, _viewModel, current, DismissNearby, OpenNearbyVisitAsync);
         _nearby = sheet;
         MapHost.Add(sheet);
         await sheet.LoadAsync();
+    }
+
+    private void DismissNearby()
+    {
+        // A date change invalidates the old sheet. Let the new day choose its own map.
+        if (_nearby is { } sheet && sheet.Selection.Date == _viewModel.SelectedDayFilter?.Date
+            && (sheet.Selection.Gap is not null || _viewModel.DayStops.Count == 0))
+            OnItinerarySectionClicked(this, EventArgs.Empty);
+        else CloseNearby();
     }
 
     private async Task OpenNearbyVisitAsync(DayNearbyResult result, DayNearbyPlace entry)
