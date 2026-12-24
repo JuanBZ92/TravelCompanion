@@ -62,7 +62,7 @@ public sealed partial class MobileSyncStateEndpointTests
         Assert.Contains($"href=\"{FeaturesPage}\"", await admin.GetStringAsync("/admin"));
         var page = await admin.GetStringAsync(FeaturesPage);
         Assert.Equal("0", AdminPageFactory.InputValue(page, "revision"));
-        Assert.Equal(6, Regex.Count(page, "name=\"enabled\""));
+        Assert.Equal(8, Regex.Count(page, "name=\"enabled\""));
         Assert.DoesNotContain("checked=", page);
         var token = AdminPageFactory.Token(page);
         foreach (var form in new FormUrlEncodedContent[]
@@ -103,6 +103,8 @@ public sealed partial class MobileSyncStateEndpointTests
         var choices = new Dictionary<string, MobileFeatureFlagsDto>
         {
             ["PlanNow"] = new(PlanNow: true),
+            ["Assistant"] = new(Assistant: true),
+            ["Journal"] = new(Journal: true),
             ["Calendar"] = new(Calendar: true),
             ["ShareItinerary"] = new(ShareItinerary: true),
             ["Tomorrow"] = new(Tomorrow: true),

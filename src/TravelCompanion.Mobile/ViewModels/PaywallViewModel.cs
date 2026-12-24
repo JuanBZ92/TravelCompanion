@@ -88,7 +88,7 @@ public sealed partial class PaywallViewModel(
     public string RetentionText => _offer?.DraftDeletionAtUtc is { } deletion
         ? string.Format(Resource("PaywallRetentionFormat"), deletion.ToLocalTime()) : string.Empty;
     public string AccessDetailsText => _offer is null ? string.Empty
-        : string.Format(Resource("PaywallAccessDetailsFormat"),
+        : string.Format(Resource(TripExtras.For(sessions).Assistant ? "PaywallAccessDetailsFormat" : "PassExpiryOnly"),
             _offer.PassExpiresAtUtc?.ToLocalTime(), _offer.DailyAssistantLimit,
             _offer.AssistantQuotaResetsAtUtc?.ToLocalTime());
 
@@ -406,7 +406,7 @@ public sealed partial class PaywallViewModel(
             return;
         }
         var adaptation = pendingActions.TakeAdaptation();
-        if (adaptation is not null)
+        if (adaptation is not null && TripExtras.For(sessions).Assistant && sessions.CanUseAssistant)
         {
             await Shell.Current.GoToAsync("assistant", new ShellNavigationQueryParameters
             {
@@ -418,7 +418,7 @@ public sealed partial class PaywallViewModel(
             return;
         }
         var personalization = pendingActions.TakePersonalization();
-        if (personalization is not null)
+        if (personalization is not null && TripExtras.For(sessions).Assistant && sessions.CanUseAssistant)
         {
             await Shell.Current.GoToAsync("assistant", new ShellNavigationQueryParameters
             {
@@ -431,7 +431,7 @@ public sealed partial class PaywallViewModel(
         await (_entryPoint switch
         {
             PaywallEntryPoint.Map => Shell.Current.GoToAsync("//main/map"),
-            PaywallEntryPoint.Assistant => Shell.Current.GoToAsync("assistant"),
+            PaywallEntryPoint.Assistant when TripExtras.For(sessions).Assistant && sessions.CanUseAssistant => Shell.Current.GoToAsync("assistant"),
             PaywallEntryPoint.Routes => Shell.Current.GoToAsync("//main/schedule"),
             PaywallEntryPoint.Expenses => ReturnToExpensesAsync(),
             _ => Shell.Current.GoToAsync("//main/schedule")

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Native Material pickers read colorPrimary for their actions, independently of MAUI page styles. -->
+    <color name="colorPrimary">#CFB077</color>
+    <color name="colorPrimaryDark">#262422</color>
+    <color name="colorAccent">#CFB077</color>
+</resources>

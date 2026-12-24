@@ -257,6 +257,7 @@ public sealed class ReservationPresentationTests
         string culture, string title, string heading, string ready)
     {
         using var fixture = await ItineraryEditorFixture.CreateAsync();
+        EnableJournal(fixture);
         var item = MobileSyncFixture.Item("東京 · Evening", 19) with
         {
             Type = ReservationType.Lodging, Date = new DateOnly(2027, 5, 14), City = "Tokyo", Notes = "Entrance B",
@@ -549,10 +550,42 @@ public sealed class ReservationPresentationTests
         finally { Connectivity.Current.NetworkAccess = previous; }
     }
 
+    private static void EnableJournal(ItineraryEditorFixture fixture) =>
+        fixture.Session.ApplySyncState(new(new(true, true, true, false, false), DateTimeOffset.UtcNow.AddMinutes(20),
+            fixture.Setup.TripId, null, null, 1, 1, 1, 1, 1, Features: new(Journal: true)));
+
+    [Fact]
+    public async Task Stay_without_check_in_time_keeps_both_dates_and_expenses_when_journal_is_hidden()
+    {
+        using var fixture = await ItineraryEditorFixture.CreateAsync();
+        var item = MobileSyncFixture.Item("Hotel", 15) with
+        {
+            Type = ReservationType.Lodging, Date = new(2027, 5, 14), EndsOn = new(2027, 5, 17), EndsAt = null,
+            PlanningKind = ScheduleItemKind.TravelerReservation, TimePrecision = ItineraryTimePrecision.PeriodOnly
+        };
+        var cache = new OfflineCacheService();
+        var links = new ReservationDocumentLinkStore(cache, fixture.Session);
+        var documents = new TripDocumentStore(cache, fixture.Session, fixture.Api, links);
+        var detail = new ScheduleItemDetailViewModel(fixture.Api, fixture.Session, fixture.Bootstrap, cache, documents, links);
+        detail.ApplyQueryAttributes(new Dictionary<string, object> { ["ScheduleItem"] = item });
+        Assert.True(detail.IsStay);
+        Assert.False(detail.ShowDayAndTime);
+        Assert.Contains("14", detail.ReservationTimeLabel);
+        Assert.Contains("17", detail.ReservationTimeLabel);
+        Assert.DoesNotContain("15:00", detail.ReservationTimeLabel);
+        Assert.False(detail.CanAddMemory);
+        await detail.OpenJournalCommand.ExecuteAsync(null);
+        Assert.Empty(Shell.Current.Navigation.Modals);
+        Assert.True(detail.CanAddExpense);
+        Assert.Equal(item.Id, detail.ExpenseActivity!.Id);
+        Assert.Equal(ExpenseCategory.Accommodation, detail.ExpenseActivity.Category);
+    }
+
     [Fact]
     public async Task Reused_booking_list_and_open_detail_relabel_in_place_with_the_same_offline_document_and_note()
     {
         using var fixture = await ItineraryEditorFixture.CreateAsync();
+        EnableJournal(fixture);
         var resources = LocalizationResourceManager.Instance;
         var previous = resources.CurrentCulture.Name;
         var previousNetwork = Connectivity.Current.NetworkAccess;

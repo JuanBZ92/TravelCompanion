@@ -148,7 +148,7 @@ public partial class ScheduleItemDetailPage : TripScopedPage
         MapFallback.IsVisible = true;
         _map.IsVisible = false;
         _map.Pins.Clear();
-        if (item is null || !_viewModel.CanOpenMaps) return;
+        if (item is null || !(_viewModel.HasAddress || _viewModel.HasCoordinates)) return;
 
         try
         {

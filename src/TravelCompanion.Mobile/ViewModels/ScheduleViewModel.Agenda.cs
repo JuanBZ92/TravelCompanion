@@ -139,7 +139,7 @@ public sealed partial class ScheduleViewModel
             : Task.CompletedTask;
 
     internal Task AddPersonalPlanInGapAsync(DayGap gap) =>
-        CanEditSelectedDay && !_sessionService.IsFreeMapPreview && Agenda.Any(row => row.Gap == gap)
+        CanEditSelectedDay && !_sessionService.IsFreeMapPreview && ContainsPeriod(Agenda, gap)
             ? OpenNewItemAsync(DateOnly.FromDateTime(gap.Start), gap.Period, gap)
             : Task.CompletedTask;
 

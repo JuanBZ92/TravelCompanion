@@ -18,6 +18,8 @@ public sealed partial class ScheduleViewModel(AuthSessionService sessions, Offli
     private readonly MobileTodayStore _todayStore = new();
     private readonly ILocationService _locationService = new LocationService(NullLogger<LocationService>.Instance);
     private TodayHotelBaseDto? _selectedHotelBase;
+    private readonly List<RecommendationDto> _recommendations = [];
+    internal void AddPlaceForTest(RecommendationDto place) => _recommendations.Add(place);
     public ScheduleDayFilterViewModel? SelectedDayFilter { get; set; }
     public Guid? ActiveStopId { get; set; }
     public IReadOnlyList<DayStop> DayStops { get; private set; } = [];
@@ -31,7 +33,7 @@ public sealed partial class ScheduleViewModel(AuthSessionService sessions, Offli
         IsOverviewCurrent && DayStops.Any(s => ReferenceEquals(s.Item, item));
     private DateOnly? _selectedDate;
     private TripScheduleDto? _overviewSchedule;
-    private readonly Dictionary<DateOnly, TodayHotelBaseDto> _hotelsByDate = [];
+    private readonly Dictionary<DateOnly, TodayHotelBaseDto?> _hotelsByDate = [];
     private readonly Dictionary<DateOnly, string> _citiesByDate = [];
     public void SetCityForTest(DateOnly date, string city) => _citiesByDate[date] = city;
     public Task SelectInitialDateAsync(DateOnly date)

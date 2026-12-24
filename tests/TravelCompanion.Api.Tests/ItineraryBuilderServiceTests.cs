@@ -130,11 +130,11 @@ public sealed class ItineraryBuilderServiceTests
         Assert.Equal("Test", timedCard.CuratedNotes);
         Assert.Empty(night.Recommendations);
         Assert.DoesNotContain(today.Sections.Where(section => section.PeriodKey != "night").SelectMany(section => section.Reservations), card => card.Id == timedCard.Id);
-        var persisted = await dbContext.Reservations.SingleAsync();
+        var persisted = await dbContext.Reservations.SingleAsync(item => item.RecommendationId == recommendation.Id);
         Assert.Equal("night", trip.DayPlans.SelectMany(d => d.Blocks).Single(b => b.Id == persisted.TripDayBlockId).PeriodKey);
         Assert.Equal(recommendation.Latitude, persisted.Latitude);
         var reloaded = await setupService.GetAsync(httpContext);
-        var reloadedCard = Assert.Single(reloaded!.Schedule!.Items);
+        var reloadedCard = Assert.Single(reloaded!.Schedule!.Items, item => item.RecommendationId == recommendation.Id);
         Assert.Equal("night", reloadedCard.PeriodKey);
         Assert.Equal(new TimeOnly(15, 0), reloadedCard.StartsAt);
         Assert.Equal("Test", reloadedCard.CuratedNotes);
@@ -149,7 +149,7 @@ public sealed class ItineraryBuilderServiceTests
             timed with { ExpectedRevision = booked.Revision, IsPersonalReservation = false, UseExactTime = false, StartsAt = null });
         Assert.Equal(ScheduleItemKind.Recommendation, restored.Item!.PlanningKind);
         Assert.Equal(recommendation.Id, restored.Item.RecommendationId);
-        Assert.Equal(restored.Item.Id, (await dbContext.Reservations.SingleAsync()).Id);
+        Assert.Equal(restored.Item.Id, (await dbContext.Reservations.SingleAsync(item => item.RecommendationId == recommendation.Id)).Id);
         var revision = restored.Revision;
         foreach (var exact in new[] { false, true })
         {
@@ -555,6 +555,9 @@ public sealed class ItineraryBuilderServiceTests
         foreach (var invalid in new[] { " AI-plan ", "A\nB", new string('A', 81) })
             await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(context, request with { ConfirmationCode = invalid }));
         await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(context, request with { IsPersonalReservation = false }));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(context, request with { UseExactTime = false, StartsAt = null }));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(context, request with
+            { Date = default, IsPersonalReservation = false, ConfirmationCode = null }));
         Assert.False(await db.Reservations.AnyAsync());
 
         var saved = await service.CreateAsync(context, request);
@@ -569,6 +572,8 @@ public sealed class ItineraryBuilderServiceTests
         Assert.False(item.CanAdapt);
         var move = request with { ExpectedRevision = saved.Revision, StartsAt = new(21, 0),
             IsPersonalReservation = null, ConfirmationCode = null };
+        await Assert.ThrowsAsync<ArgumentException>(() => service.UpdateAsync(context, item.Id, move with
+            { UseExactTime = false, StartsAt = null }));
         var moved = await service.UpdateAsync(context, item.Id, move);
         Assert.Equal("TEST-1", moved.Item!.ConfirmationCode);
         Assert.Equal(new TimeOnly(21, 0), moved.Item.StartsAt);
@@ -584,6 +589,19 @@ public sealed class ItineraryBuilderServiceTests
         Assert.Empty(unmarked.Item.ConfirmationCode);
         Assert.Equal(item.Id, (await db.Reservations.SingleAsync()).Id);
         Assert.Equal("Nota", unmarked.Item.Notes);
+
+        var flexible = move with { UseExactTime = false, StartsAt = null, ExpectedRevision = unmarked.Revision,
+            IdempotencyKey = "first-flexible", PeriodKey = "afternoon" };
+        var one = await service.CreateAsync(context, flexible);
+        var two = await service.CreateAsync(context, flexible with { IdempotencyKey = "second-flexible", ExpectedRevision = one.Revision });
+        var exact = await service.CreateAsync(context, request with { IdempotencyKey = "afternoon-reservation",
+            PeriodKey = "afternoon", StartsAt = new(16, 0), ExpectedRevision = two.Revision });
+        Assert.True(one.Success && two.Success && exact.Success);
+        Assert.False(one.Item!.HasExactTime || two.Item!.HasExactTime);
+        Assert.True(exact.Item!.IsConfirmedReservation && exact.Item.HasExactTime);
+        var overlap = await service.CreateAsync(context, request with { IdempotencyKey = "real-overlap",
+            PeriodKey = "afternoon", StartsAt = new(16, 0), ExpectedRevision = exact.Revision });
+        Assert.True(overlap.HasOverlap);
     }
 
     [Fact]

@@ -748,9 +748,10 @@ public sealed partial class TripWorkbookImportService(
             Type = ReservationType.Lodging,
             PlanningKind = ScheduleItemKind.ConfirmedReservation,
             Date = startsOn,
+            // The workbook carries nights only. This anchor sorts the stay but must never trigger an alarm.
+            TimePrecision = ItineraryTimePrecision.PeriodOnly,
             StartsAt = new TimeOnly(15, 0),
             EndsOn = endsOn,
-            EndsAt = new TimeOnly(11, 0),
             TimeZoneId = metadata.TimeZoneId,
             Title = hotel,
             City = city,

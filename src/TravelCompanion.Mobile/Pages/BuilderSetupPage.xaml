@@ -35,7 +35,13 @@
         </Style>
     </ContentPage.Resources>
 
+    <Grid>
     <Grid RowDefinitions="*,Auto">
+        <Grid.Triggers>
+            <DataTrigger TargetType="Grid" Binding="{Binding ChoosingDestination}" Value="True">
+                <Setter Property="IsVisible" Value="False" />
+            </DataTrigger>
+        </Grid.Triggers>
         <ScrollView x:Name="FormScroll" VerticalScrollBarVisibility="Never">
             <VerticalStackLayout Padding="24,16,24,24" Spacing="22">
                 <ImageButton HorizontalOptions="Start" WidthRequest="48" HeightRequest="48" Padding="12" CornerRadius="24"
@@ -88,9 +94,11 @@
                                             </Grid>
                                             <VerticalStackLayout Spacing="8" IsVisible="{Binding DatesExpanded}">
                                                 <Grid ColumnDefinitions="*,Auto">
-                                                    <Entry Style="{StaticResource SetupEntry}" Text="{Binding City}" MaxLength="120"
-                                                           Focused="OnCityFocused" Unfocused="OnCityUnfocused" TextChanged="OnCityTextChanged"
-                                                           Placeholder="{Binding [SetupCity], Source={x:Static services:LocalizationResourceManager.Instance}}" SemanticProperties.Description="{Binding [SetupCity], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                                    <Button Text="{Binding CityCaption, StringFormat='{0}  ⌄'}" Style="{StaticResource SetupChip}"
+                                                            HorizontalOptions="Fill" LineBreakMode="WordWrap"
+                                                            SemanticProperties.Hint="{Binding [SetupFindDestination], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                                            Command="{Binding ShowDestinationsCommand, Source={RelativeSource AncestorType={x:Type viewModels:BuilderSetupViewModel}}, x:DataType=viewModels:BuilderSetupViewModel}"
+                                                            CommandParameter="{Binding .}" />
                                                     <ImageButton Grid.Column="1" WidthRequest="48" HeightRequest="48" Padding="13"
                                                                  BackgroundColor="Transparent" IsVisible="{Binding CanRemove}"
                                                                  Source="{AppThemeBinding Light=rev_delete.png, Dark=rev_delete_night.png}"
@@ -98,17 +106,6 @@
                                                                  Command="{Binding RemoveSegmentCommand, Source={RelativeSource AncestorType={x:Type viewModels:BuilderSetupViewModel}}, x:DataType=viewModels:BuilderSetupViewModel}"
                                                                  CommandParameter="{Binding .}" />
                                                 </Grid>
-                                                <VerticalStackLayout BindableLayout.ItemsSource="{Binding CitySuggestions}" SizeChanged="OnSuggestionsSizeChanged">
-                                                    <BindableLayout.ItemTemplate>
-                                                        <DataTemplate x:DataType="x:String">
-                                                            <Label Text="{Binding .}" Style="{StaticResource RevRow}" Padding="4,10" MinimumHeightRequest="48">
-                                                                <Label.GestureRecognizers>
-                                                                    <TapGestureRecognizer Tapped="OnCitySuggestionTapped" />
-                                                                </Label.GestureRecognizers>
-                                                            </Label>
-                                                        </DataTemplate>
-                                                    </BindableLayout.ItemTemplate>
-                                                </VerticalStackLayout>
                                                 <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
                                                     <VerticalStackLayout>
                                                         <Label Text="{Binding [RevSetupFrom], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
@@ -145,6 +142,27 @@
                                                 <Entry Text="{Binding HotelAddress}" Style="{StaticResource SetupEntry}" MaxLength="300"
                                                        Placeholder="{Binding [SetupAddress], Source={x:Static services:LocalizationResourceManager.Instance}}" SemanticProperties.Description="{Binding [SetupAddress], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                                                 <Label IsVisible="{Binding HasHotelNotice}" Text="{Binding HotelNotice}" Style="{StaticResource RevData}" />
+                                                <Grid IsVisible="{Binding HasHotel}" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10">
+                                                    <Label Style="{StaticResource RevData}" VerticalOptions="Center"
+                                                           Text="{Binding [SetupHotelCheckIn], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                                    <Switch Grid.Column="1" IsToggled="{Binding HasCheckIn}" OnColor="{DynamicResource RevAccent}"
+                                                            MinimumHeightRequest="48" MinimumWidthRequest="48"
+                                                            SemanticProperties.Description="{Binding [SetupHotelCheckIn], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                                    <Grid Grid.Row="1" Grid.ColumnSpan="2" IsVisible="{Binding HasCheckIn}">
+                                                        <TimePicker Time="{Binding CheckInTime}"
+                                                                MinimumHeightRequest="48" Format="HH:mm" TextColor="{DynamicResource RevInk}" FontFamily="Outfit"
+                                                                SemanticProperties.Description="{Binding [SetupHotelCheckIn], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                                        <Label Style="{StaticResource RevData}" VerticalOptions="Center" InputTransparent="True"
+                                                               Text="{Binding [SetupChooseTime], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                                               IsVisible="False">
+                                                            <Label.Triggers>
+                                                                <DataTrigger TargetType="Label" Binding="{Binding CheckInTime}" Value="{x:Null}">
+                                                                    <Setter Property="IsVisible" Value="True" />
+                                                                </DataTrigger>
+                                                            </Label.Triggers>
+                                                        </Label>
+                                                    </Grid>
+                                                </Grid>
                                             </VerticalStackLayout>
                                             <VerticalStackLayout IsVisible="{Binding HasNextCity}" Spacing="8">
                                                 <Button Text="{Binding TransportCaption}" Style="{StaticResource SetupChip}"
@@ -204,5 +222,37 @@
             <Button Grid.Row="1" Text="{Binding PrimaryButtonText}" Style="{StaticResource RevPrimary}"
                     Command="{Binding SaveSetupCommand}" IsEnabled="{Binding IsNotBusy}" />
         </Grid>
+    </Grid>
+    <Grid IsVisible="{Binding ChoosingDestination}" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="12" Padding="24,16">
+        <Grid ColumnDefinitions="*,Auto">
+            <Label Style="{StaticResource RevTitle}" VerticalOptions="Center"
+                   Text="{Binding [SetupDestinationTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+            <ImageButton Grid.Column="1" WidthRequest="48" HeightRequest="48" Padding="12" BackgroundColor="Transparent"
+                         Source="{AppThemeBinding Light=rev_close.png, Dark=rev_close_night.png}" Command="{Binding CloseDestinationsCommand}"
+                         SemanticProperties.Description="{Binding [UxClose], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+        </Grid>
+        <SearchBar Grid.Row="1" Text="{Binding DestinationQuery}" TextColor="{DynamicResource RevInk}" MinimumHeightRequest="48"
+                   BackgroundColor="Transparent" PlaceholderColor="{DynamicResource RevMuted}" CancelButtonColor="{DynamicResource RevAccent}"
+                   Placeholder="{Binding [SetupFindDestination], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+        <VerticalStackLayout Grid.Row="2" Spacing="6">
+            <ActivityIndicator IsVisible="{Binding LoadingDestinations}" IsRunning="{Binding LoadingDestinations}" Color="{DynamicResource RevAccent}" />
+            <Label Text="{Binding DestinationMessage}" Style="{StaticResource RevData}">
+                <Label.Triggers>
+                    <DataTrigger TargetType="Label" Binding="{Binding DestinationMessage}" Value="">
+                        <Setter Property="IsVisible" Value="False" />
+                    </DataTrigger>
+                </Label.Triggers>
+            </Label>
+            <Button Text="{Binding [SetupRetry], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                    IsVisible="{Binding CanRetryDestinations}" Style="{StaticResource RevTextButton}" Command="{Binding RetryDestinationsCommand}" />
+        </VerticalStackLayout>
+        <CollectionView Grid.Row="3" ItemsSource="{Binding Destinations}" SelectionMode="Single" SelectionChanged="OnDestinationSelected">
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="viewModels:BuilderDestination">
+                    <Label Text="{Binding Label}" Style="{StaticResource RevRow}" Padding="4,12" MinimumHeightRequest="48" />
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+    </Grid>
     </Grid>
 </ContentPage>

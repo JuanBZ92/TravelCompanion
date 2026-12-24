@@ -51,7 +51,8 @@ internal static class BuilderSetupTransfers
             var city = leg.City.Trim();
             var destination = segments[i + 1].City.Trim();
             var date = leg.EndsOn;
-            if (trip.Reservations.Any(r => r.Date == date && (r.TransferDestinationCity is not null || r.StartsAt == start)))
+            if (trip.Reservations.Any(r => r.Date == date && (r.TransferDestinationCity is not null ||
+                r.StartsAt == start && (!BuilderSetupStays.IsManaged(r) || r.TimePrecision == ItineraryTimePrecision.Exact))))
                 throw new TransferConflictException(ProductLanguage.Text(context,
                     "A transfer or another plan already occupies this time. Check your itinerary.",
                     "Ya hay un traslado u otro plan en ese horario. Revisá tu itinerario."));

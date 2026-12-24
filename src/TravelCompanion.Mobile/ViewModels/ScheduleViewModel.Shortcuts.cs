@@ -7,6 +7,7 @@ namespace TravelCompanion.Mobile.ViewModels;
 
 public sealed partial class ScheduleViewModel
 {
+    public bool ShowAssistant => TripExtras.For(_sessionService).Assistant && _sessionService.CanUseAssistant;
     private (bool Focus, bool Tomorrow, bool PlanNow)? _shortcutVisibility;
 
     private bool IsOverviewCurrent => _sessionService.HasSession
@@ -60,12 +61,12 @@ public sealed partial class ScheduleViewModel
     public string TomorrowDescription => $"{LocalizationResourceManager.Instance["TomorrowTitle"]}. {TomorrowDate}. {TomorrowSummary}. {TomorrowPlanCount}";
     public bool HasFreeTimeShortcut => IsOverviewCurrent && _selectedDate == TripToday
         && _tripStartsOn <= TripToday && _tripEndsOn >= TripToday
-        && TripExtras.For(_sessionService).PlanNow && _sessionService.CanUseAssistant;
+        && TripExtras.For(_sessionService).PlanNow && ShowAssistant;
     [RelayCommand] private async Task OpenTomorrowAsync()
     {
         RefreshUpcomingActivity();
         if (!HasTomorrowOverview || _overviewSchedule is not { } schedule || _dayContext.Tomorrow is not { } date) return;
-        await Shell.Current.Navigation.PushModalAsync(new TomorrowOverviewPage(schedule, date, _hotelsByDate.GetValueOrDefault(date)));
+        await Shell.Current.Navigation.PushModalAsync(new TomorrowOverviewPage(schedule, date, TripDayOverview.HotelBase(schedule, date, _hotelsByDate)));
     }
     [RelayCommand] private async Task FreeTimeAsync()
     {
@@ -75,6 +76,7 @@ public sealed partial class ScheduleViewModel
 
     public void RefreshShortcuts()
     {
+        OnPropertyChanged(nameof(ShowAssistant));
         var current = (HasFocusItem, HasTomorrowOverview, HasFreeTimeShortcut);
         if (_shortcutVisibility == current) return;
         _shortcutVisibility = current;

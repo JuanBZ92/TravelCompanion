@@ -28,6 +28,8 @@ internal static class DayMapPinIcons
                         ?? new MKMarkerAnnotationView(annotation, nameof(NearbyMapPin));
                     idea.Annotation = annotation;
                     idea.CanShowCallout = false;
+                    idea.DisplayPriority = MKFeatureDisplayPriority.Required;
+                    idea.ZPriority = idea.SelectedZPriority = 111;
                     idea.MarkerTintColor = UIColor.FromRGB(138, 101, 50);
                     idea.GlyphTintColor = UIColor.FromRGB(245, 238, 228);
                     idea.GlyphText = "+";

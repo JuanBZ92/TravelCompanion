@@ -7,7 +7,7 @@
  <Grid Padding="24,8,24,16" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
     <Grid ColumnDefinitions="48,*,48" ColumnSpacing="8">
       <ImageButton Source="{AppThemeBinding Light=rev_back.png, Dark=rev_back_night.png}" Clicked="OnBackClicked" WidthRequest="48" HeightRequest="48" CornerRadius="24" Padding="13" BackgroundColor="{DynamicResource RevCard}" SemanticProperties.Description="{Binding BackLabel}"/>
-      <ImageButton Grid.Column="2" Source="itinerary_menu.svg" Clicked="OnMenuClicked" Style="{StaticResource EditorialIconButton}"
+      <Button Grid.Column="2" Text="⋮" FontSize="22" Padding="0" Clicked="OnMenuClicked" Style="{StaticResource RevTextButton}"
                    SemanticProperties.Description="{Binding [UxMoreActions], Source={x:Static services:LocalizationResourceManager.Instance}}" IsEnabled="{Binding IsNotBusy}"/>
     </Grid>
     <Label x:Name="PlannerError" Grid.Row="1" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" Style="{StaticResource RevData}" TextColor="{DynamicResource RevError}" />
@@ -46,14 +46,14 @@
       <Label Text="{Binding CompareLabel}" FontFamily="Newsreader" FontSize="24" TextColor="{DynamicResource RevInk}" SemanticProperties.HeadingLevel="Level2"/>
       <Border Style="{StaticResource EditorialCard}">
        <VerticalStackLayout Spacing="10">
-        <Label Text="{Binding PreviousOptionLabel}" FontSize="16" TextColor="{DynamicResource RevInk}"/>
-        <Label Text="{Binding PreviousPreview}" Style="{StaticResource EditorialBody}"/>
+        <Label Text="{Binding PreviousOptionLabel}" Style="{StaticResource RevRow}"/>
+        <Label Text="{Binding PreviousPreview}" Style="{StaticResource RevBody}" TextColor="{DynamicResource RevMuted}"/>
        </VerticalStackLayout>
       </Border>
       <Border Style="{StaticResource EditorialCard}">
        <VerticalStackLayout Spacing="10">
-        <Label Text="{Binding CurrentOptionLabel}" FontSize="16" TextColor="{DynamicResource RevInk}"/>
-        <Label Text="{Binding CurrentPreview}" Style="{StaticResource EditorialBody}"/>
+        <Label Text="{Binding CurrentOptionLabel}" Style="{StaticResource RevRow}"/>
+        <Label Text="{Binding CurrentPreview}" Style="{StaticResource RevBody}" TextColor="{DynamicResource RevMuted}"/>
        </VerticalStackLayout>
       </Border>
      </VerticalStackLayout>
@@ -95,7 +95,7 @@
       </CollectionView.ItemTemplate>
     </CollectionView>
   <VerticalStackLayout Grid.Row="3" Spacing="8">
-   <Label Text="{Binding ApplyBlockedReason}" IsVisible="{Binding HasApplyBlockedReason}" TextColor="{DynamicResource RevMuted}" FontSize="13" LineBreakMode="WordWrap"/>
+   <Label Text="{Binding ApplyBlockedReason}" IsVisible="{Binding HasApplyBlockedReason}" Style="{StaticResource RevData}" LineBreakMode="WordWrap"/>
    <VerticalStackLayout IsVisible="{Binding ShowComparison}" Spacing="8">
     <Button Text="{Binding ChoosePreviousLabel}" Command="{Binding ChoosePreviousCommand}"
             IsEnabled="{Binding CanCompare}" Style="{StaticResource EditorialPrimaryButton}"
@@ -108,8 +108,8 @@
    <Button Text="{Binding RetryLabel}" Command="{Binding RefreshOptionsCommand}" IsVisible="{Binding ShowRetry}" IsEnabled="{Binding IsNotBusy}"
            Style="{StaticResource EditorialSecondaryButton}" MinimumHeightRequest="48" MinimumWidthRequest="48"/>
    <Grid ColumnDefinitions="24,*,Auto" ColumnSpacing="8" IsVisible="{Binding IsBusy}">
-    <ActivityIndicator IsRunning="{Binding IsBusy}" WidthRequest="24"/>
-    <Label Grid.Column="1" Text="{Binding BusyMessage}" FontSize="13" TextColor="{DynamicResource RevMuted}" VerticalTextAlignment="Center" LineBreakMode="WordWrap"/>
+    <ActivityIndicator IsRunning="{Binding IsBusy}" WidthRequest="24" Color="{DynamicResource RevAccent}"/>
+    <Label Grid.Column="1" Text="{Binding BusyMessage}" Style="{StaticResource RevData}" VerticalTextAlignment="Center" LineBreakMode="WordWrap"/>
     <Button LineBreakMode="WordWrap" Grid.Column="2" Text="{Binding CancelLabel}" Command="{Binding CancelCommand}" Style="{StaticResource EditorialSecondaryButton}" FontSize="13" Padding="8,10"/>
    </Grid>
    <Button LineBreakMode="WordWrap" Text="{Binding ApplyLabel}" Command="{Binding ApplyCommand}" IsEnabled="{Binding CanApply}" IsVisible="{Binding ShowApply}" Style="{StaticResource EditorialPrimaryButton}"/>

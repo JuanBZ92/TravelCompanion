@@ -30,6 +30,8 @@ public sealed partial class BuilderSetupEndpointTests
         }
 
         await UnavailableAsync("/api/mobile/places/search-page", new PlaceSearchRequest("Museum", IncludeGoogle: true));
+        await UnavailableAsync(AutocompletePath, new PlaceAutocompleteRequest("Museum", "Tokyo", session,
+            Mode: PlaceAutocompleteMode.Place) { AllJapan = true, GoogleOnly = true });
         foreach (var mode in new[] { PlaceAutocompleteMode.Place, PlaceAutocompleteMode.Hotel })
             await UnavailableAsync(AutocompletePath, new PlaceAutocompleteRequest("Museum", "Tokyo", session,
                 "en", mode, ["Tokyo", "Kyoto"]));
@@ -83,6 +85,41 @@ public sealed partial class BuilderSetupEndpointTests
         Assert.Empty(factory.GooglePlaces.DetailsCalls);
         Assert.Empty(factory.GooglePlaces.AutocompleteCalls);
         Assert.Equal(0, factory.GooglePlaces.SearchCount);
+    }
+
+    [Fact]
+    public async Task National_activity_search_does_not_limit_places_to_trip_cities_and_allows_explicit_google_search()
+    {
+        await using var factory = new BuilderApiFactory();
+        var token = await factory.SeedBuilderAsync();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<TravelCompanionDbContext>();
+            var destination = await db.Destinations.SingleAsync();
+            foreach (var city in new[] { "Osaka", "Kyoto" })
+                db.Recommendations.Add(new Recommendation
+                {
+                    Id = Guid.NewGuid(), DestinationId = destination.Id, Title = "Sakura " + city,
+                    Category = "Museum", Neighborhood = city + ", Japan", Description = "Synthetic",
+                    Latitude = 35, Longitude = 139, PriceLevel = "low"
+                });
+            await db.SaveChangesAsync();
+        }
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        var request = new PlaceAutocompleteRequest("Sakura", "Kioto", Guid.NewGuid().ToString(),
+            "es", PlaceAutocompleteMode.Place) { AllJapan = true };
+        using var local = await client.PostAsJsonAsync(AutocompletePath, request, JourneyJson);
+        local.EnsureSuccessStatusCode();
+        var results = await local.Content.ReadFromJsonAsync<List<PlaceSuggestionDto>>();
+        Assert.Equal(["Kyoto", "Osaka"], results!.Select(place => place.City));
+        Assert.Empty(factory.GooglePlaces.AutocompleteCalls);
+        using var external = await client.PostAsJsonAsync(AutocompletePath, request with { GoogleOnly = true }, JourneyJson);
+        external.EnsureSuccessStatusCode();
+        using var automatic = await client.PostAsJsonAsync(AutocompletePath, request with { Query = "Unlisted" }, JourneyJson);
+        automatic.EnsureSuccessStatusCode();
+        Assert.Equal(2, factory.GooglePlaces.AutocompleteCalls.Count);
+        Assert.All(factory.GooglePlaces.AutocompleteCalls, call => { Assert.Null(call.City); Assert.Null(call.Cities); });
     }
 
     [Fact]
@@ -144,7 +181,7 @@ public sealed partial class BuilderSetupEndpointTests
         using var fresh = factory.CreateClient();
         Assert.Equal(owner.UserId, (await LoginPaidAsync(fresh)).UserId);
         var schedule = await fresh.GetFromJsonAsync<TripScheduleDto>("/api/me/schedule", JourneyJson);
-        var item = Assert.Single(schedule!.Items);
+        var item = Assert.Single(schedule!.Items, x => x.Type != ReservationType.Lodging);
         Assert.Equal(saved.Item!.Id, item.Id);
         Assert.Equal("Kyoto", item.City);
         Assert.Equal(ItineraryItemSource.GooglePlace, item.ItemSource);

@@ -65,7 +65,7 @@ namespace TravelCompanion.Mobile.Tests
             Assert.Empty(Shell.Current.Navigations);
             var changes = new List<string?>();
             vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
-            Sync(new(PlanNow: true));
+            Sync(new(PlanNow: true, Assistant: true));
             Assert.Contains(nameof(vm.HasFreeTimeShortcut), changes);
             Assert.True(vm.HasFreeTimeShortcut);
             Assert.False(vm.HasTomorrowOverview);
@@ -99,7 +99,7 @@ namespace TravelCompanion.Mobile.Tests
             Assert.True(vm.HasFocusItem);
             Assert.False(vm.HasTomorrowOverview);
             vm.SetOverviewForTest(Schedule(), today, today.AddDays(1));
-            Sync(new(PlanNow: true, Tomorrow: true));
+            Sync(new(PlanNow: true, Assistant: true, Tomorrow: true));
             Assert.False(vm.HasDailyOverview);
             Assert.False(vm.HasFreeTimeShortcut);
             Assert.Equal(today.AddDays(1), vm.SelectedDateForTest);
@@ -109,7 +109,7 @@ namespace TravelCompanion.Mobile.Tests
         public async Task Read_only_itinerary_can_show_tomorrow_without_assistant_access()
         {
             var vm = await OpenAsync(readOnly: true);
-            Sync(new(PlanNow: true, Tomorrow: true));
+            Sync(new(PlanNow: true, Assistant: true, Tomorrow: true));
             Assert.True(vm.HasTomorrowOverview);
             Assert.False(vm.HasFreeTimeShortcut);
             await vm.FreeTimeCommand.ExecuteAsync(null);
@@ -123,7 +123,7 @@ namespace TravelCompanion.Mobile.Tests
         public async Task Old_shortcuts_cannot_navigate_when_access_changes(string change)
         {
             var vm = await OpenAsync();
-            var both = new MobileFeatureFlagsDto(PlanNow: true, Tomorrow: true);
+            var both = new MobileFeatureFlagsDto(PlanNow: true, Assistant: true, Tomorrow: true);
             Sync(both);
             Assert.True(vm.HasFreeTimeShortcut && vm.HasTomorrowOverview);
             if (change == "expired") Sync(both, -1);

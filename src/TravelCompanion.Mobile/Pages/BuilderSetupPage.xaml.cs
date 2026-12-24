@@ -35,7 +35,11 @@ public partial class BuilderSetupPage : ContentPage
     }
 
     private void OnCultureChanged(object? sender, EventArgs e) => Dispatcher.Dispatch(_viewModel.RefreshLabels);
-    private void OnSessionChanged(object? sender, EventArgs e) => Dispatcher.Dispatch(CloseStaleSetup);
+    private void OnSessionChanged(object? sender, EventArgs e) => Dispatcher.Dispatch(() =>
+    {
+        _viewModel.RefreshDestinations();
+        CloseStaleSetup();
+    });
 
     private async void CloseStaleSetup()
     {
@@ -62,38 +66,11 @@ public partial class BuilderSetupPage : ContentPage
         }
     }
 
-    private void OnCityFocused(object? sender, FocusEventArgs e)
+    private void OnDestinationSelected(object? sender, SelectionChangedEventArgs e)
     {
-        _suggestionScroller.Focus(sender, e);
-        UpdateCities(sender);
-    }
-    private void OnCityTextChanged(object? sender, TextChangedEventArgs e) => UpdateCities(sender);
-    private void UpdateCities(object? sender)
-    {
-        if (sender is not Entry { IsFocused: true, BindingContext: BuilderSegmentViewModel segment }) return;
-        segment.CitySuggestions.Clear();
-        foreach (var city in _viewModel.SuggestedCities.Where(city => System.Globalization.CultureInfo.InvariantCulture.CompareInfo.IndexOf(
-                     city, segment.City.Trim(), System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0).Take(8))
-            segment.CitySuggestions.Add(city);
-    }
-
-    private async void OnCityUnfocused(object? sender, FocusEventArgs e)
-    {
-        // Allow a suggestion tap to finish before hiding its row.
-        await Task.Delay(180);
-        if (sender is Entry { IsFocused: false, BindingContext: BuilderSegmentViewModel segment }) segment.CitySuggestions.Clear();
-    }
-
-    private void OnCitySuggestionTapped(object? sender, TappedEventArgs e)
-    {
-        if (sender is not Element { BindingContext: string city } element) return;
-        var parent = element.Parent;
-        while (parent is not null && parent.BindingContext is not BuilderSegmentViewModel) parent = parent.Parent;
-        if (parent?.BindingContext is not BuilderSegmentViewModel segment) return;
-        segment.City = city;
-        segment.CitySuggestions.Clear();
-        if (parent.Parent is Layout layout)
-            layout.Children.OfType<Grid>().FirstOrDefault()?.Children.OfType<Entry>().FirstOrDefault()?.Unfocus();
+        if (sender is not CollectionView list || e.CurrentSelection.FirstOrDefault() is not BuilderDestination choice) return;
+        list.SelectedItem = null;
+        _viewModel.SelectDestinationCommand.Execute(choice);
     }
 
     private async void OnHotelSuggestionTapped(object? sender, TappedEventArgs e)
@@ -115,13 +92,14 @@ public partial class BuilderSetupPage : ContentPage
         LocalizationResourceManager.Instance.CultureChanged -= OnCultureChanged;
         _sessions.StateChanged -= OnSessionChanged;
         _suggestionScroller.Stop();
-        foreach (var segment in _viewModel.Segments) segment.CitySuggestions.Clear();
+        _viewModel.CloseDestinations();
         _viewModel.CancelHotelSearches();
         base.OnDisappearing();
     }
 
     protected override bool OnBackButtonPressed()
     {
+        if (_viewModel.ChoosingDestination) { _viewModel.CloseDestinations(); return true; }
         if (!_viewModel.IsBusy) _ = _viewModel.CancelCommand.ExecuteAsync(null);
         return true;
     }

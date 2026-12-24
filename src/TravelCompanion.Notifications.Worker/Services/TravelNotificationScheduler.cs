@@ -21,69 +21,35 @@ public sealed class TravelNotificationScheduler(
         CancellationToken cancellationToken)
     {
         var workerOptions = options.Value;
-        var fallbackTimeZone = ResolveTimeZone(workerOptions.ScheduleTimeZoneId);
-        var startDate = DateOnly.FromDateTime(now.UtcDateTime.Date.AddDays(-1));
-        var endDate = DateOnly.FromDateTime(now.UtcDateTime.Date.AddHours(workerOptions.LookAheadHours).AddDays(2));
-        var staleBefore = now.AddMinutes(-Math.Max(0, workerOptions.StaleNotificationGraceMinutes));
-
-        var reservations = await dbContext.Reservations
-            .AsNoTracking()
-            .Include(reservation => reservation.Trip)
-                .ThenInclude(trip => trip!.Destination)
-            .Where(reservation =>
-                reservation.Trip != null
-                && reservation.Trip.AppUserId != null
-                && reservation.Date >= startDate
-                && reservation.Date <= endDate)
-            .OrderBy(reservation => reservation.Date)
-            .ThenBy(reservation => reservation.StartsAt)
-            .ToListAsync(cancellationToken);
+        var from = now.AddMinutes(-Math.Max(0, workerOptions.StaleNotificationGraceMinutes));
+        var until = now.AddHours(workerOptions.LookAheadHours);
+        var reservations = await dbContext.Reservations.AsNoTracking().Include(r => r.Trip)
+            .Where(r => r.Trip != null && !r.Trip.IsArchived && r.Trip.AppUserId != null
+                && r.Trip.PublicationStatus == TripPublicationStatus.Published
+                && r.ReminderAtUtc >= from && r.ReminderAtUtc <= until)
+            .OrderBy(r => r.ReminderAtUtc).ToListAsync(cancellationToken);
 
         var added = 0;
         foreach (var reservation in reservations)
         {
-            if (!ReservationReminderPolicy.IsEligible(reservation.Type, reservation.TimePrecision,
-                reservation.PlanningKind, reservation.Flexibility, reservation.ReminderEnabled)) continue;
-            var userId = reservation.Trip!.AppUserId!.Value;
-            var timeZone = ResolveReservationTimeZone(reservation, fallbackTimeZone);
-            var reservationStartUtc = ToUtc(reservation.Date, reservation.StartsAt, timeZone);
-            if (reservationStartUtc <= now)
-            {
+            if (Describe(reservation, english: false) is not { } reminder) continue;
+            var key = $"schedule:{reservation.Id}:at:{reminder.NotifyAtUtc.UtcTicks}";
+            if (await dbContext.NotificationOutboxItems.AnyAsync(n => n.DeduplicationKey == key, cancellationToken))
                 continue;
-            }
-
-            foreach (var leadMinutes in workerOptions.ReservationReminderLeadMinutes
-                .Intersect(ReservationReminderPolicy.LeadMinutes(reservation.Type)))
+            dbContext.NotificationOutboxItems.Add(new NotificationOutboxItem
             {
-                var scheduledForUtc = reservationStartUtc.AddMinutes(-leadMinutes);
-                if (scheduledForUtc < staleBefore || scheduledForUtc > now.AddHours(workerOptions.LookAheadHours))
-                {
-                    continue;
-                }
-
-                var deduplicationKey = $"schedule:{reservation.Id}:lead:{leadMinutes}:at:{reservationStartUtc.UtcTicks}";
-                var exists = await dbContext.NotificationOutboxItems
-                    .AnyAsync(notification => notification.DeduplicationKey == deduplicationKey, cancellationToken);
-                if (exists)
-                {
-                    continue;
-                }
-
-                dbContext.NotificationOutboxItems.Add(new NotificationOutboxItem
-                {
-                    Id = Guid.NewGuid(),
-                    UserId = userId,
-                    ReservationId = reservation.Id,
-                    DeduplicationKey = deduplicationKey,
-                    Kind = ScheduleReminderKind,
-                    Title = CreateTitle(reservation, leadMinutes),
-                    Body = CreateBody(reservation, leadMinutes, timeZone),
-                    DeepLink = $"travelcompanion://schedule/{reservation.Id}",
-                    ScheduledForUtc = scheduledForUtc,
-                    CreatedAtUtc = now
-                });
-                added++;
-            }
+                Id = Guid.NewGuid(),
+                UserId = reservation.Trip!.AppUserId!.Value,
+                ReservationId = reservation.Id,
+                DeduplicationKey = key,
+                Kind = ScheduleReminderKind,
+                Title = LimitTitle(reminder.Title),
+                Body = reminder.Body,
+                DeepLink = $"travelcompanion://schedule/{reservation.Id}",
+                ScheduledForUtc = reminder.NotifyAtUtc,
+                CreatedAtUtc = now
+            });
+            added++;
         }
 
         if (added > 0)
@@ -125,18 +91,17 @@ public sealed class TravelNotificationScheduler(
         var sentOrSkipped = 0;
         foreach (var notification in notifications)
         {
+            Reservation? reservation = null;
             if (notification.Kind == ScheduleReminderKind)
             {
-                var reservation = await dbContext.Reservations.AsNoTracking().Include(item => item.Trip)
+                reservation = await dbContext.Reservations.AsNoTracking().Include(item => item.Trip)
                     .FirstOrDefaultAsync(item => item.Id == notification.ReservationId, cancellationToken);
-                var stillValid = reservation?.Trip is { IsArchived: false } trip
+                var stillValid = reservation?.Trip is { IsArchived: false, PublicationStatus: TripPublicationStatus.Published } trip
                     && trip.AppUserId == notification.UserId
-                    && ReservationReminderPolicy.IsEligible(reservation.Type, reservation.TimePrecision,
-                        reservation.PlanningKind, reservation.Flexibility, reservation.ReminderEnabled)
-                    && ReservationReminderPolicy.Create(reservation.Id, reservation.Type, reservation.Date,
-                        reservation.StartsAt, reservation.TimeZoneId ?? trip.TimeZoneId, reservation.Title,
-                        now.AddMinutes(-workerOptions.StaleNotificationGraceMinutes), false)
-                        .Any(item => item.NotifyAtUtc == notification.ScheduledForUtc);
+                    // A late booking may start only half an hour after its single deadline.
+                    && now < notification.ScheduledForUtc.AddMinutes(30)
+                    && notification.ScheduledForUtc >= now.AddMinutes(-Math.Max(0, workerOptions.StaleNotificationGraceMinutes))
+                    && Describe(reservation, english: false)?.NotifyAtUtc == notification.ScheduledForUtc;
                 if (!stillValid)
                 {
                     notification.Status = NotificationOutboxStatuses.Skipped;
@@ -162,7 +127,18 @@ public sealed class TravelNotificationScheduler(
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                await sender.SendAsync(notification, userDevices, cancellationToken);
+                if (reservation is null)
+                    await sender.SendAsync(notification, userDevices, cancellationToken);
+                else
+                {
+                    foreach (var group in userDevices.GroupBy(d => d.Locale?.StartsWith("en", StringComparison.OrdinalIgnoreCase) == true))
+                    {
+                        var text = Describe(reservation, group.Key)!;
+                        notification.Title = LimitTitle(text.Title);
+                        notification.Body = text.Body;
+                        await sender.SendAsync(notification, group.ToList(), cancellationToken);
+                    }
+                }
                 notification.Status = NotificationOutboxStatuses.Sent;
                 notification.SentAtUtc = now;
                 notification.AttemptCount++;
@@ -200,88 +176,17 @@ public sealed class TravelNotificationScheduler(
             : device.RecommendationNotificationsEnabled;
     }
 
-    private static DateTimeOffset ToUtc(DateOnly date, TimeOnly time, TimeZoneInfo timeZone)
-    {
-        var localDateTime = DateTime.SpecifyKind(date.ToDateTime(time), DateTimeKind.Unspecified);
-        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(localDateTime, timeZone), TimeSpan.Zero);
-    }
+    private static TravelCompanion.Shared.Dtos.ReservationReminderDto? Describe(Reservation item, bool english) =>
+        ReservationReminderPolicy.IsEligible(item.Type, item.TimePrecision, item.PlanningKind, item.Flexibility)
+            ? ReservationReminderPolicy.Describe(item.Id, item.Type, item.Date, item.StartsAt,
+                item.TimeZoneId ?? item.Trip!.TimeZoneId, item.Title, item.ReminderAtUtc, english)
+            : null;
 
-    private static TimeZoneInfo ResolveReservationTimeZone(Reservation reservation, TimeZoneInfo fallbackTimeZone)
-    {
-        var timeZoneId = reservation.TimeZoneId
-            ?? reservation.Trip?.TimeZoneId
-            ?? reservation.Trip?.Destination?.TimeZoneId;
-
-        return string.IsNullOrWhiteSpace(timeZoneId)
-            ? fallbackTimeZone
-            : ResolveTimeZone(timeZoneId, fallbackTimeZone);
-    }
-
-    private static TimeZoneInfo ResolveTimeZone(string configuredTimeZoneId)
-    {
-        return ResolveTimeZone(configuredTimeZoneId, TimeZoneInfo.Utc);
-    }
-
-    private static TimeZoneInfo ResolveTimeZone(string configuredTimeZoneId, TimeZoneInfo fallbackTimeZone)
-    {
-        foreach (var timeZoneId in ExpandTimeZoneCandidates(configuredTimeZoneId))
-        {
-            try
-            {
-                return TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            }
-            catch (TimeZoneNotFoundException)
-            {
-            }
-            catch (InvalidTimeZoneException)
-            {
-            }
-        }
-
-        return fallbackTimeZone;
-    }
-
-    private static IEnumerable<string> ExpandTimeZoneCandidates(string configuredTimeZoneId)
-    {
-        if (!string.IsNullOrWhiteSpace(configuredTimeZoneId))
-        {
-            yield return configuredTimeZoneId.Trim();
-
-            if (TimeZoneInfo.TryConvertIanaIdToWindowsId(configuredTimeZoneId, out var windowsId))
-            {
-                yield return windowsId;
-            }
-
-            if (TimeZoneInfo.TryConvertWindowsIdToIanaId(configuredTimeZoneId, out var ianaId))
-            {
-                yield return ianaId;
-            }
-        }
-
-        yield return "UTC";
-    }
-
-    private static string CreateTitle(Reservation reservation, int leadMinutes)
+    private static string LimitTitle(string title)
     {
         const int maxLength = 160;
-        var title = leadMinutes >= 1440
-            ? $"Manana: {reservation.Title}"
-            : $"Proximo plan: {reservation.Title}";
         if (title.Length <= maxLength) return title;
-
         var end = StringInfo.ParseCombiningCharacters(title).Last(start => start <= maxLength);
         return title[..end];
-    }
-
-    private static string CreateBody(Reservation reservation, int leadMinutes, TimeZoneInfo timeZone)
-    {
-        var leadLabel = leadMinutes >= 1440
-            ? "manana"
-            : leadMinutes < 60 ? $"en {leadMinutes} min" : $"en {leadMinutes / 60} h";
-        var location = string.IsNullOrWhiteSpace(reservation.LocationName)
-            ? reservation.City
-            : reservation.LocationName;
-
-        return $"{reservation.Title} empieza {leadLabel} a las {reservation.StartsAt:HH\\:mm} ({timeZone.Id}) en {location}.";
     }
 }

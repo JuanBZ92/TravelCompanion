@@ -40,7 +40,9 @@ public sealed class TomorrowOverviewPage(TripScheduleDto schedule, DateOnly date
         var content = new VerticalStackLayout { Padding = 24, Spacing = 16 };
         var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(new GridLength(48))] };
         header.Add(EditorialUi.Heading(EditorialUi.TextResource("TomorrowTitle")));
-        header.Add(EditorialUi.Icon("action_close.svg", EditorialUi.TextResource("UxClose"), () => Navigation.PopModalAsync()), 1);
+        var close = EditorialUi.Icon("rev_close.png", EditorialUi.TextResource("UxClose"), () => Navigation.PopModalAsync());
+        close.SetAppTheme<ImageSource>(ImageButton.SourceProperty, "rev_close.png", "rev_close_night.png");
+        header.Add(close, 1);
         content.Add(header); content.Add(EditorialUi.Text(date.ToString("dddd d MMMM", LocalizationResourceManager.Instance.CurrentCulture)));
         var first = TripDayOverview.FirstPlan(schedule, date);
         if (first is null) content.Add(EditorialUi.Text(EditorialUi.TextResource("TomorrowNoBooking")));
@@ -50,7 +52,7 @@ public sealed class TomorrowOverviewPage(TripScheduleDto schedule, DateOnly date
             var bookingHeader = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 12 };
             bookingHeader.Add(EditorialUi.Text(EditorialUi.TextResource("TomorrowFirstPlan"), 13));
             var time = EditorialUi.Text(TripDayOverview.PlanTimeLabel(first, date), 13);
-            time.TextColor = EditorialUi.Ink;
+            time.SetDynamicResource(Label.TextColorProperty, "RevInk");
             bookingHeader.Add(time, 1);
             booking.Add(bookingHeader);
             booking.Add(EditorialUi.Heading(first.Title, 24, SemanticHeadingLevel.Level2));
@@ -69,12 +71,13 @@ public sealed class TomorrowOverviewPage(TripScheduleDto schedule, DateOnly date
             content.Add(EditorialUi.Card(booking));
         }
         var stay = TripDayOverview.Hotel(schedule, date);
-        var hotelName = hotel?.Name ?? stay?.LocationName ?? stay?.Title;
+        var hotelName = hotel?.Name;
         if (!string.IsNullOrWhiteSpace(hotelName))
         {
             var accommodation = new VerticalStackLayout { Spacing = 12 };
             var hotelHeader = new Grid { ColumnDefinitions = [new(new GridLength(32)), new(GridLength.Star)], ColumnSpacing = 12 };
-            var hotelIcon = new Image { Source = "today_hotel.svg", WidthRequest = 24, HeightRequest = 24, VerticalOptions = LayoutOptions.Start };
+            var hotelIcon = new Image { WidthRequest = 24, HeightRequest = 24, VerticalOptions = LayoutOptions.Start };
+            hotelIcon.SetAppTheme<ImageSource>(Image.SourceProperty, "rev_bed.png", "rev_bed_night.png");
             AutomationProperties.SetIsInAccessibleTree(hotelIcon, false);
             hotelHeader.Add(hotelIcon);
             var hotelDetails = new VerticalStackLayout { Spacing = 4 };
@@ -87,9 +90,13 @@ public sealed class TomorrowOverviewPage(TripScheduleDto schedule, DateOnly date
             hotelHeader.Add(hotelDetails, 1);
             accommodation.Add(hotelHeader);
             var openHotel = ActionButton(EditorialUi.TextResource("UxViewMap"), async () => {
-                if (Current()) await GoogleMapsLauncher.OpenAsync($"{hotelName}, {hotel?.Address ?? stay?.Address}",
-                    hotel?.ProviderPlaceId ?? stay?.ProviderPlaceId);
-            }, image: "tab_map.svg");
+                if (!Current() || hotel is null) return;
+                var denials = sessions.AccessDenials;
+                var uri = await TripDayOverview.HotelDirectionsAsync(hotel, MauiProgram.Services.GetRequiredService<MobileBootstrapStore>(), sessions);
+                if (!Current() || ct.IsCancellationRequested || denials != sessions.AccessDenials) return;
+                if (!await GoogleMapsLauncher.OpenDirectionsAsync(uri) && Current() && !ct.IsCancellationRequested)
+                    await DisplayAlertAsync("YUKU", EditorialUi.TextResource("RevAgendaNoMap"), EditorialUi.TextResource("UxOk"));
+            }, icon: "rev_map_pin");
             SemanticProperties.SetHint(openHotel, EditorialUi.TextResource("UxOpenMaps"));
             accommodation.Add(openHotel);
             content.Add(EditorialUi.Card(accommodation));
@@ -101,7 +108,8 @@ public sealed class TomorrowOverviewPage(TripScheduleDto schedule, DateOnly date
         var offlineStatus = EditorialUi.Text("", 13); offlineStatus.IsVisible = false;
         var failure = EditorialUi.Text(EditorialUi.TextResource("TomorrowMetadataFailed"), 13); failure.IsVisible = false;
         var retry = EditorialUi.Button(EditorialUi.TextResource("UxRetry"), LoadAsync); retry.IsVisible = false;
-        var loading = new ActivityIndicator { IsVisible = true, IsRunning = true, Color = EditorialUi.Accent };
+        var loading = new ActivityIndicator { IsVisible = true, IsRunning = true };
+        loading.SetDynamicResource(ActivityIndicator.ColorProperty, "RevAccent");
         content.Add(documentsContainer); content.Add(offlineStatus); content.Add(loading); content.Add(failure); content.Add(retry);
         var openDay = ActionButton(EditorialUi.TextResource("TomorrowOpenDay"), async () => {
             if (!Current()) return;
@@ -138,7 +146,7 @@ public sealed class TomorrowOverviewPage(TripScheduleDto schedule, DateOnly date
                             ClientDiagnostics.Record("tomorrow_document_open_failed", exception: exception);
                             if (Current()) await DisplayAlertAsync("YUKU", EditorialUi.TextResource("TripSearchOpenFailed"), EditorialUi.TextResource("UxOk"));
                         }
-                    }, image: "doc_open.svg"));
+                    }, icon: "rev_ticket"));
                 }
                 documentsContainer.IsVisible = visible.Length > 0;
             }
@@ -180,16 +188,18 @@ public sealed class TomorrowOverviewPage(TripScheduleDto schedule, DateOnly date
     private static bool SameText(string left, string right) =>
         string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    private static Button ActionButton(string text, Func<Task> action, bool primary = false, string? image = null)
+    private static Button ActionButton(string text, Func<Task> action, bool primary = false, string icon = "rev_arrow")
     {
         var button = EditorialUi.Button(text, action, primary);
-        button.ImageSource = image ?? (primary ? "today_arrow.svg" : "today_arrow_dark.svg");
+        var light = icon + ".png";
+        var dark = icon + "_night.png";
+        button.SetAppTheme<ImageSource>(Button.ImageSourceProperty, primary ? dark : light, primary ? light : dark);
         button.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Right, 12);
         button.LineBreakMode = LineBreakMode.WordWrap;
         if (!primary)
         {
-            button.BackgroundColor = EditorialUi.Paper;
-            button.BorderColor = EditorialUi.Line;
+            button.SetDynamicResource(BackgroundColorProperty, "RevBase");
+            button.SetDynamicResource(Button.BorderColorProperty, "RevLine");
             button.BorderWidth = 1;
         }
         return button;

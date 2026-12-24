@@ -12,5 +12,5 @@ internal static class TripExtras
             ? session.Features : new();
 
     internal static bool JournalExport(AuthSessionService session, bool android, bool hasEntries) =>
-        android && hasEntries && For(session).JournalPdf;
+        android && hasEntries && For(session) is { Journal: true, JournalPdf: true };
 }

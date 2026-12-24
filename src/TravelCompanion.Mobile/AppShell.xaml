@@ -43,7 +43,7 @@
             ContentTemplate="{DataTemplate pages:MapPage}"
             Route="map" />
 
-        <ShellContent x:Name="JournalTab" Title="Journal" Icon="tab_journal.svg"
+        <ShellContent x:Name="JournalTab" Title="Expenses" Icon="rev_wallet.png"
                       ContentTemplate="{DataTemplate pages:JournalPage}" Route="journal" />
 
         <ShellContent

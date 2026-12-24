@@ -56,7 +56,7 @@ public sealed class AuthSessionService
     public AuthSessionService(TravelCompanionApiClient apiClient)
     {
         _apiEndpoint = apiClient.BaseAddress?.AbsoluteUri;
-        if (_apiEndpoint is null || KnownAccessExpiresAtUtc is null || !CanUseFeatures) return;
+        if (_apiEndpoint is null || KnownAccessExpiresAtUtc is null || !HasActiveAccess) return;
         var stored = Preferences.Default.Get(FeaturesKey, string.Empty);
         if (stored.Length == 0) return;
         try
@@ -89,7 +89,7 @@ public sealed class AuthSessionService
     internal long PlacePhotoVersion { get; private set; }
     internal bool HasFeatureSettings { get { lock (_sessionStateLock) return _features is not null; } }
 
-    private bool CanUseFeatures => HasSession && HasKnownValidAccess
+    internal bool HasActiveAccess => HasSession && HasKnownValidAccess
         && (!IsTrial || (TrialState is not (TrialAccessState.Expired or TrialAccessState.Revoked or TrialAccessState.NoAccess)
             && (FreePolicy == FreeAccessPolicy.PersistentFree || TrialDraftExpiresAtUtc is not { } expiry || expiry > DateTimeOffset.UtcNow)));
 
@@ -98,7 +98,7 @@ public sealed class AuthSessionService
         get
         {
             lock (_sessionStateLock)
-                return CanUseFeatures ? _features ?? NoFeatures : NoFeatures;
+                return HasActiveAccess ? _features ?? NoFeatures : NoFeatures;
         }
     }
 
@@ -481,7 +481,7 @@ public sealed class AuthSessionService
                 && FreePolicy == trial.FreePolicy && TrialAssistantRequestsRemaining == trial.AssistantRequestsRemaining
                 && DayImprovementsRemaining == trial.DayImprovementsRemaining;
             ApplyTrialAccess(trial, advanceVersion: !sameTrial);
-            SetFeatures(CanUseFeatures && state.TripId == CurrentTripId ? state.Features : null);
+            SetFeatures(HasActiveAccess && state.TripId == CurrentTripId ? state.Features : null);
             PlacePhotoVersion = state.PlacePhotoVersion;
             applied = _contextVersion;
         }
@@ -511,7 +511,7 @@ public sealed class AuthSessionService
             Preferences.Default.Set(TrialCurrencyKey, trial.Currency);
             Preferences.Default.Set(TrialPurchaseUrlKey, trial.PurchaseUrl ?? string.Empty);
             Preferences.Default.Set(CanEditItineraryKey, trial.CanEdit);
-            if (!CanUseFeatures && _features is not null) SetFeatures(null);
+            if (!HasActiveAccess && _features is not null) SetFeatures(null);
             if (advanceVersion) Interlocked.Increment(ref _contextVersion);
         }
     }

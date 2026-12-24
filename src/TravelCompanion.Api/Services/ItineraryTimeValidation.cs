@@ -21,8 +21,8 @@ internal static class ItineraryTimeValidation
         if (!request.UseExactTime)
         {
             if (request.StartsAt.HasValue || request.EndsAt.HasValue) throw InvalidTime();
-            var anchor = TripPlanPeriods.Find(request.PeriodKey)!.StartsAt;
-            return others.Any(item => item.Date == request.Date && item.StartsAt == anchor);
+            // The stored start of a period is only a sorting anchor.
+            return false;
         }
 
         if (request.StartsAt is not TimeOnly start || !TimeZoneInfo.TryFindSystemTimeZoneById(trip.TimeZoneId, out var zone))
@@ -46,11 +46,7 @@ internal static class ItineraryTimeValidation
         // starting on a different day and allow an exact arrival boundary.
         foreach (var item in others)
         {
-            if (item.TimePrecision != ItineraryTimePrecision.Exact)
-            {
-                if (item.Date == request.Date && item.TripDayBlock?.PeriodKey == request.PeriodKey) return true;
-                continue;
-            }
+            if (item.TimePrecision != ItineraryTimePrecision.Exact) continue;
             var existingEnd = TravelTimeWindowPolicy.CommitmentEnd(item.Type, item.Date, item.StartsAt,
                 item.EndsOn, item.EndsAt, item.DurationMinutes);
             if (!TravelTimeWindowPolicy.TryConvertToTripTime(item.Date.ToDateTime(item.StartsAt), item.TimeZoneId,

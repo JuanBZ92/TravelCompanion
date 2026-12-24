@@ -181,7 +181,7 @@
                             <Button Text="{Binding ImproveDayLabel}" Command="{Binding ImproveDayCommand}" IsVisible="{Binding ShowImproveDay}"
                                     Style="{StaticResource Segment}" BackgroundColor="{DynamicResource RevSoft}" ImageSource="{AppThemeBinding Light=rev_sparkles.png, Dark=rev_sparkles_night.png}" ContentLayout="Left,8"/>
                             <Button Text="{Binding [UXAuditAdaptDay], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding AdaptDayCommand}" IsVisible="{Binding ShowAdaptDay}" Style="{StaticResource RevTextButton}"/>
-                            <Button Text="{Binding [TabAssistant], Source={x:Static services:LocalizationResourceManager.Instance}}" Clicked="OnAssistantClicked" Style="{StaticResource RevTextButton}"/>
+                            <Button Text="{Binding [TabAssistant], Source={x:Static services:LocalizationResourceManager.Instance}}" Clicked="OnAssistantClicked" IsVisible="{Binding ShowAssistant}" Style="{StaticResource RevTextButton}"/>
                             <Button Text="{Binding [ExpressShortcutTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding FreeTimeCommand}" IsVisible="{Binding HasFreeTimeShortcut}" Style="{StaticResource RevTextButton}"/>
                             <Button Text="{Binding TomorrowDescription}" Command="{Binding OpenTomorrowCommand}" IsVisible="{Binding HasTomorrowOverview}" Style="{StaticResource Segment}"/>
                             <Label Text="{Binding [RevAgendaIdeas], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" IsVisible="{Binding HasDayIdeas}"/>

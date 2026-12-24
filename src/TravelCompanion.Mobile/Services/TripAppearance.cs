@@ -62,13 +62,18 @@ internal static class TripAppearance
         if (segment.HotelLatitude is decimal lat and >= 20 and <= 46
             && segment.HotelLongitude is decimal lng and >= 122 and <= 154)
             return ((double)lat, (double)lng);
-        return segment.City?.Trim().ToLowerInvariant() switch
+        return KnownCityCenter(segment.City) ?? Tokyo;
+    }
+
+    // The daylight calculation can default to Tokyo. A map must never invent its center.
+    internal static (double Latitude, double Longitude)? KnownCityCenter(string? city) =>
+        city?.Trim().ToLowerInvariant() switch
         {
+            "tokyo" or "tokio" or "tōkyō" or "東京" => Tokyo,
             "kyoto" or "kioto" or "kyōto" or "京都" => (35.0037, 135.7688),
             "osaka" or "ōsaka" or "大阪" => (34.6937, 135.5023),
-            _ => Tokyo
+            _ => null
         };
-    }
 
     // NOAA, General Solar Position Calculations (solar noon, zenith 90.833°).
     // https://gml.noaa.gov/grad/solcalc/solareqns.PDF

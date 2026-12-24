@@ -8,13 +8,12 @@ namespace TravelCompanion.Mobile.ViewModels;
 public sealed record ExplorePlace(string Key, int Number, decimal Latitude, decimal Longitude,
     bool Locked, string Title, bool Saved, RecommendationDto? Place = null, FreeMapMarkerDto? Marker = null)
 {
-    public string Index => Number.ToString("00", CultureInfo.InvariantCulture);
     public bool CanSave => !Locked && Place is { Id: var id } && id != Guid.Empty;
     public string Meta => Locked ? LocalizationResourceManager.Instance["UxLockedPlace"]
         : string.Join(" · ", new[] { Place?.Category, Place?.Neighborhood, Place?.Attribution }
             .Where(s => !string.IsNullOrWhiteSpace(s)).Distinct());
     public string SaveDescription => LocalizationResourceManager.Instance[Saved ? "PlaceRemoveFavorite" : "PlaceAddFavorite"];
-    public string AccessibleName => $"{Index}. {Title}. {Meta}";
+    public string AccessibleName => Locked ? LocalizationResourceManager.Instance["ExplorePassPlace"] : $"{Title}. {Meta}";
 }
 
 public sealed record ExploreCity(string Slug, string Name, int? Count)
@@ -35,13 +34,7 @@ internal static class ExploreCatalog
         ? LocalizationResourceManager.Instance["ExploreOne"]
         : string.Format(LocalizationResourceManager.Instance["ExploreMany"], count);
 
-    internal static string Slug(string? city) => CatalogSearch.Normalize(city?.Split(',')[0].Trim() ?? "") switch
-    {
-        "tokio" or "東京" => "tokyo",
-        "kioto" or "京都" => "kyoto",
-        "大阪" => "osaka",
-        var name => name.Replace(' ', '-')
-    };
+    internal static string Slug(string? city) => CatalogSearch.CityKey(city ?? "");
 
     internal static string CityOf(RecommendationDto place) =>
         Slug(string.IsNullOrWhiteSpace(place.CitySlug) ? place.Neighborhood : place.CitySlug);

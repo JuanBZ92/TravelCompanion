@@ -74,7 +74,9 @@ public sealed partial class FreeBuilderTrialTests
         }
         var original = await ReadBetaScheduleAsync(client);
         Assert.Equal(revision, original.Revision);
-        Assert.Equal(days == 7 ? 3 : fixedEvents.Length, original.Items.Count);
+        Assert.Equal(days == 7 ? 3 : fixedEvents.Length, original.Items.Count(x => x.Type != ReservationType.Lodging));
+        Assert.Equal(request.Segments.Select(s => (s.HotelName!, s.StartsOn, (DateOnly?)s.EndsOn)),
+            original.Items.Where(x => x.Type == ReservationType.Lodging).Select(x => (x.Title, x.Date, x.EndsOn)));
         await CheckBetaDatesAsync(client, db, request, original);
         await CheckInvalidBaseChangesAsync(client, request with { ExpectedRevision = revision });
         Assert.Equal(original.Items, (await ReadBetaScheduleAsync(client)).Items);
@@ -195,7 +197,7 @@ public sealed partial class FreeBuilderTrialTests
         Assert.DoesNotContain(active.Stops, stop => stop.Card.WhyItFits.Any(reason => reason.Contains("interest in culture")));
         var schedule = await ReadBetaScheduleAsync(client);
         Assert.Equal(setup.Revision, schedule.Revision);
-        Assert.Empty(schedule.Items);
+        Assert.Equal(setup.Schedule!.Items, schedule.Items);
     }
 
     private static SaveBuilderTripSetupRequest BetaTrip(int days)

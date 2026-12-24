@@ -54,16 +54,34 @@ public partial class TravelChatPage : ContentPage, IQueryAttributable
             ? criteriaValue as TravelCompanion.Shared.Dtos.GuidedPlanCriteriaDto : null;
     }
 
+    private void RefreshAccess()
+    {
+        var session = MauiProgram.Services.GetRequiredService<AuthSessionService>();
+        if (TripExtras.For(session).Assistant && session.CanUseAssistant)
+        {
+            _viewModel.RefreshFreeTimeAccess();
+            return;
+        }
+        if (_visible && Shell.Current.CurrentPage == this)
+            Dispatcher.Dispatch(async () =>
+            {
+                if (!_visible || Shell.Current.CurrentPage != this) return;
+                try { await Shell.Current.GoToAsync(".."); }
+                catch (Exception ex) { ClientDiagnostics.Record("assistant_close_failed", exception: ex); }
+            });
+    }
+
     protected override async void OnAppearing()
     {
         base.OnAppearing();
         _visible = true;
         _viewModel.PropertyChanged -= OnAssistantPropertyChanged;
         _viewModel.PropertyChanged += OnAssistantPropertyChanged;
-        (_accessWatch ??= new(this, _viewModel.RefreshFreeTimeAccess)).Start();
+        (_accessWatch ??= new(this, RefreshAccess)).Start();
         UpdateConversationScrollMode();
         var version = ++_appearanceVersion;
         var session = MauiProgram.Services.GetRequiredService<AuthSessionService>();
+        if (!TripExtras.For(session).Assistant || !session.CanUseAssistant) { RefreshAccess(); return; }
         var contextVersion = session.ContextVersion;
         try
         {
@@ -319,6 +337,7 @@ public partial class TravelChatPage : ContentPage, IQueryAttributable
         if (ReduceMotion) return;
         var version = _appearanceVersion;
         var session = MauiProgram.Services.GetRequiredService<AuthSessionService>();
+        if (!TripExtras.For(session).Assistant || !session.CanUseAssistant) { RefreshAccess(); return; }
         var contextVersion = session.ContextVersion;
         try
         {

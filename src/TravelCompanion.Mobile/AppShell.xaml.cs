@@ -69,6 +69,7 @@ public partial class AppShell : Shell
 
     public void ApplySessionTabs(AuthSessionService sessionService)
     {
+        ApplyJournalTab(sessionService);
         if (!sessionService.HasSession)
         {
             _tabHistory.Clear();
@@ -100,11 +101,14 @@ public partial class AppShell : Shell
             args.Cancel();
             return;
         }
-        if (target.EndsWith("/assistant", StringComparison.OrdinalIgnoreCase)
-            && !MauiProgram.Services.GetRequiredService<AuthSessionService>().CanUseAssistant
-            && args.CanCancel)
+        var session = MauiProgram.Services.GetRequiredService<AuthSessionService>();
+        var route = target.Split('/').Last();
+        if (args.CanCancel && (route.Equals("assistant", StringComparison.OrdinalIgnoreCase)
+            || route.Equals(nameof(DayPersonalizationPage), StringComparison.OrdinalIgnoreCase))
+            && (!TripExtras.For(session).Assistant || !session.CanUseAssistant))
         {
             args.Cancel();
+            if (!TripExtras.For(session).Assistant) return;
             if (!_paywallInProgress)
             {
                 _paywallInProgress = true;
@@ -186,6 +190,16 @@ public partial class AppShell : Shell
         });
     }
 
+    private bool? _journalVisible;
+    private void ApplyJournalTab(AuthSessionService session)
+    {
+        var visible = TripExtras.For(session).Journal;
+        JournalTab.Title = LocalizationResourceManager.Instance[visible ? "RevJournal" : "RevExpenses"];
+        if (_journalVisible == visible) return;
+        _journalVisible = visible;
+        JournalTab.Icon = visible ? "tab_journal.png" : "rev_wallet.png";
+    }
+
     private void ApplyLocalizedTitles()
     {
         var resources = LocalizationResourceManager.Instance;
@@ -194,7 +208,7 @@ public partial class AppShell : Shell
         ChangePasswordTab.Title = resources["TabChangePassword"];
         MapTab.Title = resources["RevExplore"];
         ScheduleTab.Title = resources["RevTrip"];
-        JournalTab.Title = resources["RevJournal"];
+        ApplyJournalTab(MauiProgram.Services.GetRequiredService<AuthSessionService>());
         AccountTab.Title = _pendingMutationCount > 0
             ? $"{resources["TabAccount"]} ({_pendingMutationCount})"
             : resources["TabAccount"];

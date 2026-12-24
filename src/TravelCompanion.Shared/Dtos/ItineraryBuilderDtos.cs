@@ -13,7 +13,12 @@ public sealed record BuilderTripSetupSegmentDto(
     [param: MaxLength(160)] string? HotelPlaceId = null,
     [param: MaxLength(24)] string? TransportToNextCity = null,
     TimeOnly? TransferDeparture = null,
-    TimeOnly? TransferArrival = null);
+    TimeOnly? TransferArrival = null)
+{
+    [MaxLength(120)] public string? District { get; init; }
+    [MaxLength(120)] public string? Prefecture { get; init; }
+    public TimeOnly? HotelCheckIn { get; init; }
+}
 
 public sealed record BuilderTripSetupDto(
     bool IsConfigured,

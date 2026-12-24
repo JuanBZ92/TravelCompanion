@@ -23,10 +23,12 @@ public sealed class TripSearchPage : TripScopedPage
     private TripSearchKind? filter;
     private bool opening;
     private bool incomplete;
+    private Button? memoryFilter;
 
     public TripSearchPage(TripSearchKind? initialFilter = null)
     {
-        scope = journal.Scope(); filter = initialFilter;
+        scope = journal.Scope();
+        filter = initialFilter == TripSearchKind.Memory && !TripExtras.For(sessions).Journal ? null : initialFilter;
         this.SetDynamicResource(BackgroundColorProperty, "RevBase");
         SafeAreaEdges = SafeAreaEdges.All;
         var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(new GridLength(48))] };
@@ -45,6 +47,7 @@ public sealed class TripSearchPage : TripScopedPage
             var label = choice is null ? ExpenseUi.T("Todo", "All") : EditorialUi.TextResource(choice switch {
                 TripSearchKind.Reservation => "TripSearchReservations", TripSearchKind.Document => "TripSearchDocuments", _ => "TripSearchMemories" });
             var button = EditorialUi.Button(label, () => { filter = choice; UpdateResults(); return Task.CompletedTask; });
+            if (choice == TripSearchKind.Memory) memoryFilter = button;
             button.FontSize = 13;
             button.Clicked += (_, _) => { foreach (var sibling in filters.Children.OfType<Button>()) sibling.BackgroundColor = Colors.Transparent; button.BackgroundColor = EditorialUi.Line; };
             if (choice == filter) button.BackgroundColor = EditorialUi.Line;
@@ -76,7 +79,7 @@ public sealed class TripSearchPage : TripScopedPage
             }) };
         var layout = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)] }; layout.Add(top); layout.Add(list, 0, 1); Content = layout;
     }
-    protected override async void OnAppearing() { base.OnAppearing(); sessions.StateChanged += PermissionsChanged; if (journal.IsCurrent(scope)) await LoadAsync(); }
+    protected override async void OnAppearing() { base.OnAppearing(); sessions.StateChanged += PermissionsChanged; UpdateResults(); if (journal.IsCurrent(scope)) await LoadAsync(); }
     protected override void OnDisappearing() { sessions.StateChanged -= PermissionsChanged; cancellation?.Cancel(); debounce?.Cancel(); base.OnDisappearing(); }
     private void PermissionsChanged(object? sender, EventArgs e) => Dispatcher.Dispatch(UpdateResults);
     private void Check(CancellationToken ct) { ct.ThrowIfCancellationRequested(); if (!journal.IsCurrent(scope)) throw new OperationCanceledException(); }
@@ -110,6 +113,7 @@ public sealed class TripSearchPage : TripScopedPage
                         : [];
                 }),
                 new("memories", async token => {
+                    if (!TripExtras.For(sessions).Journal) return [];
                     var memories = await journal.ReadConfirmedLocalAsync(scope, token); Check(token);
                     return memories.Select(x => new TripSearchResult(x.Key, TripSearchKind.Memory, JournalText.DisplayTitle(x),
                         $"{x.Date:d MMM yyyy} · {x.City}", x.Date, x)).ToArray();
@@ -130,7 +134,12 @@ public sealed class TripSearchPage : TripScopedPage
     private void UpdateResults()
     {
         if (!journal.IsCurrent(scope)) return;
+        var showMemories = TripExtras.For(sessions).Journal;
+        if (memoryFilter is not null) memoryFilter.IsVisible = showMemories;
+        search.Placeholder = EditorialUi.TextResource(showMemories ? "TripSearchPlaceholder" : "TripSearchWithoutMemories");
+        if (!showMemories && filter == TripSearchKind.Memory) filter = null;
         var permitted = index.Find(search.Text ?? "", filter).Where(x => x.Item switch {
+            JournalMemory => showMemories,
             TravelDocumentDto => sessions.HasCuratedDocs && sessions.HasKnownValidAccess,
             LocalTripDocument file when file.SourceUrl is not null => sessions.HasCuratedDocs && sessions.HasKnownValidAccess,
             _ => true }).ToArray();
@@ -155,7 +164,7 @@ public sealed class TripSearchPage : TripScopedPage
                 case TravelDocumentDto file:
                     if (!sessions.HasCuratedDocs || !sessions.HasKnownValidAccess) return;
                     await documents.OpenLinkedAsync(new(Guid.Empty, null, file.FileUrl, file.Title)); break;
-                case JournalMemory memory:
+                case JournalMemory memory when TripExtras.For(sessions).Journal:
                     await Navigation.PushModalAsync(new JournalReadingPage(scope, memory, memory.IsFree ? null : activities.FirstOrDefault(x => x.Id == memory.Id))); break;
             }
         }

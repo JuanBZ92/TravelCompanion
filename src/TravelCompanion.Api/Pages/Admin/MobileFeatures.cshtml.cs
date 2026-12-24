@@ -13,11 +13,13 @@ public sealed class MobileFeaturesModel(TravelCompanionDbContext db) : PageModel
     public MobileFeatureSettings Settings { get; private set; } = new();
     public (string Key, string Label, bool Visible)[] Choices =>
     [
-        (nameof(Settings.PlanNow), "Un plan para ahora", Settings.PlanNow),
+        (nameof(Settings.Assistant), "Asistente de viaje", Settings.Assistant),
+        (nameof(Settings.Journal), "Diario y recuerdos (Gastos sigue disponible al desactivarlo)", Settings.Journal),
+        (nameof(Settings.PlanNow), "Un plan para ahora (requiere el Asistente)", Settings.PlanNow),
         (nameof(Settings.Calendar), "Importar y exportar el calendario iCalendar", Settings.Calendar),
         (nameof(Settings.ShareItinerary), "Compartir el itinerario como texto", Settings.ShareItinerary),
         (nameof(Settings.Tomorrow), "Mañana a un vistazo", Settings.Tomorrow),
-        (nameof(Settings.JournalPdf), "Exportar el diario a PDF en Android", Settings.JournalPdf),
+        (nameof(Settings.JournalPdf), "Exportar el diario a PDF en Android (requiere el Diario)", Settings.JournalPdf),
         (nameof(Settings.ExpensesCsv), "Exportar los gastos a CSV", Settings.ExpensesCsv)
     ];
 
@@ -39,6 +41,8 @@ public sealed class MobileFeaturesModel(TravelCompanionDbContext db) : PageModel
 
         var row = await db.MobileFeatureSettings.SingleAsync(ct);
         if (row.Revision != revision) return await ConflictAsync(ct);
+        row.Assistant = enabled.Contains(nameof(row.Assistant));
+        row.Journal = enabled.Contains(nameof(row.Journal));
         row.PlanNow = enabled.Contains(nameof(row.PlanNow));
         row.Calendar = enabled.Contains(nameof(row.Calendar));
         row.ShareItinerary = enabled.Contains(nameof(row.ShareItinerary));

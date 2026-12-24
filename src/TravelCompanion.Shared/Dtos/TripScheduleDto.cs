@@ -50,6 +50,7 @@ public sealed record ScheduleItemDto(
     string? TransferDestinationCity = null)
 {
     public string? PeriodKey { get; init; }
+    public DateTimeOffset? ReminderAtUtc { get; init; }
     public string? CuratedNotes { get; init; }
     public bool CanAdapt { get; init; }
     public bool UsesFullCard => HasExactTime || PlanningKind != ScheduleItemKind.Recommendation || !RecommendationId.HasValue;

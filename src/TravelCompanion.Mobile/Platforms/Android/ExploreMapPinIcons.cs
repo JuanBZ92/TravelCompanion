@@ -62,9 +62,22 @@ internal static class ExploreMapPinIcons
             canvas.DrawCircle(x, y, radius - 1.5f * density, paint);
         }
         paint.SetTypeface(Graphics.Typeface.DefaultBold);
-        paint.TextSize = (point.Number.Length > 2 ? 11 : 13) * density;
-        paint.Color = point.Locked ? ink : cream;
-        canvas.DrawText(point.Number, x, y - (paint.Ascent() + paint.Descent()) / 2f, paint);
+        paint.TextSize = 17 * density;
+        if (point.Locked)
+        {
+            paint.Color = ink;
+            canvas.DrawCircle(x, y - 3 * density, 5 * density, paint);
+            paint.Color = Ink("RevCreamSoft");
+            canvas.DrawCircle(x, y - 3 * density, 3 * density, paint);
+            paint.Color = ink;
+            canvas.DrawRoundRect(x - 7 * density, y - density, x + 7 * density, y + 8 * density,
+                2 * density, 2 * density, paint);
+        }
+        else
+        {
+            paint.Color = cream;
+            canvas.DrawText("✦", x, y - (paint.Ascent() + paint.Descent()) / 2f, paint);
+        }
         if (point.Saved || point.Count > 1)
         {
             var badgeX = x + 13 * density;

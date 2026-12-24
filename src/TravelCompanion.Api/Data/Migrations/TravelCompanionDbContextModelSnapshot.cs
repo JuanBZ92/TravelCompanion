@@ -767,10 +767,16 @@ namespace TravelCompanion.Api.Data.Migrations
                     b.Property<int>("Id")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("Assistant")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("Calendar")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("ExpensesCsv")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("Journal")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("JournalPdf")
@@ -800,8 +806,10 @@ namespace TravelCompanion.Api.Data.Migrations
                         new
                         {
                             Id = 1,
+                            Assistant = false,
                             Calendar = false,
                             ExpensesCsv = false,
+                            Journal = false,
                             JournalPdf = false,
                             PlanNow = false,
                             Revision = 0L,
@@ -1389,6 +1397,9 @@ namespace TravelCompanion.Api.Data.Migrations
 
                     b.Property<Guid?>("RecommendationId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ReminderAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<bool?>("ReminderEnabled")
                         .HasColumnType("boolean");

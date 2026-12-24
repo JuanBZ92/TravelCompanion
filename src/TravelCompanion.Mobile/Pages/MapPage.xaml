@@ -19,20 +19,15 @@
             <Setter Property="BackgroundColor" Value="{DynamicResource RevCard}"/>
         </Style>
         <DataTemplate x:Key="ExploreItem" x:DataType="viewModels:ExplorePlace">
-            <Grid Padding="24,0" RowDefinitions="Auto,1" ColumnDefinitions="36,*,48" ColumnSpacing="10" SafeAreaEdges="None">
-                <Border StrokeThickness="0" StrokeShape="RoundRectangle 18" VerticalOptions="Center" HeightRequest="34" WidthRequest="34"
-                        BackgroundColor="{DynamicResource RevInk}" InputTransparent="True">
-                    <Label Text="{Binding Index}" TextColor="{DynamicResource RevBase}" FontSize="13" FontFamily="OutfitMedium"
-                           HorizontalTextAlignment="Center" VerticalTextAlignment="Center"/>
-                </Border>
-                <VerticalStackLayout Grid.Column="1" Padding="0,14" Spacing="4" InputTransparent="True" SafeAreaEdges="None">
+            <Grid Padding="24,0" RowDefinitions="Auto,1" ColumnDefinitions="*,48" ColumnSpacing="10" SafeAreaEdges="None">
+                <VerticalStackLayout Padding="0,14" Spacing="4" InputTransparent="True" SafeAreaEdges="None">
                     <Label Text="{Binding Title}" Style="{StaticResource RevRow}"/>
                     <Label Text="{Binding Meta}" Style="{StaticResource RevData}"/>
                 </VerticalStackLayout>
-                <Button Grid.ColumnSpan="2" Style="{StaticResource RevTextButton}" Text="" SemanticProperties.Description="{Binding AccessibleName}"
+                <Button Style="{StaticResource RevTextButton}" Text="" SemanticProperties.Description="{Binding AccessibleName}"
                         Command="{Binding OpenPlaceCommand, Source={RelativeSource AncestorType={x:Type viewModels:ExploreViewModel}}, x:DataType=viewModels:ExploreViewModel}"
                         CommandParameter="{Binding .}"/>
-                <ImageButton Grid.Column="2" Style="{StaticResource ExploreIcon}" BackgroundColor="Transparent"
+                <ImageButton Grid.Column="1" Style="{StaticResource ExploreIcon}" BackgroundColor="Transparent"
                              Command="{Binding SaveCommand, Source={RelativeSource AncestorType={x:Type viewModels:ExploreViewModel}}, x:DataType=viewModels:ExploreViewModel}"
                              CommandParameter="{Binding .}" SemanticProperties.Description="{Binding SaveDescription}"
                              Source="{AppThemeBinding Light=rev_bookmark.png, Dark=rev_bookmark_night.png}" IsVisible="{Binding CanSave}">
@@ -42,8 +37,8 @@
                         </DataTrigger>
                     </ImageButton.Triggers>
                 </ImageButton>
-                <Image Grid.Column="2" Source="{AppThemeBinding Light=rev_lock.png, Dark=rev_lock_night.png}" HeightRequest="19" WidthRequest="19" IsVisible="{Binding Locked}" InputTransparent="True"/>
-                <BoxView Grid.Row="1" Grid.ColumnSpan="3" HeightRequest="1" Color="{DynamicResource RevLine}"/>
+                <Image Grid.Column="1" Source="{AppThemeBinding Light=rev_lock.png, Dark=rev_lock_night.png}" HeightRequest="19" WidthRequest="19" IsVisible="{Binding Locked}" InputTransparent="True"/>
+                <BoxView Grid.Row="1" Grid.ColumnSpan="2" HeightRequest="1" Color="{DynamicResource RevLine}"/>
             </Grid>
         </DataTemplate>
     </ContentPage.Resources>
@@ -132,6 +127,7 @@
                                  SemanticProperties.Description="{Binding [ExploreShowList], Source={x:Static services:LocalizationResourceManager.Instance}}"/>
                 </Grid>
                 <CollectionView x:Name="Rows" Grid.Row="1" ItemsSource="{Binding Results}" SelectionMode="None" ItemTemplate="{StaticResource ExploreItem}"/>
+                <ContentView x:Name="Overlap" Grid.Row="1" Margin="12,0,12,8" IsVisible="False"/>
             </Grid>
         </Border>
         <Border Grid.Row="2" x:Name="LockedSheet" IsVisible="{Binding ShowLocked}" BackgroundColor="{DynamicResource RevBase}" StrokeThickness="0"

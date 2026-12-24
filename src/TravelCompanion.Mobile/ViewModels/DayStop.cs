@@ -56,6 +56,25 @@ internal sealed record DayMapMarker(decimal Latitude, decimal Longitude, IReadOn
 internal readonly record struct DayMapFrame(double Latitude, double Longitude, double LatitudeSpan, double LongitudeSpan,
     double NearbyInset)
 {
+    // Bounds only. Never create an itinerary stop or a selectable recommendation from these points.
+    internal static IReadOnlyList<DayMapMarker> Fallback(TodayHotelBaseDto? hotel, string city,
+        IEnumerable<RecommendationDto> catalog)
+    {
+        if (hotel is not null && RouteDirectionsUri.HasCoordinates(hotel.Latitude, hotel.Longitude))
+            return [new(hotel.Latitude!.Value, hotel.Longitude!.Value, [])];
+        var slug = ExploreCatalog.Slug(city);
+        if (slug.Length == 0) return [];
+        if (TripAppearance.KnownCityCenter(slug) is { } center)
+        {
+            var lat = (decimal)center.Latitude;
+            var lon = (decimal)center.Longitude;
+            return [new(lat - .01m, lon - .01m, []), new(lat + .01m, lon + .01m, [])];
+        }
+        return catalog.Where(place => ExploreCatalog.CityOf(place) == slug
+                && RouteDirectionsUri.HasCoordinates(place.Latitude, place.Longitude))
+            .Select(place => new DayMapMarker(place.Latitude, place.Longitude, [])).ToArray();
+    }
+
     // After a gesture, move only the overlay. Try both top corners before dropping
     // below a pin. Coordinates and offsets are relative to the exposed map, in dp.
     public static (double X, double Y) NearbyOffset(IReadOnlyList<(double X, double Y)> pins,

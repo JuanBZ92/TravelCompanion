@@ -111,7 +111,6 @@ public sealed class TravelerItineraryService(
                 : ItineraryItemSource.Manual,
             TimePrecision = request.UseExactTime ? ItineraryTimePrecision.Exact : ItineraryTimePrecision.PeriodOnly,
             Flexibility = ItineraryFlexibility.FixedByTraveler,
-            ReminderEnabled = request.UseExactTime ? request.ReminderEnabled : false,
             DurationMinutes = duration,
             ProviderPlaceId = request.GooglePlaceId?.Trim(),
             Date = request.Date,
@@ -186,7 +185,7 @@ public sealed class TravelerItineraryService(
         if (access.Session.AccessMode == SessionAccessMode.FreeMapPreview)
             await freeTrialAccessService!.RequirePlanningDateAsync(access.User.Id, trip.Id, item.Date, cancellationToken);
         request = TripTransfer.Normalize(httpContext, trip, request, id);
-        ValidatePersonalReservation(httpContext, request);
+        ValidatePersonalReservation(httpContext, request, item.PlanningKind == ScheduleItemKind.TravelerReservation);
         var period = TripPlanPeriods.Find(periodKey)!;
         var timeZoneId = ResolveTimeZone(request, item.TimeZoneId ?? trip.TimeZoneId);
         var duration = request.DurationMinutes;
@@ -207,7 +206,6 @@ public sealed class TravelerItineraryService(
         if ((item.SourceName != "Travel Assistant" || request.TransferDestinationCity is not null)
             && item.Flexibility != ItineraryFlexibility.ConfirmedReservation)
             item.Flexibility = ItineraryFlexibility.FixedByTraveler;
-        item.ReminderEnabled = request.UseExactTime ? request.ReminderEnabled ?? item.ReminderEnabled : false;
         item.DurationMinutes = duration;
         item.Title = request.Title.Trim();
         item.City = request.City?.Trim() ?? block.TripDayPlan?.City ?? item.City;
@@ -319,7 +317,7 @@ public sealed class TravelerItineraryService(
             .Include(item => item.DayPlans).ThenInclude(day => day.Blocks)
             .SingleAsync(item => item.Id == access.TripId && item.AppUserId == access.User.Id && item.ExperienceMode == ExperienceMode.SelfServiceBuilder, cancellationToken);
         EnsureRevision(trip, expectedRevision);
-        if (date < trip.StartsOn || date > trip.EndsOn)
+        if (date == default || date < trip.StartsOn || date > trip.EndsOn)
         {
             throw new ArgumentException("La fecha esta fuera del viaje.");
         }
@@ -386,8 +384,10 @@ public sealed class TravelerItineraryService(
         }
     }
 
-    private static void ValidatePersonalReservation(HttpContext context, ItineraryItemMutationRequest request)
+    private static void ValidatePersonalReservation(HttpContext context, ItineraryItemMutationRequest request, bool wasPersonal = false)
     {
+        if ((request.IsPersonalReservation ?? wasPersonal) && (!request.UseExactTime || request.StartsAt is null))
+            throw new ArgumentException(ProductLanguage.Text(context, "Choose your booking time.", "Elegí la hora de tu reserva."));
         if (!TravelerReservationPolicy.IsValidCode(request.ConfirmationCode)
             || request.IsPersonalReservation != true && !string.IsNullOrWhiteSpace(request.ConfirmationCode))
             throw new ArgumentException(ProductLanguage.Text(context,
@@ -465,6 +465,7 @@ public sealed class TravelerItineraryService(
         item.Flexibility, item.DurationMinutes, item.ReminderEnabled, item.TimeZoneId, item.TransferDestinationCity)
     {
         PeriodKey = item.TripDayBlock?.PeriodKey,
+        ReminderAtUtc = item.ReminderAtUtc,
         CuratedNotes = item.Recommendation is { } recommendation
             ? RecommendationPresentation.ToDto(recommendation).DisplayDescription
             : System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "en"

@@ -167,7 +167,8 @@ public sealed partial class BuilderSetupEndpointTests
         var schedule = await reopened.GetFromJsonAsync<TripScheduleDto>("/api/me/schedule", JourneyJson);
         Assert.Equal(setup.TripId, schedule!.TripId);
         Assert.Equal(replay.Revision, schedule.Revision);
-        var item = Assert.Single(schedule.Items);
+        Assert.Equal(2, schedule.Items.Count(x => x.Type == ReservationType.Lodging));
+        var item = Assert.Single(schedule.Items, x => x.Type != ReservationType.Lodging);
         Assert.Equal(replay.Item!.Id, item.Id);
         Assert.Equal(train.Title, item.Title);
         Assert.Equal(Transfer, item.Date);
@@ -175,13 +176,13 @@ public sealed partial class BuilderSetupEndpointTests
         Assert.Equal(train.EndsAt, item.EndsAt);
         Assert.Equal(135, item.DurationMinutes);
         Assert.Equal("Asia/Tokyo", item.TimeZoneId);
-        Assert.True(item.ReminderEnabled);
+        Assert.False(item.ReminderEnabled); // A timed plan alone is not a reservation.
         Assert.Equal(ItineraryItemOwner.Traveler, item.Owner);
         Assert.Equal(ItineraryItemSource.Manual, item.ItemSource);
     }
 
     [Fact]
-    public async Task Paid_Tokyo_train_emits_two_reminders_until_the_traveler_disables_them()
+    public async Task Paid_Tokyo_train_emits_one_automatic_reminder_while_reserved()
     {
         await using var factory = new BuilderApiFactory();
         await factory.SeedBuilderAsync();
@@ -193,19 +194,21 @@ public sealed partial class BuilderSetupEndpointTests
             new SaveBuilderTripSetupRequest(date, date, "Asia/Tokyo", 0, [new("Tokyo", date, date)]), JourneyJson);
         setupResponse.EnsureSuccessStatusCode();
         var setup = await setupResponse.Content.ReadFromJsonAsync<BuilderTripSetupDto>(JourneyJson);
-        var train = TokyoTrain(date, setup!.Revision);
+        var train = TokyoTrain(date, setup!.Revision) with { IsPersonalReservation = true, ReminderEnabled = false };
         var created = await AddPlanAsync(client, train);
         var id = created.Item!.Id;
         const string reminders = "/api/notifications/reminders?locale=es";
         var alerts = await client.GetFromJsonAsync<ReservationReminderDto[]>(reminders, JourneyJson);
         var startUtc = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        Assert.Collection(alerts!,
-            first => Assert.Equal((id, startUtc.AddMinutes(-180)), (first.ReservationId, first.NotifyAtUtc)),
-            last => Assert.Equal((id, startUtc.AddMinutes(-45)), (last.ReservationId, last.NotifyAtUtc)));
+        var notice = Assert.Single(alerts!);
+        Assert.Equal(id, notice.ReservationId);
+        Assert.Equal(startUtc.AddMinutes(-90), notice.NotifyAtUtc);
+        Assert.Equal(notice.NotifyAtUtc, created.Item.ReminderAtUtc);
+        Assert.Contains("90 minutos", notice.Body);
 
         using var update = await client.PatchAsJsonAsync($"/api/mobile/itinerary/{id}", train with
         {
-            ExpectedRevision = created.Revision, IdempotencyKey = Guid.NewGuid().ToString("N"), ReminderEnabled = false
+            ExpectedRevision = created.Revision, IdempotencyKey = Guid.NewGuid().ToString("N"), IsPersonalReservation = false
         }, JourneyJson);
         update.EnsureSuccessStatusCode();
         var schedule = await client.GetFromJsonAsync<TripScheduleDto>("/api/me/schedule", JourneyJson);
@@ -265,7 +268,7 @@ public sealed partial class BuilderSetupEndpointTests
         var dinner = await AddPlanAsync(client, new(null, fallback.ProviderPlaceId, "Cena QA", Arrival, "night",
             false, null, null, "Tokyo", null, null, null, null, null, visit.Revision, Guid.NewGuid().ToString("N")));
         var schedule = await client.GetFromJsonAsync<TripScheduleDto>("/api/me/schedule", JourneyJson);
-        Assert.Equal(2, schedule!.Items.Count);
+        Assert.Equal(2, schedule!.Items.Count(x => x.Type != ReservationType.Lodging));
         var local = Assert.Single(schedule.Items, i => i.Id == visit.Item!.Id);
         Assert.Equal(museumId, local.RecommendationId);
         Assert.Equal(ItineraryItemSource.YukuRecommendation, local.ItemSource);

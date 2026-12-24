@@ -64,6 +64,7 @@ public partial class RecommendationDetailPage : ContentPage
     protected override bool OnBackButtonPressed()
     {
         if (_sheet is null) return base.OnBackButtonPressed();
+        if (_sheet.TryBack()) return true;
         CloseSheet();
         return true;
     }

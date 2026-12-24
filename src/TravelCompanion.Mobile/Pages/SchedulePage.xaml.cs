@@ -84,7 +84,8 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
         if (_dayStripActive) await OpenAssistantAsync();
     }
 
-    private Task OpenAssistantAsync() => _viewModel.SelectedDayFilter is { } day && !day.IsLocked
+    private Task OpenAssistantAsync() => !_viewModel.ShowAssistant ? Task.CompletedTask
+        : _viewModel.SelectedDayFilter is { } day && !day.IsLocked
         ? Shell.Current.GoToAsync("assistant", new ShellNavigationQueryParameters { ["AgendaDate"] = day.Date })
         : Shell.Current.GoToAsync("assistant");
 
@@ -99,24 +100,10 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
         if (_openingTodayDetail || sender is not Button { BindingContext: AgendaRow { AddPeriod: { } period } row }
             || !_viewModel.CanEditSelectedDay || !_viewModel.Timeline.Contains(row)
             || _viewModel.NearbySelection() is not { } selection) return;
-        var version = _appearanceVersion;
         _openingTodayDetail = true;
         try
         {
-            var gaps = DayAgenda.Intervals(_viewModel.Agenda, period);
-            if (gaps.Length == 0)
-            {
-                // Flexible plans and full periods have no reliable time to suggest.
-                await _viewModel.AddToPeriodAsync(row);
-                return;
-            }
-            if (gaps.Length == 1) { await OpenGapAsync(gaps[0]); return; }
-            var choice = await DisplayActionSheetAsync(row.AddLabel, LocalizationResourceManager.Instance["CommonCancel"],
-                null, gaps.Select(g => g.Range).ToArray());
-            if (version != _appearanceVersion || !_viewModel.CanEditSelectedDay || selection != _viewModel.NearbySelection()
-                || gaps.FirstOrDefault(g => g.Range == choice) is not { } selected) return;
-            if (_viewModel.ResolveNearbySelection(selection with { Gap = selected }, _viewModel.Agenda)?.Gap is { } current)
-                await OpenGapAsync(current);
+            await OpenGapAsync(DayAgenda.OccupiedPeriod(selection.Date, period));
         }
         finally { _openingTodayDetail = false; }
     }
@@ -125,7 +112,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     {
         if (_viewModel.SelectedDayFilter is not { IsLocked: false } day
             || day.Date != DateOnly.FromDateTime(gap.Start)
-            || !_viewModel.Agenda.Any(row => row.Gap == gap)) return;
+            || !ScheduleViewModel.ContainsPeriod(_viewModel.Agenda, gap)) return;
         ShowDayMap(gap);
         await OpenNearbyAsync(_viewModel.NearbySelection(gap));
     }
@@ -188,7 +175,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     }
     protected override bool OnBackButtonPressed()
     {
-        if (_nearbyVisit != null) { CloseNearbyVisit(); return true; }
+        if (_nearbyVisit != null) { if (!_nearbyVisit.TryBack()) CloseNearbyVisit(); return true; }
         if (!FolderPanelView.IsVisible && !MapHost.IsVisible) return base.OnBackButtonPressed();
         OnItinerarySectionClicked(this, EventArgs.Empty); return true;
     }
@@ -309,7 +296,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     }
 
     private void OnShortcutAccessChanged(object? sender, EventArgs e) =>
-        Dispatcher.Dispatch(_viewModel.RefreshShortcuts);
+        Dispatcher.Dispatch(_viewModel.RefreshAccessShortcuts);
 
     private void StartAccessTimer()
     {
@@ -483,7 +470,6 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
             var assistantLabel = resources["TabAssistant"];
             var actions = new List<string>
             {
-                assistantLabel,
                 resources["UXAuditFolderSection"],
                 resources["UXAuditExpensesSection"],
                 searchLabel,
@@ -492,6 +478,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
                 downloadLabel
             };
             var extras = TripExtras.For(sessions);
+            if (_viewModel.ShowAssistant) actions.Insert(0, assistantLabel);
             if (extras.Calendar) actions.Insert(2, calendarLabel);
             if (extras.ShareItinerary) actions.Add(shareLabel);
             actions.Add(remindersLabel);

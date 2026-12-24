@@ -80,7 +80,7 @@
             <Grid x:Name="TitleBar" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto,Auto,Auto">
                 <Label Text="{Binding Heading}" Style="{StaticResource RevTitle}" VerticalOptions="Center" />
                 <ImageButton Grid.Column="1" Source="{AppThemeBinding Light=rev_search.png, Dark=rev_search_night.png}"
-                             Clicked="OnSearchClicked" IsVisible="{Binding HasTrip}" Style="{StaticResource DiaryIcon}"
+                             Clicked="OnSearchClicked" IsVisible="{Binding JournalEnabled}" Style="{StaticResource DiaryIcon}"
                              SemanticProperties.Description="{Binding [TripSearchTitle], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                 <Button Grid.Column="2" Text="···" Command="{Binding MenuCommand}" IsVisible="{Binding HasMenu}"
                         SemanticProperties.Description="{Binding MenuAction}" Style="{StaticResource RevTextButton}" FontSize="21" Padding="0" />
@@ -88,7 +88,7 @@
                              Style="{StaticResource DiaryIcon}" Command="{Binding AddPhotoCommand}" IsVisible="{Binding CanShowCamera}"
                              SemanticProperties.Description="{Binding [JournalAddPhotos], Source={x:Static services:LocalizationResourceManager.Instance}}" />
             </Grid>
-            <Border x:Name="Sections" Grid.Row="1" Grid.ColumnSpan="2" StrokeThickness="0" StrokeShape="RoundRectangle 27"
+            <Border x:Name="Sections" IsVisible="{Binding JournalEnabled}" Grid.Row="1" Grid.ColumnSpan="2" StrokeThickness="0" StrokeShape="RoundRectangle 27"
                     BackgroundColor="{DynamicResource RevSoft}" Padding="3" Margin="0,4">
                 <Grid ColumnDefinitions="*,*">
                     <Button Text="{Binding [RevDiaryPhotos], Source={x:Static services:LocalizationResourceManager.Instance}}"

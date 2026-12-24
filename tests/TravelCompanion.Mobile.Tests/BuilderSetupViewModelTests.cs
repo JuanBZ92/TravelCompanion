@@ -12,6 +12,21 @@ public sealed partial class BuilderSetupViewModelTests
     private static readonly DateOnly Start = new(2026, 10, 20);
 
     [Fact]
+    public void Hotel_check_in_is_optional_round_trips_and_clears_on_replacement()
+    {
+        var dto = new BuilderTripSetupSegmentDto("Tokyo", Start, Start.AddDays(2), "Sakura") { HotelCheckIn = new(15, 30) };
+        var segment = BuilderSegmentViewModel.FromDto(dto);
+        Assert.Equal(dto, segment.ToDto());
+        segment.HasCheckIn = false;
+        Assert.Null(segment.ToDto().HotelCheckIn);
+        segment.HasCheckIn = true;
+        segment.CheckInTime = new TimeSpan(16, 0, 0);
+        Assert.Equal(new TimeOnly(16, 0), segment.ToDto().HotelCheckIn);
+        segment.HotelName = "Other";
+        Assert.Null(segment.ToDto().HotelCheckIn);
+    }
+
+    [Fact]
     public void Correcting_a_manual_hotel_name_keeps_its_address_but_changing_city_clears_it()
     {
         var segment = BuilderSegmentViewModel.FromDto(new("Tokyo", Start, Start, "Sakura", "Base A Tokyo"));
@@ -19,7 +34,22 @@ public sealed partial class BuilderSetupViewModelTests
         segment.HotelName = "Sakura II";
         Assert.Equal("Base A Tokyo", segment.ToDto().HotelAddress);
         segment.City = "Kyoto";
+        Assert.Null(segment.ToDto().HotelName);
         Assert.Null(segment.ToDto().HotelAddress);
+    }
+
+    [Fact]
+    public void Hotel_details_can_refine_the_same_selected_name_without_erasing_the_check_in()
+    {
+        var segment = BuilderSegmentViewModel.FromDto(new("Tokyo", Start, Start.AddDays(1), "Sakura", HotelPlaceId: "test")
+            { HotelCheckIn = new(16, 15) });
+        segment.ApplyingHotelSelection = true;
+        segment.HotelName = "Hotel Sakura";
+        segment.ApplyingHotelSelection = false;
+        Assert.Equal(new TimeOnly(16, 15), segment.ToDto().HotelCheckIn);
+        segment.City = "Kyoto";
+        Assert.Null(segment.ToDto().HotelName);
+        Assert.Null(segment.ToDto().HotelCheckIn);
     }
 
     [Fact]
@@ -510,6 +540,7 @@ public sealed partial class BuilderSetupViewModelTests
                 ExperienceMode: ExperienceMode.SelfServiceBuilder,
                 Capabilities: new(!free, true, setup.TrialAccess?.CanEdit ?? true, false, !setup.TripId.HasValue),
                 TrialAccess: setup.TrialAccess));
+            fixture.Bootstrap.Value = SetupCatalog(fixture.Session);
             fixture.Api.FetchBuilderSetup = () => Task.FromResult<BuilderTripSetupDto?>(setup);
             fixture.Store = fixture.NewStore();
             fixture.ViewModel = new(fixture.Api, fixture.Session, fixture.Bootstrap, new(), fixture.Store, new());

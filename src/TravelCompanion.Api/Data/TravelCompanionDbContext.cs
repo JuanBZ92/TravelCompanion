@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using TravelCompanion.Api.Models;
+using TravelCompanion.Shared;
 using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Api.Data;
@@ -59,6 +60,65 @@ public sealed class TravelCompanionDbContext(DbContextOptions<TravelCompanionDbC
     public DbSet<ThematicRouteApplicationStop> ThematicRouteApplicationStops => Set<ThematicRouteApplicationStop>();
     public DbSet<TripSynchronizationWork> TripSynchronizationWorks => Set<TripSynchronizationWork>();
     public DbSet<YukuTripPublication> YukuTripPublications => Set<YukuTripPublication>();
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        var changedZones = ChangedTripZones();
+        if (changedZones.Length > 0) InheritedReservations(changedZones).Load();
+        UpdateReservationReminders(DateTimeOffset.UtcNow, changedZones);
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        var changedZones = ChangedTripZones();
+        if (changedZones.Length > 0) await InheritedReservations(changedZones).LoadAsync(cancellationToken);
+        UpdateReservationReminders(DateTimeOffset.UtcNow, changedZones);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private Guid[] ChangedTripZones() => ChangeTracker.Entries<Trip>()
+        .Where(e => e.State == EntityState.Modified && e.Entity.TimeZoneId != e.Property(x => x.TimeZoneId).OriginalValue)
+        .Select(e => e.Entity.Id).ToArray();
+
+    // The admin trip form loads only the trip. Include bookings inheriting its changed zone in the same save.
+    private IQueryable<Reservation> InheritedReservations(Guid[] tripIds) => Reservations.AsTracking()
+        .Where(item => item.TimeZoneId == null && tripIds.Contains(item.TripId));
+
+    // Builder, admin and imported trips all commit the decision with the reservation.
+    // Keep an elapsed deadline on edits unrelated to the start, even after the first alarm fired.
+    private void UpdateReservationReminders(DateTimeOffset now, Guid[] changedZones)
+    {
+        foreach (var entry in ChangeTracker.Entries<Reservation>())
+        {
+            var item = entry.Entity;
+            var inheritedZoneChanged = item.TimeZoneId is null && changedZones.Contains(item.TripId);
+            if (entry.State is not (EntityState.Added or EntityState.Modified)
+                && !(entry.State == EntityState.Unchanged && inheritedZoneChanged)) continue;
+            var eligible = ReservationReminderPolicy.IsEligible(item.Type, item.TimePrecision, item.PlanningKind, item.Flexibility);
+            item.ReminderEnabled = eligible;
+            if (!eligible)
+            {
+                item.ReminderAtUtc = null;
+                continue;
+            }
+            if (entry.State == EntityState.Added)
+            {
+                if (item.ReminderAtUtc.HasValue) continue; // Restored draft.
+            }
+            else if (!inheritedZoneChanged && item.TripId == entry.Property(x => x.TripId).OriginalValue
+                && item.Date == entry.Property(x => x.Date).OriginalValue
+                && item.StartsAt == entry.Property(x => x.StartsAt).OriginalValue
+                && item.TimeZoneId == entry.Property(x => x.TimeZoneId).OriginalValue
+                && ReservationReminderPolicy.IsEligible(entry.Property(x => x.Type).OriginalValue,
+                    entry.Property(x => x.TimePrecision).OriginalValue, entry.Property(x => x.PlanningKind).OriginalValue,
+                    entry.Property(x => x.Flexibility).OriginalValue))
+                continue;
+            var zone = item.TimeZoneId ?? item.Trip?.TimeZoneId;
+            item.ReminderAtUtc = string.IsNullOrWhiteSpace(zone) ? null
+                : ReservationReminderPolicy.ChooseTime(item.Date, item.StartsAt, zone, now);
+        }
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

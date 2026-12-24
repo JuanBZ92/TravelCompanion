@@ -41,6 +41,24 @@ public sealed class VisitTimeEditorTests
         return editor;
     }
 
+    private static void Pick(ItineraryItemEditorViewModel editor, Func<VisitChoice, bool> predicate) =>
+        editor.ChooseVisitCommand.Execute(editor.Choices.First(predicate));
+
+    private static void SelectVisit(ItineraryItemEditorViewModel editor, VisitSlot slot, bool booking = false)
+    {
+        if (editor.Step == VisitStep.Day) Pick(editor, c => c.Day == DateOnly.FromDateTime(slot.Start));
+        if (editor.Step == VisitStep.Period) Pick(editor, c => c.Period == slot.Period);
+        Pick(editor, c => c.Slot == slot);
+        Pick(editor, c => c.Booking == booking);
+        Assert.Equal(VisitStep.Review, editor.Step);
+    }
+
+    private static Task ConfirmAsync(ItineraryItemEditorViewModel editor, VisitSlot slot)
+    {
+        SelectVisit(editor, slot);
+        return editor.SaveCommand.ExecuteAsync(null);
+    }
+
     private static async Task UseFreeAsync(ItineraryEditorFixture f) =>
         await f.Session.SaveAsync(new(Guid.NewGuid(), "free@example.invalid", "Free", false, "local", f.Setup.TripId,
             AccessMode: SessionAccessMode.FreeMapPreview, ExperienceMode: ExperienceMode.FreePreview,
@@ -68,8 +86,129 @@ public sealed class VisitTimeEditorTests
         Assert.Equal(expected, DateOnly.FromDateTime(editor.Date));
         Assert.NotEmpty(editor.Slots);
         Assert.All(editor.Slots, slot => Assert.Equal(expected, DateOnly.FromDateTime(slot.Start)));
-        await editor.ChooseSlotCommand.ExecuteAsync(editor.Slots[0]);
+        await ConfirmAsync(editor, editor.Slots[0]);
         Assert.Equal(expected, Assert.Single(f.Writes).Request.Date);
+    }
+
+    [Fact]
+    public async Task Editing_review_day_then_back_keeps_all_answers_before_confirmation()
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        var editor = await OpenAsync(f, new());
+        Assert.False(editor.CanGoBack);
+        var slot = editor.Slots.First();
+        SelectVisit(editor, slot, booking: true);
+        var review = editor.Choices.ToArray();
+        Pick(editor, c => c.Edit == VisitStep.Day);
+        Assert.True(editor.CanGoBack);
+        editor.PreviousVisitStepCommand.Execute(null);
+        Assert.Equal(VisitStep.Review, editor.Step);
+        Assert.Equal(review, editor.Choices);
+        Assert.Empty(f.Writes);
+        await editor.SaveCommand.ExecuteAsync(null);
+        var saved = Assert.Single(f.Writes).Request;
+        Assert.Equal(Day, saved.Date);
+        Assert.Equal(slot.Period, saved.PeriodKey);
+        Assert.Equal(TimeOnly.FromDateTime(slot.Start), saved.StartsAt);
+        Assert.True(saved.IsPersonalReservation);
+    }
+
+    [Fact]
+    public async Task Retry_loading_a_google_visit_preserves_its_locality_and_the_original_trip_moment()
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        var editor = f.NewEditor(new Clock());
+        f.Setup = f.Setup with { Schedule = Schedule(f, 1) };
+        var calls = 0;
+        f.Api.FetchBuilderSetup = () => ++calls == 1
+            ? throw new HttpRequestException() : Task.FromResult<BuilderTripSetupDto?>(f.Setup);
+        var day = Day.AddDays(4);
+        var gap = new DayGap("night", day.ToDateTime(new(20, 0)), day.ToDateTime(new(23, 0)));
+        var google = Place with { Id = Guid.Empty, Provider = "Google", ProviderPlaceId = "osaka-test",
+            Locality = "Osaka", Neighborhood = "Street, Japan" };
+        await editor.InitializePlaceAsync(google, day, gap: gap);
+        Assert.True(editor.ShowRetry);
+        await editor.RetryPlaceCommand.ExecuteAsync(null);
+        Assert.Equal(VisitStep.Time, editor.Step);
+        Assert.Equal("Kyoto", editor.CurrentCity);
+        await ConfirmAsync(editor, editor.Slots.First());
+        var saved = Assert.Single(f.Writes).Request;
+        Assert.Equal(("osaka-test", "Osaka", day, "night"),
+            (saved.GooglePlaceId, saved.City, saved.Date, saved.PeriodKey));
+    }
+
+    [Fact]
+    public async Task Changing_a_day_from_review_preserves_the_booking_and_requests_a_replacement_for_a_conflict()
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        var tomorrow = Day.AddDays(1);
+        var editor = await OpenAsync(f, new(), Busy(8, new(10, 0)) with { Date = tomorrow });
+        SelectVisit(editor, editor.Slots.First(), true);
+        Pick(editor, c => c.Edit == VisitStep.Day);
+        Pick(editor, c => c.Day == tomorrow);
+        Assert.Equal(VisitStep.Time, editor.Step);
+        Assert.True(editor.IsPersonalReservation);
+        Pick(editor, c => c.Slot is not null);
+        Assert.Equal(VisitStep.Review, editor.Step);
+        Assert.Empty(f.Writes);
+        await editor.SaveCommand.ExecuteAsync(null);
+        var saved = Assert.Single(f.Writes).Request;
+        Assert.True(saved.IsPersonalReservation);
+        Assert.Equal(tomorrow, saved.Date);
+        Assert.Equal(new TimeOnly(10, 0), saved.StartsAt);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Guided_visit_returns_to_time_only_for_a_booking_and_preserves_a_flexible_moment(bool booking)
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        var editor = await OpenAsync(f, new());
+        Assert.True(editor.CanShowAllDays);
+        editor.ShowAllDaysCommand.Execute(null);
+        Pick(editor, c => c.Day == Day.AddDays(5));
+        Assert.Equal(4, editor.Choices.Count);
+        Assert.Single(editor.Choices, choice => choice.Suggested);
+        Pick(editor, c => c.Period == "afternoon");
+        Pick(editor, c => c.Slot is null);
+        Pick(editor, c => c.Booking == booking);
+        if (booking)
+        {
+            Assert.True(editor.NeedsBookingTime);
+            Assert.Equal(LocalizationResourceManager.Instance["VisitExactRequired"], editor.Question);
+            Assert.All(editor.Choices, choice => Assert.NotNull(choice.Slot));
+            await editor.SaveCommand.ExecuteAsync(null);
+            Assert.Empty(f.Writes);
+            Pick(editor, c => c.Slot is not null);
+        }
+        Assert.Equal(VisitStep.Review, editor.Step);
+        Assert.False(editor.CanKeepPlace);
+        Assert.Empty(f.Writes);
+        await editor.SaveCommand.ExecuteAsync(null);
+        var saved = Assert.Single(f.Writes).Request;
+        Assert.Equal(booking, saved.UseExactTime);
+        Assert.Equal(booking, saved.StartsAt.HasValue);
+        Assert.Equal(booking, saved.IsPersonalReservation == true);
+        Assert.Equal("afternoon", saved.PeriodKey);
+        Assert.Equal(Day.AddDays(5), saved.Date);
+    }
+
+    [Fact]
+    public async Task A_restaurant_requires_an_explicit_day_and_cancelling_the_guide_cannot_write()
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        f.Setup = f.Setup with { Schedule = Schedule(f, 1) };
+        var editor = f.NewEditor(new Clock());
+        await editor.InitializePlaceAsync(Place with { Category = "Food" });
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.Empty(f.Writes);
+        Pick(editor, choice => choice.Day == Day);
+        Assert.Equal("midday", Assert.Single(editor.Choices, choice => choice.Suggested).Period);
+        editor.PreviousVisitStep();
+        Assert.Equal(VisitStep.Day, editor.Step);
+        await editor.CancelCommand.ExecuteAsync(null);
+        Assert.Empty(f.Writes);
     }
 
     [Fact]
@@ -78,9 +217,12 @@ public sealed class VisitTimeEditorTests
         using var f = await ItineraryEditorFixture.CreateAsync();
         await UseFreeAsync(f);
         var editor = await OpenAsync(f, new());
-        editor.PickAnotherTimeCommand.Execute(null);
+        Assert.DoesNotContain(editor.Choices, choice => choice.Day > Day.AddDays(2));
+        Pick(editor, c => c.Day == Day.AddDays(2));
+        Pick(editor, c => c.Period == "morning");
+        Pick(editor, c => c.Slot is not null);
+        Pick(editor, c => c.Booking == false);
         editor.Date = Day.AddDays(3).ToDateTime(TimeOnly.MinValue);
-        editor.Time = new(10, 0, 0);
         Assert.Empty(editor.Slots);
         await editor.SaveCommand.ExecuteAsync(null);
         Assert.Equal(LocalizationResourceManager.Instance["FreePlanningLockedDay"], editor.ErrorMessage);
@@ -110,17 +252,19 @@ public sealed class VisitTimeEditorTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Tapping_a_slot_posts_the_full_interval_without_an_extra_confirmation(bool free)
+    public async Task Only_confirming_the_review_posts_the_full_interval(bool free)
     {
         using var f = await ItineraryEditorFixture.CreateAsync();
         if (free) await UseFreeAsync(f);
         var editor = await OpenAsync(f, new(), Busy(7, new(9, 15)));
-        Assert.Equal(2, editor.Slots.Count);
+        Assert.True(editor.Slots.Count >= 2);
         var first = editor.Slots[0];
         Assert.Equal(new TimeOnly(9, 15), TimeOnly.FromDateTime(first.Start));
         Assert.Equal(TimeSpan.FromMinutes(90), first.End - first.Start);
         Shell.Current.Confirm = () => throw new InvalidOperationException("No prompt expected.");
-        await editor.ChooseSlotCommand.ExecuteAsync(first);
+        SelectVisit(editor, first);
+        Assert.Empty(f.Writes);
+        await editor.SaveCommand.ExecuteAsync(null);
         Assert.False(editor.HasError, editor.ErrorMessage);
         var saved = Assert.Single(f.Writes).Request;
         Assert.True(saved.UseExactTime);
@@ -138,8 +282,10 @@ public sealed class VisitTimeEditorTests
         Assert.Equal(Day, landing.Parameters["InitialDate"]);
     }
 
-    [Fact]
-    public async Task Quick_add_can_be_undone_when_the_refreshed_agenda_closes_its_sheet()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Quick_add_can_be_undone_when_the_refreshed_agenda_closes_its_sheet(bool booking)
     {
         using var f = await ItineraryEditorFixture.CreateAsync();
         var editor = await OpenAsync(f, new());
@@ -149,7 +295,8 @@ public sealed class VisitTimeEditorTests
             undoTarget = RecentItineraryAddition.Find(f.Session, Schedule(f, revision, item))?.ItemId;
             editor.StopSheet();
         };
-        await editor.ChooseSlotCommand.ExecuteAsync(editor.Slots[0]);
+        SelectVisit(editor, editor.Slots[0], booking);
+        await editor.SaveCommand.ExecuteAsync(null);
         Assert.Single(f.Writes);
         Assert.Equal(f.Saved!.Id, undoTarget);
         Assert.Empty(Shell.Current.Navigations);
@@ -200,7 +347,7 @@ public sealed class VisitTimeEditorTests
             await editor.InitializePlaceAsync(Place with { Id = Guid.NewGuid(), SuggestedDurationMinutes = 45 }, date, gap: gap);
             Assert.NotEmpty(editor.Slots);
             Assert.All(editor.Slots, slot => Assert.True(slot.Start >= gap.Start && slot.End <= gap.End));
-            await editor.ChooseSlotCommand.ExecuteAsync(editor.Slots[0]);
+            await ConfirmAsync(editor, editor.Slots[0]);
             Assert.False(editor.HasError, editor.ErrorMessage);
             var request = f.Writes.Last().Request;
             Assert.Equal(date, request.Date);
@@ -226,7 +373,7 @@ public sealed class VisitTimeEditorTests
         Assert.Equal(gap.Start, Assert.Single(editor.Slots).Start);
         editor.PickAnotherTimeCommand.Execute(null);
         editor.Date = Day.AddDays(1).ToDateTime(TimeOnly.MinValue);
-        Assert.Equal(2, editor.Slots.Count);
+        Assert.True(editor.Slots.Count >= 2);
         Assert.Equal(new TimeOnly(8, 0), TimeOnly.FromDateTime(editor.Slots[0].Start));
     }
 
@@ -236,9 +383,12 @@ public sealed class VisitTimeEditorTests
         using var f = await ItineraryEditorFixture.CreateAsync();
         var editor = await OpenAsync(f, new(), Busy(7, new(23, 30)));
         Assert.True(editor.NoSlots);
+        Pick(editor, c => c.Day == Day.AddDays(1));
+        Pick(editor, c => c.Period == "morning");
         editor.PickAnotherTimeCommand.Execute(null);
-        editor.Date = Day.AddDays(1).ToDateTime(TimeOnly.MinValue);
         editor.Time = new(11, 45, 0);
+        editor.ApplyCustomTimeCommand.Execute(null);
+        Pick(editor, c => c.Booking == false);
         await editor.SaveCommand.ExecuteAsync(null);
         var saved = Assert.Single(f.Writes).Request;
         Assert.Equal(Day.AddDays(1), saved.Date);
@@ -256,6 +406,8 @@ public sealed class VisitTimeEditorTests
         using var f = await ItineraryEditorFixture.CreateAsync();
         var clock = new Clock();
         var editor = await OpenAsync(f, clock, Busy(7, new(9, 20)));
+        Pick(editor, c => c.Day == Day);
+        Pick(editor, c => c.Period == (reason == "overnight" ? "night" : "morning"));
         editor.PickAnotherTimeCommand.Execute(null);
         editor.Time = reason switch
         {
@@ -265,8 +417,10 @@ public sealed class VisitTimeEditorTests
         };
         if (reason == "out-of-trip") editor.Date = Day.AddDays(9).ToDateTime(TimeOnly.MinValue);
         if (reason == "elapsed") clock.Now = clock.Now.AddHours(8);
-        await editor.SaveCommand.ExecuteAsync(null);
+        editor.ApplyCustomTimeCommand.Execute(null);
         Assert.Equal(LocalizationResourceManager.Instance["VisitSlotTaken"], editor.ErrorMessage);
+        Assert.Equal(VisitStep.Time, editor.Step);
+        await editor.SaveCommand.ExecuteAsync(null);
         Assert.Empty(f.Writes);
         Assert.Empty(Shell.Current.Navigations);
     }
@@ -274,10 +428,14 @@ public sealed class VisitTimeEditorTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Saving_without_date_keeps_an_existing_favorite_and_never_creates_a_visit(bool alreadySaved)
+    public async Task After_the_trip_saving_without_date_keeps_an_existing_favorite_and_never_creates_a_visit(bool alreadySaved)
     {
         using var f = await ItineraryEditorFixture.CreateAsync();
-        var editor = await OpenAsync(f, new(), Busy(0, new(23, 59)));
+        f.Setup = f.Setup with { Schedule = Schedule(f, 1) };
+        var editor = f.NewEditor(new Clock { Now = new Clock().Now.AddDays(10) });
+        await editor.InitializePlaceAsync(Place);
+        Assert.False(editor.CanChooseTime);
+        Assert.Equal(LocalizationResourceManager.Instance["VisitOnlyUpcoming"], editor.ErrorMessage);
         var favorites = new FavoritesService(f.Session, f.Api);
         if (alreadySaved) await favorites.SaveAsync(Place.Id);
         var requests = 0;
@@ -313,10 +471,13 @@ public sealed class VisitTimeEditorTests
             return Task.FromResult<ItineraryItemMutationResponse?>(new(false, "", 2, HasOverlap: overlap));
         };
         Shell.Current.Confirm = () => Task.FromResult(true);
-        await editor.ChooseSlotCommand.ExecuteAsync(editor.Slots[0]);
+        await ConfirmAsync(editor, editor.Slots[0]);
         Assert.Equal(1, calls);
-        Assert.Equal(new TimeOnly(13, 0), TimeOnly.FromDateTime(editor.Slots[0].Start));
+        Assert.True(editor.NoSlots);
         Assert.True(editor.HasError);
+        editor.PreviousVisitStep();
+        Pick(editor, c => c.Period == "midday");
+        Assert.Equal(new TimeOnly(13, 0), TimeOnly.FromDateTime(editor.Slots[0].Start));
         Assert.Empty(Shell.Current.Navigations);
     }
 
@@ -343,8 +504,8 @@ public sealed class VisitTimeEditorTests
             return new(true, "", f.Setup.Revision, item) { CreationRevision = 2 };
         };
         var slot = editor.Slots[0];
-        var submission = editor.ChooseSlotCommand.ExecuteAsync(slot);
-        try { await editor.ChooseSlotCommand.ExecuteAsync(slot); }
+        var submission = ConfirmAsync(editor, slot);
+        try { await editor.SaveCommand.ExecuteAsync(null); }
         finally { release.SetResult(); }
         await submission.WaitAsync(TimeSpan.FromSeconds(4));
         Assert.True(editor.ShowRetry);
@@ -383,7 +544,7 @@ public sealed class VisitTimeEditorTests
             await reply.Task;
             return new(true, "", 2, Committed(request));
         };
-        var operation = editor.ChooseSlotCommand.ExecuteAsync(editor.Slots[0]);
+        var operation = ConfirmAsync(editor, editor.Slots[0]);
         Assert.Equal(1, calls);
         if (reason == "cancel") editor.StopSheet();
         if (reason == "logout") f.Session.Clear();

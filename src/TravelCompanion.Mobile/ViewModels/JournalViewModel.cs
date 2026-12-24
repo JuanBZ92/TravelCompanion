@@ -82,7 +82,8 @@ public sealed partial class JournalViewModel(MobileBootstrapStore bootstrapStore
     public string SelectedDayTitle => SelectedDate?.ToString("ddd d MMM yyyy", JournalText.Culture) ?? JournalText.Get("RevDiaryAllDays");
     public bool CanShowCamera => HasTrip && ShowingNotes;
     public string TripTitle { get; private set; } = "";
-    public string Heading => JournalText.Get("RevJournal");
+    public bool JournalEnabled => TripExtras.For(sessions).Journal;
+    public string Heading => JournalText.Get(JournalEnabled ? "RevJournal" : "RevExpenses");
     public string WriteAction => JournalText.Get("JournalWrite");
     public string MenuAction => JournalText.Get("JournalOptions");
     public string DraftAction => JournalText.Format("JournalContinueDraft", Drafts.Count);
@@ -97,6 +98,8 @@ public sealed partial class JournalViewModel(MobileBootstrapStore bootstrapStore
 
     public void RefreshActions()
     {
+        OnPropertyChanged(nameof(JournalEnabled));
+        OnPropertyChanged(nameof(Heading));
         OnPropertyChanged(nameof(CanExport));
         OnPropertyChanged(nameof(HasMenu));
     }
@@ -132,9 +135,9 @@ public sealed partial class JournalViewModel(MobileBootstrapStore bootstrapStore
     internal async Task LoadExpenseDatesAsync(CancellationToken ct)
     {
         if (!ShowingExpenses || activeScope is not { } scope || !store.IsCurrent(scope)) return;
-        var cached = await bootstrapStore.GetCachedAsync(cancellationToken: ct);
+        var cached = await bootstrapStore.GetCachedTripAsync(ct);
         if (ct.IsCancellationRequested || !ShowingExpenses || !store.IsCurrent(scope)) return;
-        if (cached?.Value.Schedule is { } current && current.TripId == scope.TripId) schedule = current;
+        if (cached?.Schedule is { } current && current.TripId == scope.TripId) schedule = current;
         RefreshDates();
     }
 
@@ -365,7 +368,7 @@ public sealed partial class JournalViewModel(MobileBootstrapStore bootstrapStore
         }
         RefreshDates();
         foreach (var name in new[] { nameof(TripTitle), nameof(Summary), nameof(CanExport), nameof(HasMenu), nameof(HasTrip), nameof(NeedsTrip),
-            nameof(CanShowCamera), nameof(CanAddMemory), nameof(EmptyMessage), nameof(DraftAction), nameof(HasDrafts), nameof(Heading), nameof(WriteAction),
+            nameof(CanShowCamera), nameof(CanAddMemory), nameof(EmptyMessage), nameof(DraftAction), nameof(HasDrafts), nameof(JournalEnabled), nameof(Heading), nameof(WriteAction),
             nameof(MenuAction), nameof(EmptyTitle), nameof(ChooseTripAction) }) OnPropertyChanged(name);
         AddMemoryCommand.NotifyCanExecuteChanged();
         AddPhotoCommand.NotifyCanExecuteChanged();

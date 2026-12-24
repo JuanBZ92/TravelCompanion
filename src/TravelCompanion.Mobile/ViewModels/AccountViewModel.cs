@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
 using TravelCompanion.Mobile.Services;
 using TravelCompanion.Shared;
@@ -22,7 +21,7 @@ public sealed partial class AccountViewModel(
     private Guid? _consentOwner = sessions.CurrentUserId;
     private int _consentChange;
 
-    public ObservableCollection<AccountTripItem> Trips { get; } = [];
+    public IReadOnlyList<AccountTripItem> Trips { get; private set; } = [];
     public string PageTitle => Resource("TabAccount");
     public string Email
     {

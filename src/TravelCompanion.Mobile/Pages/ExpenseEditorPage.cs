@@ -49,12 +49,13 @@ public sealed class ExpenseEditorPage : TripScopedPage
         var today = DateTime.UtcNow;
         try { today = TimeZoneInfo.ConvertTimeFromUtc(today, TimeZoneInfo.FindSystemTimeZoneById(book.TimeZoneId)); } catch (TimeZoneNotFoundException) { }
         date.Date = ExpenseSummary.EditorDate(original, activity, selectedDate, DateOnly.FromDateTime(today)).ToDateTime(TimeOnly.MinValue);
-        if (original?.ActivityId is { } id) this.activity = new(id, original.ActivityTitle ?? "", original.Date, original.Category);
+        if (original?.ActivityId is { } id)
+            this.activity = book.Activities?.FirstOrDefault(x => x.Id == id)
+                ?? new(id, original.ActivityTitle ?? "", original.Date, original.Category);
         if (original?.RateSource == "manual" && original.BaseCurrency == this.book.Settings.Currency)
             manual.Text = original.Rate?.ToString(ExpenseText.Culture);
-        var heading = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
-        heading.Add(Text(original is null ? T("Agregar gasto", "Add expense") : T("Editar gasto", "Edit expense"), 28, true));
-        heading.Add(IconButton(ExpenseIcon.Close, T("Cerrar", "Close"), () => saving ? Task.CompletedTask : CloseAsync()), 1);
+        var heading = EditorialUi.CloseHeader(original is null ? T("Agregar gasto", "Add expense") : T("Editar gasto", "Edit expense"),
+            () => saving ? Task.CompletedTask : CloseAsync());
         var amountRow = new Grid { ColumnDefinitions = [new(GridLength.Star), new(new GridLength(100))], ColumnSpacing = 12 };
         amountRow.Add(amount); amountRow.Add(currency, 1);
         amount.Placeholder = T("Importe", "Amount");
@@ -101,14 +102,18 @@ public sealed class ExpenseEditorPage : TripScopedPage
         UpdateActivity();
         currency.SelectedIndexChanged += async (_, _) => { manual.Text = ""; UpdateRateControls(); await RefreshRateAsync(); };
         date.DateSelected += async (_, _) => await RefreshRateAsync();
-        var footer = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
-        footer.Add(IconButton(ExpenseIcon.Save, T("Guardar gasto", "Save expense"), SaveAsync), 1);
-        if (original is not null) footer.Add(IconButton(ExpenseIcon.Delete, T("Eliminar gasto", "Delete expense"), DeleteAsync));
+        if (original is not null)
+        {
+            var delete = Button(T("Eliminar gasto", "Delete expense"), DeleteAsync);
+            ApplyIcon(delete, ExpenseIcon.Delete);
+            body.Add(delete);
+        }
+        var footer = Button(T("Guardar gasto", "Save expense"), SaveAsync, true);
         var layout = new Grid { Padding = new Thickness(24, 16), RowDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)], RowSpacing = 12 };
         layout.Add(heading); layout.Add(new ScrollView { Content = body }, 0, 1); layout.Add(footer, 0, 2); Content = layout;
         initial = Capture();
     }
-    protected override void OnAppearing() { base.OnAppearing(); Dispatcher.Dispatch(() => amount.Focus()); _ = RefreshRateAsync(); }
+    protected override void OnAppearing() { base.OnAppearing(); _ = RefreshRateAsync(); }
     private async Task RefreshRateAsync()
     {
         var version = ++rateVersion;
@@ -164,8 +169,15 @@ public sealed class ExpenseEditorPage : TripScopedPage
     private void UpdateActivity() => activityLabel.Text = activity?.Title ?? T("Sin actividad vinculada", "No linked activity");
     private async Task ChooseActivityAsync()
     {
-        await Navigation.PushModalAsync(new ExpenseActivityPicker(book.Activities ?? [], DateOnly.FromDateTime(date.Date ?? DateTime.Today), selected =>
+        if (!store.IsCurrent(scope) || saving || closed) return;
+        var session = MauiProgram.Services.GetRequiredService<AuthSessionService>();
+        var bootstrap = MauiProgram.Services.GetRequiredService<MobileBootstrapStore>();
+        var cached = await bootstrap.GetCachedTripAsync();
+        if (!store.IsCurrent(scope) || saving || closed || Navigation.ModalStack.LastOrDefault() != this) return;
+        var activities = ExpenseActivitySelection.Sources(scope.TripId, cached?.Schedule, book.Activities, session.IsFreeMapPreview);
+        await Navigation.PushModalAsync(new ExpenseActivityPicker(activities, selected =>
         {
+            if (!store.IsCurrent(scope)) return;
             activity = selected; if (selected is not null) { if (string.IsNullOrWhiteSpace(concept.Text)) concept.Text = selected.Title; category = selected.Category; SelectCategory(); }
             UpdateActivity();
         }));
@@ -201,9 +213,15 @@ public sealed class ExpenseEditorPage : TripScopedPage
     }
     private async Task DeleteAsync()
     {
-        if (saving || original is null || !await DisplayAlertAsync(T("Eliminar gasto", "Delete expense"), original.Concept, T("Eliminar", "Delete"), T("Cancelar", "Cancel"))) return;
+        if (saving || closing || closed || original is null || !store.IsCurrent(scope)) return;
         saving = true;
-        try { await store.SaveAsync(scope, original with { Deleted = true }, null, book.Settings.Revision); await CloseAsync(confirmed: true); }
+        try
+        {
+            if (!await DisplayAlertAsync(T("Eliminar gasto", "Delete expense"), original.Concept,
+                T("Eliminar", "Delete"), T("Cancelar", "Cancel")) || !store.IsCurrent(scope)) return;
+            await store.SaveAsync(scope, original with { Deleted = true }, null, book.Settings.Revision);
+            await CloseAsync(confirmed: true);
+        }
         finally { saving = false; }
     }
 }
@@ -211,7 +229,7 @@ public sealed class ExpenseEditorPage : TripScopedPage
 internal sealed class ExpenseActivityPicker : TripScopedPage
 {
     private bool closing;
-    public ExpenseActivityPicker(IEnumerable<ExpenseActivityDto> items, DateOnly date, Action<ExpenseActivityDto?> selected)
+    public ExpenseActivityPicker(IEnumerable<ExpenseActivityDto> items, Action<ExpenseActivityDto?> selected)
     {
         SetDynamicResource(BackgroundColorProperty, "RevBase");
         SafeAreaEdges = SafeAreaEdges.All;
@@ -221,15 +239,20 @@ internal sealed class ExpenseActivityPicker : TripScopedPage
         search.SetDynamicResource(SearchBar.CancelButtonColorProperty, "RevAccent");
         var list = new CollectionView { SelectionMode = SelectionMode.Single, ItemTemplate = new DataTemplate(() =>
         {
-            var label = ExpenseUi.Text("", 16); label.Margin = new Thickness(8, 12); label.SetBinding(Label.TextProperty, nameof(ExpenseActivityDto.Title)); return label;
+            var date = Text("", 14);
+            date.SetBinding(Label.TextProperty, nameof(ExpenseActivityDto.Date), stringFormat: "{0:ddd d MMM yyyy}");
+            var title = Text("", 20, true);
+            title.SetBinding(Label.TextProperty, nameof(ExpenseActivityDto.Title));
+            return new VerticalStackLayout { MinimumHeightRequest = 48, Padding = new Thickness(8, 10), Spacing = 3, Children = { date, title } };
         }) };
-        var ordered = ExpenseActivitySelection.ForDate(items, date);
-        list.EmptyView = ExpenseUi.Text(ExpenseUi.T("No hay actividades para esta fecha.", "No activities for this date."));
+        var ordered = ExpenseActivitySelection.ForTrip(items);
+        list.EmptyView = Text(ordered.Length == 0 ? T("Todavía no hay actividades en este viaje.", "No activities on this trip yet.")
+            : T("No hay coincidencias.", "No matches."));
         list.ItemsSource = ordered;
-        search.TextChanged += (_, args) => list.ItemsSource = ordered.Where(x => x.Title.Contains(args.NewTextValue ?? "", StringComparison.CurrentCultureIgnoreCase)).ToArray();
+        search.TextChanged += (_, args) => list.ItemsSource = ExpenseActivitySelection.ForTrip(ordered, args.NewTextValue);
         list.SelectionChanged += async (_, args) => { if (!closing && args.CurrentSelection.FirstOrDefault() is ExpenseActivityDto item) { closing = true; selected(item); await Navigation.PopModalAsync(); } };
         var layout = new Grid { Padding = 24, RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)] };
-        layout.Add(ExpenseUi.Button(ExpenseUi.T("Cerrar", "Close"), () => Navigation.PopModalAsync())); layout.Add(search, 0, 1); layout.Add(list, 0, 2);
-        layout.Add(ExpenseUi.Button(ExpenseUi.T("Sin actividad", "No activity"), async () => { selected(null); await Navigation.PopModalAsync(); }), 0, 3); Content = layout;
+        layout.Add(EditorialUi.CloseHeader(T("Actividad vinculada", "Linked activity"), () => Navigation.PopModalAsync())); layout.Add(search, 0, 1); layout.Add(list, 0, 2);
+        layout.Add(ExpenseUi.Button(ExpenseUi.T("Sin actividad", "No activity"), async () => { if (closing) return; closing = true; selected(null); await Navigation.PopModalAsync(); }), 0, 3); Content = layout;
     }
 }

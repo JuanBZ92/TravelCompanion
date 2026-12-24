@@ -483,7 +483,7 @@ internal sealed class ExpenseBudgetPage : TripScopedPage
         JournalUi.StyleInput(budget);
         Content = new ScrollView { Content = new VerticalStackLayout { Padding = 24, Spacing = 20, Children =
         {
-            Button(T("Cerrar", "Close"), () => saving ? Task.CompletedTask : Navigation.PopModalAsync()), Text(T("Moneda y presupuesto", "Currency and budget"), 28, true), currency, budget,
+            EditorialUi.CloseHeader(T("Moneda y presupuesto", "Currency and budget"), () => saving ? Task.CompletedTask : Navigation.PopModalAsync()), currency, budget,
             Text(T("Opcional. Si cambiás de moneda, confirmá el presupuesto en la nueva moneda.", "Optional. When changing currency, confirm your budget in the new currency.")),
             Button(T("Guardar", "Save"), async () =>
             {

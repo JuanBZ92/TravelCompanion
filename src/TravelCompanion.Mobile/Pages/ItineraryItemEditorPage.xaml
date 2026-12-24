@@ -7,21 +7,28 @@
              x:Class="TravelCompanion.Mobile.Pages.ItineraryItemEditorPage"
              x:DataType="viewModels:ItineraryItemEditorViewModel"
              Title="{Binding EditorTitle}"
+             Shell.NavBarIsVisible="False"
              SafeAreaEdges="All"
              BackgroundColor="{DynamicResource RevBase}">
-    <Grid x:Name="EditorRoot" RowDefinitions="*,Auto">
-        <ScrollView x:Name="FormScroll">
-            <VerticalStackLayout Padding="24" Spacing="20">
-                <Label Text="{Binding EditorTitle}" TextTransform="Uppercase" CharacterSpacing="3" FontSize="11" TextColor="{DynamicResource RevMuted}" />
-                <Label Text="{Binding HeaderTitle}" Style="{StaticResource EditorialHeading}" />
-                <Label Text="{Binding Subtitle}" FontSize="14" TextColor="{DynamicResource RevMuted}" />
-                <Entry MinimumHeightRequest="48" PlaceholderColor="{DynamicResource RevMuted}" Placeholder="{Binding [UxPlanName], Source={x:Static services:LocalizationResourceManager.Instance}}" Text="{Binding TitleText}" IsVisible="{Binding ShowTitleInput}" />
+    <Grid x:Name="EditorRoot" RowDefinitions="Auto,*,Auto">
+        <Grid Padding="22,10,18,8" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <Label Text="{Binding EditorTitle}" Style="{StaticResource RevLabel}" VerticalOptions="Center" />
+            <ImageButton Grid.Column="1" Source="{AppThemeBinding Light=rev_close.png, Dark=rev_close_night.png}"
+                         WidthRequest="48" HeightRequest="48" Padding="14" CornerRadius="24"
+                         BackgroundColor="{DynamicResource RevCard}" Command="{Binding CancelCommand}"
+                         SemanticProperties.Description="{Binding [CommonCancel], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+        </Grid>
+        <ScrollView x:Name="FormScroll" Grid.Row="1">
+            <VerticalStackLayout Padding="22,0,22,18" Spacing="14">
+                <Label Text="{Binding HeaderTitle}" Style="{StaticResource RevPlace}" />
+                <Label Text="{Binding Subtitle}" Style="{StaticResource RevData}" />
+                <Entry TextColor="{DynamicResource RevInk}" FontFamily="Outfit" FontSize="16" MinimumHeightRequest="48" PlaceholderColor="{DynamicResource RevMuted}" Placeholder="{Binding [UxPlanName], Source={x:Static services:LocalizationResourceManager.Instance}}" Text="{Binding TitleText}" IsVisible="{Binding ShowTitleInput}" />
                 <VerticalStackLayout Spacing="8">
-                    <Entry MinimumHeightRequest="48" x:Name="PlaceEntry"
+                    <Entry TextColor="{DynamicResource RevInk}" FontFamily="Outfit" FontSize="16" MinimumHeightRequest="48" x:Name="PlaceEntry"
                            Placeholder="{Binding PlacePlaceholder}" PlaceholderColor="{DynamicResource RevMuted}"
                            Text="{Binding LocationName}"
-                           Focused="OnSuggestionFocused" TextChanged="OnPlaceTextChanged" />
-                    <VerticalStackLayout Spacing="0"
+                           Focused="OnSuggestionFocused" TextChanged="OnPlaceTextChanged" ReturnType="Search" ClearButtonVisibility="WhileEditing" MaxLength="200" />
+                    <VerticalStackLayout Spacing="6"
                                          IsVisible="{Binding CanSearchPlaces}"
                                          BindableLayout.ItemsSource="{Binding PlaceSuggestions}">
                         <BindableLayout.ItemTemplate>
@@ -31,19 +38,14 @@
                                         Stroke="{DynamicResource RevLineBrush}"
                                         StrokeThickness="1">
                                     <Border.StrokeShape>
-                                        <RoundRectangle CornerRadius="0" />
+                                        <RoundRectangle CornerRadius="16" />
                                     </Border.StrokeShape>
                                     <Border.GestureRecognizers>
                                         <TapGestureRecognizer Tapped="OnPlaceSuggestionTapped"
                                                               CommandParameter="{Binding .}" />
                                     </Border.GestureRecognizers>
                                     <VerticalStackLayout Spacing="2" InputTransparent="True">
-                                        <Label Text="{Binding Name}"
-                                               FontSize="14"
-                                               FontAttributes="Bold"
-                                               TextColor="{DynamicResource RevInk}"
-                                               LineBreakMode="TailTruncation"
-                                               MaxLines="1" />
+                                        <Label Text="{Binding Name}" Style="{StaticResource RevRow}" />
                                         <Label Text="{Binding Address}"
                                                FontSize="12"
                                                TextColor="{DynamicResource RevMuted}"
@@ -61,62 +63,61 @@
                            IsVisible="{Binding HasPlaceSearchMessage}"
                            FontSize="12"
                            TextColor="{DynamicResource RevMuted}" />
+                    <Button Text="{Binding [VisitGoogleAction], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                            Style="{StaticResource RevTextButton}" IsVisible="{Binding CanRequestGoogle}" Command="{Binding RequestGoogleCommand}" />
                 </VerticalStackLayout>
-                <Entry MinimumHeightRequest="48" PlaceholderColor="{DynamicResource RevMuted}" Placeholder="{Binding [UxAddressOptional], Source={x:Static services:LocalizationResourceManager.Instance}}" Text="{Binding Address}" />
-                <VerticalStackLayout Spacing="6"><Label Text="{Binding [UxDay], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}"/><DatePicker MinimumHeightRequest="48" Date="{Binding Date}" MinimumDate="{Binding MinimumDate}" MaximumDate="{Binding MaximumDate}" /></VerticalStackLayout>
+                <Entry TextColor="{DynamicResource RevInk}" FontFamily="Outfit" FontSize="16" MinimumHeightRequest="48" PlaceholderColor="{DynamicResource RevMuted}" Placeholder="{Binding [UxAddressOptional], Source={x:Static services:LocalizationResourceManager.Instance}}" Text="{Binding Address}" />
+                <VerticalStackLayout Spacing="6"><Label Text="{Binding [UxDay], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}"/><DatePicker TextColor="{DynamicResource RevInk}" FontFamily="Outfit" FontSize="16" MinimumHeightRequest="48" Date="{Binding Date}" MinimumDate="{Binding MinimumDate}" MaximumDate="{Binding MaximumDate}" /></VerticalStackLayout>
                 <Grid IsVisible="{Binding CanChooseTransfer}" ColumnDefinitions="*,Auto" ColumnSpacing="12">
                     <Label Text="{Binding TransferChoiceLabel}" VerticalOptions="Center" />
-                    <Switch Grid.Column="1" MinimumHeightRequest="48" MinimumWidthRequest="48"
+                    <Switch OnColor="{DynamicResource RevAccent}" Grid.Column="1" MinimumHeightRequest="48" MinimumWidthRequest="48"
                             IsToggled="{Binding IsTransfer}" SemanticProperties.Description="{Binding TransferChoiceLabel}" />
                 </Grid>
-                <Label IsVisible="{Binding TransferDayInvalid}" Style="{StaticResource EditorialCaption}"
+                <Label IsVisible="{Binding TransferDayInvalid}" Style="{StaticResource RevData}"
                        Text="{Binding [ItemTransferDayInvalid], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                 <Grid IsVisible="{Binding CanToggleReservation}" ColumnDefinitions="*,Auto" ColumnSpacing="12">
                     <Label Text="{Binding [BookingMark], Source={x:Static services:LocalizationResourceManager.Instance}}" VerticalOptions="Center" />
-                    <Switch Grid.Column="1" MinimumHeightRequest="48" MinimumWidthRequest="48"
+                    <Switch OnColor="{DynamicResource RevAccent}" Grid.Column="1" MinimumHeightRequest="48" MinimumWidthRequest="48"
                             IsToggled="{Binding IsPersonalReservation}" SemanticProperties.Description="{Binding [BookingMark], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                 </Grid>
                 <VerticalStackLayout IsVisible="{Binding IsPersonalReservation}" Spacing="8">
-                    <Entry MinimumHeightRequest="48" MaxLength="80" IsTextPredictionEnabled="False" IsSpellCheckEnabled="False"
+                    <Entry TextColor="{DynamicResource RevInk}" FontFamily="Outfit" FontSize="16" MinimumHeightRequest="48" MaxLength="80" IsTextPredictionEnabled="False" IsSpellCheckEnabled="False"
                            Text="{Binding ConfirmationCode}" PlaceholderColor="{DynamicResource RevMuted}"
                            Placeholder="{Binding [BookingCodeOptional], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                         <Label Text="{Binding [BookingAttachOnSave], Source={x:Static services:LocalizationResourceManager.Instance}}" VerticalOptions="Center" />
-                        <Switch Grid.Column="1" MinimumHeightRequest="48" MinimumWidthRequest="48"
+                        <Switch OnColor="{DynamicResource RevAccent}" Grid.Column="1" MinimumHeightRequest="48" MinimumWidthRequest="48"
                                 IsToggled="{Binding AttachReceipt}" SemanticProperties.Description="{Binding [BookingAttachOnSave], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                     </Grid>
                 </VerticalStackLayout>
-                <VerticalStackLayout IsVisible="{Binding ShowPeriod}" Spacing="6"><Label Text="{Binding [UxPeriod], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}"/><Picker MinimumHeightRequest="48" ItemsSource="{Binding Periods}" SelectedItem="{Binding SelectedPeriod}" /></VerticalStackLayout>
-                <Grid IsVisible="{Binding IsOrdinaryPlan}" ColumnDefinitions="*,Auto" Padding="0,6"><Label Text="{Binding [UxExactTime], Source={x:Static services:LocalizationResourceManager.Instance}}" VerticalOptions="Center"/><Switch MinimumHeightRequest="48" MinimumWidthRequest="48" Grid.Column="1" IsToggled="{Binding UseExactTime}" SemanticProperties.Description="{Binding [UxExactTime], Source={x:Static services:LocalizationResourceManager.Instance}}" /></Grid>
+                <VerticalStackLayout IsVisible="{Binding ShowPeriod}" Spacing="6"><Label Text="{Binding [UxPeriod], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}"/><Picker TextColor="{DynamicResource RevInk}" FontFamily="Outfit" FontSize="16" MinimumHeightRequest="48" ItemsSource="{Binding Periods}" SelectedItem="{Binding SelectedPeriod}" /></VerticalStackLayout>
+                <Grid IsVisible="{Binding CanChoosePrecision}" ColumnDefinitions="*,Auto" Padding="0,6"><Label Text="{Binding [UxExactTime], Source={x:Static services:LocalizationResourceManager.Instance}}" VerticalOptions="Center"/><Switch OnColor="{DynamicResource RevAccent}" MinimumHeightRequest="48" MinimumWidthRequest="48" Grid.Column="1" IsToggled="{Binding UseExactTime}" SemanticProperties.Description="{Binding [UxExactTime], Source={x:Static services:LocalizationResourceManager.Instance}}" /></Grid>
                 <VerticalStackLayout IsVisible="{Binding ShowStartTime}" Spacing="6">
-                    <Label IsVisible="{Binding ShowTransferTimes}" Text="{Binding [ItemTransferStart], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}" />
-                    <TimePicker MinimumHeightRequest="48" Time="{Binding Time}" Format="HH:mm"
+                    <Label IsVisible="{Binding ShowTransferTimes}" Text="{Binding [ItemTransferStart], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
+                    <TimePicker TextColor="{DynamicResource RevInk}" FontFamily="Outfit" FontSize="16" MinimumHeightRequest="48" Time="{Binding Time}" Format="HH:mm"
                                 SemanticProperties.Description="{Binding [UxExactTime], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                 </VerticalStackLayout>
                 <VerticalStackLayout IsVisible="{Binding ShowTransferTimes}" Spacing="6">
-                    <Label Text="{Binding [ItemTransferEnd], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}" />
-                    <TimePicker MinimumHeightRequest="48" Time="{Binding ArrivalTime}" Format="HH:mm"
+                    <Label Text="{Binding [ItemTransferEnd], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
+                    <TimePicker TextColor="{DynamicResource RevInk}" FontFamily="Outfit" FontSize="16" MinimumHeightRequest="48" Time="{Binding ArrivalTime}" Format="HH:mm"
                                 SemanticProperties.Description="{Binding [ItemTransferEnd], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                 </VerticalStackLayout>
                 <VerticalStackLayout IsVisible="{Binding UseExactTime}" Spacing="4">
-                    <Label Text="{Binding ReservationTimeZoneLabel}" Style="{StaticResource EditorialCaption}" />
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                        <Label Text="{Binding [ItemReminderQuestion], Source={x:Static services:LocalizationResourceManager.Instance}}" VerticalOptions="Center" />
-                        <Switch MinimumHeightRequest="48" MinimumWidthRequest="48" Grid.Column="1" IsToggled="{Binding ReminderEnabled}" SemanticProperties.Description="{Binding [ItemReminderQuestion], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                    </Grid>
-                    <Label Text="{Binding ReminderHint}" FontSize="12" TextColor="{DynamicResource RevMuted}" />
-                    <Label Text="{Binding ReminderPreview}" IsVisible="{Binding ReminderEnabled}" Style="{StaticResource EditorialCaption}" />
+                    <Label Text="{Binding ReservationTimeZoneLabel}" Style="{StaticResource RevData}" />
+                    <Label Text="{Binding ReminderHint}" IsVisible="{Binding ReminderEnabled}" Style="{StaticResource RevData}" />
+                    <Label Text="{Binding ReminderPreview}" IsVisible="{Binding ReminderEnabled}" Style="{StaticResource RevData}" />
                 </VerticalStackLayout>
-                <VerticalStackLayout IsVisible="{Binding IsOrdinaryPlan}" Spacing="6"><Label Text="{Binding [ItemDurationLabel], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource Eyebrow}"/><Entry MinimumHeightRequest="48" Text="{Binding DurationMinutes}" Keyboard="Numeric" /></VerticalStackLayout>
-                <Button LineBreakMode="WordWrap" Text="{Binding [UxEditJournal], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding OpenJournalCommand}" IsVisible="{Binding IsExistingItem}" Style="{StaticResource GhostButton}" />
-                <Editor IsVisible="{Binding IsNewItem}" PlaceholderColor="{DynamicResource RevMuted}" Placeholder="{Binding [UxPersonalNotesOptional], Source={x:Static services:LocalizationResourceManager.Instance}}" Text="{Binding Notes}" AutoSize="TextChanges" MinimumHeightRequest="100" />
-                <Border IsVisible="{Binding HasError}" Style="{StaticResource ErrorPanel}"><Label x:Name="ValidationMessage" Text="{Binding ErrorMessage}" /></Border>
-                <ActivityIndicator IsVisible="{Binding IsBusy}" IsRunning="{Binding IsBusy}" />
+                <VerticalStackLayout IsVisible="{Binding IsOrdinaryPlan}" Spacing="6"><Label Text="{Binding [ItemDurationLabel], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}"/><Entry TextColor="{DynamicResource RevInk}" FontFamily="Outfit" FontSize="16" MinimumHeightRequest="48" Text="{Binding DurationMinutes}" Keyboard="Numeric" /></VerticalStackLayout>
+                <Button x:Name="JournalButton" Text="{Binding [UxEditJournal], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding OpenJournalCommand}" IsVisible="{Binding CanOpenJournal}" Style="{StaticResource RevTextButton}" />
+                <Editor TextColor="{DynamicResource RevInk}" FontFamily="Outfit" FontSize="16" IsVisible="{Binding IsNewItem}" PlaceholderColor="{DynamicResource RevMuted}" Placeholder="{Binding [UxPersonalNotesOptional], Source={x:Static services:LocalizationResourceManager.Instance}}" Text="{Binding Notes}" AutoSize="TextChanges" MinimumHeightRequest="100" />
+                <Label x:Name="ValidationMessage" IsVisible="{Binding HasError}" Text="{Binding ErrorMessage}"
+                       Style="{StaticResource RevData}" TextColor="{DynamicResource RevError}" />
             </VerticalStackLayout>
         </ScrollView>
-        <Grid Grid.Row="1" Padding="20,12" ColumnDefinitions="*,*" ColumnSpacing="12" BackgroundColor="{DynamicResource RevCard}">
-            <Button LineBreakMode="WordWrap" Text="{Binding [CommonCancel], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding CancelCommand}" Style="{StaticResource GhostButton}" />
-            <Button LineBreakMode="WordWrap" Grid.Column="1" Text="{Binding SaveButtonText}" Command="{Binding SaveCommand}" IsEnabled="{Binding IsNotBusy}" />
+        <Grid Grid.Row="2" Padding="22,10,22,16" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+            <ActivityIndicator IsVisible="{Binding IsBusy}" IsRunning="{Binding IsBusy}" Color="{DynamicResource RevAccent}" />
+            <Button Grid.Column="1" Text="{Binding SaveButtonText}" Style="{StaticResource RevPrimary}"
+                    Command="{Binding SaveCommand}" IsEnabled="{Binding IsNotBusy}" />
         </Grid>
     </Grid>
 </ContentPage>

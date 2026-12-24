@@ -9,6 +9,7 @@ public partial class TripReviewPage : TripScopedPage, IQueryAttributable
     {
         InitializeComponent();
         BindingContext = _viewModel = viewModel;
+        ReviewHeader.Content = EditorialUi.CloseHeader(viewModel.Title, () => Shell.Current.GoToAsync(".."));
     }
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     {

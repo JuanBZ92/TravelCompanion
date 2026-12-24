@@ -83,6 +83,6 @@ internal static class DayMapPinIcons
         marker.SetIcon(BitmapDescriptorFactory.FromBitmap(bitmap));
         marker.Anchor(.5f, .5f);
         marker.ContentDescription(label);
-        marker.InvokeZIndex(active ? 10 : suggestion ? 0 : 1);
+        marker.InvokeZIndex(suggestion ? 11 : active ? 10 : 1);
     }
 }

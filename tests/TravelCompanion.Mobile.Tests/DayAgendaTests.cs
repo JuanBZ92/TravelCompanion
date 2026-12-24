@@ -104,7 +104,7 @@ public class DayAgendaTests
     }
 
     [Fact]
-    public void Flexible_evening_has_an_add_action_after_the_activity_and_no_fake_slot()
+    public void Flexible_evening_keeps_real_availability_and_one_add_action_without_an_empty_period()
     {
         var flexible = Plan(18, 19) with { PeriodKey = "night", TimePrecision = ItineraryTimePrecision.PeriodOnly };
         var lastAfternoon = Plan(19, 20);
@@ -112,7 +112,8 @@ public class DayAgendaTests
         var visible = DayAgenda.Timeline(rows, true, At(7).DateTime);
         Assert.Equal([lastAfternoon.Id, flexible.Id], visible.Where(r => r.IsStop).Select(r => r.Item!.Id));
         Assert.Equal("night", visible[^1].AddPeriod);
-        Assert.Empty(DayAgenda.Intervals(rows, "night"));
+        Assert.True(Assert.Single(DayAgenda.Intervals(rows, "night")).HasPlans);
+        Assert.DoesNotContain(visible, r => r.Gap?.Period == "night");
     }
 
     [Fact]
@@ -130,7 +131,7 @@ public class DayAgendaTests
         var stay = Plan(15, 11) with { Type = ReservationType.Lodging, EndsOn = Date.AddDays(5) };
         var idea = Plan(12, 13) with { TimePrecision = ItineraryTimePrecision.PeriodOnly };
         var gaps = DayAgenda.Gaps(Trip(stay, idea), Date, At(10)).ToArray();
-        Assert.DoesNotContain(gaps, g => g.Period == "midday");
+        Assert.True(Assert.Single(gaps, g => g.Period == "midday").HasPlans);
         Assert.Contains(gaps, g => g.Start.Hour == 16);
         Assert.Empty(DayAgenda.Build(Trip(stay), Date.AddDays(-1), At(10)));
         Assert.Empty(DayAgenda.Gaps(Trip(stay), Date, At(10).AddDays(1)));

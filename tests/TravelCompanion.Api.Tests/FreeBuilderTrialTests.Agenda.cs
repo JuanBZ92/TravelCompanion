@@ -67,7 +67,7 @@ public sealed partial class FreeBuilderTrialTests
             Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
             Assert.True((await blocked.Content.ReadFromJsonAsync<ItineraryItemMutationResponse>(JsonOptions))!.HasOverlap);
         }
-        Assert.Equal(1, await db.Reservations.CountAsync());
+        Assert.Equal(1, await db.Reservations.CountAsync(x => x.Type != ReservationType.Lodging));
 
         var replies = await Task.WhenAll(PostBetaAsync<ItineraryItemMutationResponse>(free, ItemsPath, request),
             PostBetaAsync<ItineraryItemMutationResponse>(free, ItemsPath, request));
@@ -86,7 +86,7 @@ public sealed partial class FreeBuilderTrialTests
         Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
         var agenda = (await free.GetFromJsonAsync<BuilderTripSetupDto>(SetupPath, JsonOptions))!.Schedule!;
         Assert.Single(agenda.Items, i => i.Id == item);
-        Assert.Equal(2, agenda.Items.Count);
+        Assert.Equal(2, agenda.Items.Count(x => x.Type != ReservationType.Lodging));
         var remove = UndoPath(item, trip, created.Revision);
         using var wrongTrip = await free.DeleteAsync(UndoPath(item, Guid.NewGuid(), created.Revision));
         Assert.Equal(HttpStatusCode.Forbidden, wrongTrip.StatusCode);
@@ -97,13 +97,14 @@ public sealed partial class FreeBuilderTrialTests
         using (var lost = await free.DeleteAsync(remove)) lost.EnsureSuccessStatusCode();
         var refreshed = (await free.GetFromJsonAsync<BuilderTripSetupDto>(SetupPath, JsonOptions))!.Schedule!;
         Assert.Equal(trip, refreshed.TripId);
-        Assert.Equal(booking.Id, Assert.Single(refreshed.Items).Id);
+        Assert.Equal(booking.Id, Assert.Single(refreshed.Items, x => x.Type != ReservationType.Lodging).Id);
+        Assert.Equal(setup.Schedule!.Items, refreshed.Items.Where(x => x.Type == ReservationType.Lodging));
         Assert.Equal(created.Revision + 1, refreshed.Revision);
         using var repeated = await free.DeleteAsync(remove);
         Assert.Equal(HttpStatusCode.NotFound, repeated.StatusCode);
         using var delayed = await free.PostAsJsonAsync(ItemsPath, request, JsonOptions);
         Assert.Equal(HttpStatusCode.Conflict, delayed.StatusCode);
-        Assert.Equal(booking.Id, (await db.Reservations.SingleAsync()).Id);
+        Assert.Equal(booking.Id, (await db.Reservations.SingleAsync(x => x.Type != ReservationType.Lodging)).Id);
         Assert.Equal(refreshed.Revision, (await db.Trips.SingleAsync()).PlanRevision);
     }
 
@@ -131,7 +132,7 @@ public sealed partial class FreeBuilderTrialTests
         var removed = await remove.Content.ReadFromJsonAsync<ItineraryItemMutationResponse>(JsonOptions);
         Assert.Equal(second.Item.Id, removed!.DeletedItemId);
         var current = await free.GetFromJsonAsync<BuilderTripSetupDto>(SetupPath, JsonOptions);
-        Assert.Equal(first.Item.Id, Assert.Single(current!.Schedule!.Items).Id);
+        Assert.Equal(first.Item.Id, Assert.Single(current!.Schedule!.Items, x => x.Type != ReservationType.Lodging).Id);
     }
 
     [Fact]
@@ -153,7 +154,7 @@ public sealed partial class FreeBuilderTrialTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
         var read = await client.GetFromJsonAsync<BuilderTripSetupDto>(SetupPath, JsonOptions);
         Assert.Equal(setup.Revision, read!.Revision);
-        Assert.Empty(read.Schedule!.Items);
+        Assert.Equal(setup.Schedule!.Items, read.Schedule!.Items);
     }
 
     [Fact]
@@ -191,7 +192,7 @@ public sealed partial class FreeBuilderTrialTests
             using var refused = await first.DeleteAsync(UndoPath(item, setup.TripId!.Value, revision));
             Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
         }
-        var read = Assert.Single((await ReadBetaScheduleAsync(second)).Items);
+        var read = Assert.Single((await ReadBetaScheduleAsync(second)).Items, x => x.Type != ReservationType.Lodging);
         Assert.Equal("Second device", read.Notes);
         Assert.Equal(new TimeOnly(13, 30), read.StartsAt);
     }
@@ -230,7 +231,7 @@ public sealed partial class FreeBuilderTrialTests
         using var outcome = await pending;
         Assert.Equal(HttpStatusCode.Forbidden, outcome.StatusCode);
         await using var db = database.Open();
-        Assert.False(await db.Reservations.AnyAsync());
+        Assert.False(await db.Reservations.AnyAsync(x => x.Type != ReservationType.Lodging));
         Assert.All(await db.Trips.ToListAsync(), t => Assert.Equal(1, t.PlanRevision));
     }
 

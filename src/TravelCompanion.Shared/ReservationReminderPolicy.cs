@@ -4,31 +4,35 @@ namespace TravelCompanion.Shared;
 
 public static class ReservationReminderPolicy
 {
-    public static IReadOnlyList<int> LeadMinutes(ReservationType type) =>
-        type is ReservationType.Flight or ReservationType.Lodging ? [1440, 180, 45] : [180, 45];
     public static bool IsEligible(ReservationType type, ItineraryTimePrecision precision,
-        ScheduleItemKind kind, ItineraryFlexibility flexibility, bool? reminderEnabled = null) => precision == ItineraryTimePrecision.Exact
-        && (reminderEnabled ?? (type is ReservationType.Flight or ReservationType.Lodging
+        ScheduleItemKind kind, ItineraryFlexibility flexibility) => precision == ItineraryTimePrecision.Exact
+        && (type is ReservationType.Flight or ReservationType.Lodging
             || kind is ScheduleItemKind.ConfirmedReservation or ScheduleItemKind.TravelerReservation
-            || flexibility == ItineraryFlexibility.ConfirmedReservation));
+            || flexibility == ItineraryFlexibility.ConfirmedReservation);
 
-    public static IReadOnlyList<ReservationReminderDto> Create(Guid id, ReservationType type,
-        DateOnly date, TimeOnly time, string timeZoneId, string title, DateTimeOffset now, bool english)
+    // Choose only at confirmation or rescheduling. Reading a booking later must not select a second deadline.
+    public static DateTimeOffset? ChooseTime(DateOnly date, TimeOnly time, string timeZoneId, DateTimeOffset savedAt)
     {
-        var resolved = ResolveStart(date, time, timeZoneId);
-        if (resolved is not { } value) return [];
-        var (zone, start) = value;
+        if (ResolveStart(date, time, timeZoneId) is not { } value) return null;
+        var minutes = (value.Start - savedAt).TotalMinutes;
+        return minutes >= 90 ? value.Start.AddMinutes(-90) : minutes >= 30 ? value.Start.AddMinutes(-30) : null;
+    }
+
+    public static ReservationReminderDto? Describe(Guid id, ReservationType type, DateOnly date, TimeOnly time,
+        string timeZoneId, string title, DateTimeOffset? notifyAtUtc, bool english)
+    {
+        if (notifyAtUtc is not { } due || ResolveStart(date, time, timeZoneId) is not { } value) return null;
+        var minutes = (value.Start - due).TotalMinutes;
+        if (minutes is not (90 or 30)) return null;
         var label = type switch
         {
             ReservationType.Flight => english ? "Flight" : "Vuelo",
             ReservationType.Lodging => "Check-in",
             _ => english ? "Reservation" : "Reserva"
         };
-        return LeadMinutes(type).Select(minutes => new ReservationReminderDto(
-                $"reservation-{id:N}-{minutes}", id, start.AddMinutes(-minutes), $"{label}: {title}",
-                english ? $"In {(minutes == 1440 ? "24 hours" : minutes == 180 ? "3 hours" : "45 minutes")}, at {time:HH:mm} ({zone.Id})."
-                    : $"En {(minutes == 1440 ? "24 horas" : minutes == 180 ? "3 horas" : "45 minutos")}, a las {time:HH:mm} ({zone.Id})."))
-            .Where(reminder => reminder.NotifyAtUtc > now).ToList();
+        return new($"reservation-{id:N}", id, due, $"{label}: {title}",
+            english ? $"In {minutes} minutes, at {time:HH:mm} ({value.Zone.Id})."
+                    : $"En {minutes} minutos, a las {time:HH:mm} ({value.Zone.Id}).");
     }
 
     public static IReadOnlyList<ReservationReminderDto> CityChanges(

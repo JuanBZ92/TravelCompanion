@@ -4,6 +4,17 @@ namespace TravelCompanion.Shared.Tests;
 
 public sealed class CatalogSearchTests
 {
+    [Theory]
+    [InlineData("  Kioto  ", "kyoto")]
+    [InlineData("Kyōto, Japan", "kyoto")]
+    [InlineData("京都", "kyoto")]
+    [InlineData("Tokio · Japón", "tokyo")]
+    [InlineData("Tōkyō", "tokyo")]
+    [InlineData("大阪", "osaka")]
+    [InlineData("Nara", "nara")]
+    public void City_aliases_and_accented_names_match_the_catalog_slug(string city, string expected) =>
+        Assert.Equal(expected, CatalogSearch.CityKey(city));
+
     [Fact]
     public void Shared_ranker_normalizes_accents_and_requires_every_search_word()
     {

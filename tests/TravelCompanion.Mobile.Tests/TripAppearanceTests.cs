@@ -166,11 +166,16 @@ public sealed class TripAppearanceTests : IDisposable
             writer.SetupChanged += (_, _) => changes++;
             await writer.SaveAsync(setup);
             Assert.Equal(1, changes);
+            var tripId = setup.TripId!.Value;
+            Assert.Equal(setup, writer.MatchingSetup(tripId, setup.Revision));
+            Assert.Null(writer.MatchingSetup(Guid.NewGuid(), setup.Revision));
+            Assert.Null(writer.MatchingSetup(tripId, setup.Revision + 1));
             Assert.Equal(setup, await Store().GetLocalSetupAsync());
             var reader = Store();
             cache.BeforeRead = () => session.SaveAsync(user with { TripId = Guid.NewGuid() });
             Assert.Null(await reader.GetLocalSetupAsync());
             cache.BeforeRead = null;
+            Assert.Null(writer.MatchingSetup(tripId, setup.Revision));
             Assert.Null(await reader.GetLocalSetupAsync());
             await session.SaveAsync(user);
             session.ExpireIfCurrent(session.ContextVersion);

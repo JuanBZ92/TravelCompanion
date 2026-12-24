@@ -28,8 +28,6 @@ public sealed partial class BuilderSetupViewModel(
     private readonly Dictionary<string, IReadOnlyList<PlaceSuggestionDto>> _hotelSearchCache = new(StringComparer.Ordinal);
 
     public ObservableCollection<BuilderSegmentViewModel> Segments { get; } = [];
-    public ObservableCollection<string> SuggestedCities { get; } = [];
-    public bool HasSuggestedCities => SuggestedCities.Count > 0;
     public bool IsEditing => _tripId.HasValue;
     private static string Text(string key) => LocalizationResourceManager.Instance[key];
     public string PrimaryButtonText => Text(_confirmed
@@ -116,7 +114,7 @@ public sealed partial class BuilderSetupViewModel(
             return;
         }
         ApplySetup(setup);
-        await LoadSuggestedCitiesAsync(token, ct);
+        await LoadDestinationsAsync(token, false, ct);
     });
 
     private void ApplySetup(BuilderTripSetupDto setup)
@@ -165,59 +163,6 @@ public sealed partial class BuilderSetupViewModel(
         if (!Current()) return;
         if (reload) ApplySetup(fresh);
         else ErrorMessage = Text("SetupDraftKept");
-    }
-
-    private async Task LoadSuggestedCitiesAsync(string token, CancellationToken cancellationToken)
-    {
-        bool Current() => !cancellationToken.IsCancellationRequested && SameOwner()
-            && _setupContext == sessionService.ContextVersion;
-        var cached = await bootstrapStore.GetCachedAsync(cancellationToken: cancellationToken);
-        if (!Current()) return;
-        var bootstrap = cached?.Value;
-        if (bootstrap is null)
-        {
-            try
-            {
-                var result = await bootstrapStore.RefreshResultAsync(token, cancellationToken: cancellationToken);
-                if (!Current()) return;
-                if (result.IsUnauthorized)
-                {
-                    await BuilderSetupNavigation.CloseAsync();
-                    if (!Current()) return;
-                    sessionService.Clear();
-                    await Shell.Current.GoToAsync("//login");
-                    return;
-                }
-                bootstrap = result.Value;
-            }
-            catch
-            {
-                // Free text remains available when the catalog cannot be refreshed.
-            }
-        }
-
-        if (bootstrap is null)
-        {
-            return;
-        }
-
-        var cities = bootstrap.Recommendations
-            .Select(recommendation => recommendation.Neighborhood
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .FirstOrDefault())
-            .Where(city => !string.IsNullOrWhiteSpace(city))
-            .Select(city => city!)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(city => city, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
-
-        SuggestedCities.Clear();
-        foreach (var city in cities)
-        {
-            SuggestedCities.Add(city);
-        }
-
-        OnPropertyChanged(nameof(HasSuggestedCities));
     }
 
     [RelayCommand]
@@ -364,6 +309,7 @@ public sealed partial class BuilderSetupViewModel(
         var city = segment.City;
         var session = segment.HotelSessionToken;
         var locale = CultureInfo.CurrentUICulture.Name;
+        if (segment.HotelPlaceId != suggestion.PlaceId) segment.HasCheckIn = false;
         ApplyHotelSelection(segment, suggestion.Name, suggestion.Address, suggestion.Latitude, suggestion.Longitude, suggestion.PlaceId);
         segment.HotelSuggestions.Clear();
         StatusMessage = null;
@@ -506,6 +452,12 @@ public sealed partial class BuilderSetupViewModel(
             return;
         }
 
+        RefreshDestinations();
+        if (Segments.Any(segment => !DestinationAllowed(segment)))
+        {
+            ErrorMessage = Text("SetupSelectAvailableCity");
+            return;
+        }
         CancelHotelSearches();
         var draft = new SaveBuilderTripSetupRequest(
             DateOnly.FromDateTime(ArrivalDate),
@@ -695,6 +647,12 @@ public sealed partial class BuilderSetupViewModel(
         }
         foreach (var segment in Segments)
         {
+            if (segment.HasHotel && segment.HasCheckIn && (segment.CheckInTime is not { } checkIn
+                || checkIn.Ticks % TimeSpan.TicksPerMinute != 0))
+            {
+                error = Text("SetupHotelCheckInRequired");
+                return false;
+            }
             if (segment.HasTransport && segment.HasTimes &&
                 (segment.LeaveTime is not { } start || segment.ArriveTime is not { } end || start >= end
                     || start.Ticks % TimeSpan.TicksPerMinute != 0 || end.Ticks % TimeSpan.TicksPerMinute != 0))
@@ -739,7 +697,7 @@ public sealed partial class BuilderSegmentViewModel : ObservableObject
     }
 
     public bool HasNextCity => NextCity is not null;
-    public string CityCaption => string.IsNullOrWhiteSpace(City) ? Text("SetupCity") : City;
+    public string CityCaption => string.IsNullOrWhiteSpace(City) ? Text("SetupCity") : new BuilderDestination(City, District, Prefecture).Label;
     public string DateRange
     {
         get
@@ -804,14 +762,24 @@ public sealed partial class BuilderSegmentViewModel : ObservableObject
         TransportIndex = index;
     }
 
-    public ObservableCollection<string> CitySuggestions { get; } = [];
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CityCaption))] private string? _district;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CityCaption))] private string? _prefecture;
     public ObservableCollection<PlaceSuggestionDto> HotelSuggestions { get; } = [];
     public CancellationTokenSource? HotelSearch { get; set; }
     public string HotelSessionToken { get; set; } = Guid.NewGuid().ToString();
     public bool ApplyingHotelSelection { get; set; }
     public void CancelHotelSearch() { HotelSearch?.Cancel(); HotelSearch = null; }
-    partial void OnHotelNameChanged(string value) => InvalidateHotel(cityChanged: false);
-    partial void OnCityChanged(string value) => InvalidateHotel(cityChanged: true);
+    partial void OnHotelNameChanged(string value)
+    {
+        if (ApplyingHotelSelection) return;
+        HasCheckIn = false;
+        InvalidateHotel(cityChanged: false);
+    }
+    partial void OnCityChanged(string value)
+    {
+        District = Prefecture = null;
+        InvalidateHotel(cityChanged: true);
+    }
     partial void OnHotelAddressChanged(string value)
     {
         if (ApplyingHotelSelection) return;
@@ -822,9 +790,17 @@ public sealed partial class BuilderSegmentViewModel : ObservableObject
         HotelLatitude = null;
         HotelLongitude = null;
     }
+    internal void ClearHotelForDestination() => InvalidateHotel(cityChanged: true);
     private void InvalidateHotel(bool cityChanged)
     {
         if (ApplyingHotelSelection) return;
+        if (cityChanged)
+        {
+            HasCheckIn = false;
+            ApplyingHotelSelection = true;
+            try { HotelName = string.Empty; }
+            finally { ApplyingHotelSelection = false; }
+        }
         CancelHotelSearch();
         HotelNotice = null;
         // A manually entered address is independent of spelling corrections to the name.
@@ -840,7 +816,15 @@ public sealed partial class BuilderSegmentViewModel : ObservableObject
     private DateTime _startsOn = DateTime.Today;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(DateRange)), NotifyPropertyChangedFor(nameof(NightSummary))]
     private DateTime _endsOn = DateTime.Today;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HotelCaption))] private string _hotelName = string.Empty;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HotelCaption)), NotifyPropertyChangedFor(nameof(HasHotel))]
+    private string _hotelName = string.Empty;
+    public bool HasHotel => !string.IsNullOrWhiteSpace(HotelName);
+    [ObservableProperty] private bool _hasCheckIn;
+    [ObservableProperty] private TimeSpan? _checkInTime;
+    partial void OnHasCheckInChanged(bool value)
+    {
+        if (!value) CheckInTime = null;
+    }
     [ObservableProperty] private string _hotelAddress = string.Empty;
     [ObservableProperty] private decimal? _hotelLatitude;
     [ObservableProperty] private decimal? _hotelLongitude;
@@ -854,11 +838,18 @@ public sealed partial class BuilderSegmentViewModel : ObservableObject
         string.IsNullOrWhiteSpace(HotelPlaceId) ? null : HotelPlaceId,
         HasTransport ? TransportCodes[TransportIndex] : null,
         HasTransport && HasTimes && LeaveTime is { } start ? TimeOnly.FromTimeSpan(start) : null,
-        HasTransport && HasTimes && ArriveTime is { } end ? TimeOnly.FromTimeSpan(end) : null);
+        HasTransport && HasTimes && ArriveTime is { } end ? TimeOnly.FromTimeSpan(end) : null)
+    {
+        District = District,
+        Prefecture = Prefecture,
+        HotelCheckIn = HasHotel && HasCheckIn && CheckInTime is { } time ? TimeOnly.FromTimeSpan(time) : null
+    };
 
     public static BuilderSegmentViewModel FromDto(BuilderTripSetupSegmentDto dto) => new()
     {
         City = dto.City,
+        District = dto.District,
+        Prefecture = dto.Prefecture,
         StartsOn = dto.StartsOn.ToDateTime(TimeOnly.MinValue),
         EndsOn = dto.EndsOn.ToDateTime(TimeOnly.MinValue),
         HotelName = dto.HotelName ?? string.Empty,
@@ -866,6 +857,8 @@ public sealed partial class BuilderSegmentViewModel : ObservableObject
         HotelLatitude = dto.HotelLatitude,
         HotelLongitude = dto.HotelLongitude,
         HotelPlaceId = dto.HotelPlaceId ?? string.Empty,
+        HasCheckIn = dto.HotelCheckIn.HasValue,
+        CheckInTime = dto.HotelCheckIn?.ToTimeSpan(),
         TransportIndex = Math.Max(0, Array.IndexOf(TransportCodes, dto.TransportToNextCity)),
         HasTimes = dto.TransferDeparture.HasValue || dto.TransferArrival.HasValue,
         LeaveTime = dto.TransferDeparture?.ToTimeSpan(),

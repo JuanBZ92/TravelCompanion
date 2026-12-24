@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using TravelCompanion.Api.Options;
 using TravelCompanion.Api.Services;
+using TravelCompanion.Shared;
 using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Api.Tests;
@@ -58,12 +59,12 @@ public sealed partial class FreeBuilderTrialTests
         var first = attempts[0];
         Assert.Equal(first.TripId, attempts[1].TripId);
         Assert.Equal(first.Revision, attempts[1].Revision);
-        var transfer = Assert.Single(first.Schedule!.Items);
+        var transfer = Assert.Single(first.Schedule!.Items, x => x.Type != ReservationType.Lodging);
         Assert.Equal("Tokyo", transfer.City);
         Assert.Equal("Kyoto", transfer.TransferDestinationCity);
         Assert.Equal(new TimeOnly(10, 0), transfer.StartsAt);
         Assert.Equal(new TimeOnly(12, 0), transfer.EndsAt);
-        Assert.Equal(transfer.Id, Assert.Single(attempts[1].Schedule!.Items).Id);
+        Assert.Equal(first.Schedule.Items, attempts[1].Schedule!.Items);
         await using var db = database.Open();
         Assert.False(db.Database.HasPendingModelChanges());
         Assert.Equal(first.TripId, (await db.AppUserSessions.AsNoTracking().SingleAsync()).TripId);
@@ -83,27 +84,27 @@ public sealed partial class FreeBuilderTrialTests
         var edited = await ConfigureBetaTripAsync(owner, edit);
         var repeated = await ConfigureBetaTripAsync(owner, edit);
         Assert.Equal(edited.TripId, repeated.TripId);
-        var moved = Assert.Single(repeated.Schedule!.Items);
+        var moved = Assert.Single(repeated.Schedule!.Items, x => x.Type != ReservationType.Lodging);
         Assert.Equal(transfer.Id, moved.Id);
         Assert.Equal(transfer.Date.AddDays(3), moved.Date);
-        Assert.Equal(moved.Date, (await db.Reservations.AsNoTracking().SingleAsync()).Date);
+        Assert.Equal(moved.Date, (await db.Reservations.AsNoTracking().SingleAsync(x => x.Type != ReservationType.Lodging)).Date);
         using var expired = await owner.PutAsJsonAsync(SetupPath, request);
         Assert.Equal(HttpStatusCode.Conflict, expired.StatusCode);
 
         var rerouted = SetupWithTransfer(dayOffset: 3, destination: "Osaka") with { ExpectedRevision = repeated.Revision };
         var next = await ConfigureBetaTripAsync(owner, rerouted);
-        var updated = Assert.Single(next.Schedule!.Items);
+        var updated = Assert.Single(next.Schedule!.Items, x => x.Type != ReservationType.Lodging);
         Assert.Equal("Osaka", updated.TransferDestinationCity);
-        Assert.Equal("Osaka", (await db.Reservations.AsNoTracking().SingleAsync()).TransferDestinationCity);
+        Assert.Equal("Osaka", (await db.Reservations.AsNoTracking().SingleAsync(x => x.Type != ReservationType.Lodging)).TransferDestinationCity);
         var removed = rerouted with
         {
             OperationId = Guid.NewGuid(), ExpectedRevision = next.Revision,
             Segments = [rerouted.Segments[0] with { TransferDeparture = null, TransferArrival = null }, rerouted.Segments[1]]
         };
         var noTimes = await ConfigureBetaTripAsync(owner, removed);
-        Assert.Empty(noTimes.Schedule!.Items);
+        Assert.Equal(next.Schedule.Items.Where(x => x.Type == ReservationType.Lodging), noTimes.Schedule!.Items);
         Assert.Equal("train", noTimes.Segments[0].TransportToNextCity);
-        Assert.False(await db.Reservations.AnyAsync());
+        Assert.False(await db.Reservations.AnyAsync(x => x.Type != ReservationType.Lodging));
 
         using var delete = new HttpRequestMessage(HttpMethod.Delete, SetupPath)
         {
@@ -140,10 +141,11 @@ public sealed partial class FreeBuilderTrialTests
         var created = await ConfigureBetaTripAsync(client, request);
         var replay = await ConfigureBetaTripAsync(client, request);
         Assert.Equal(created.TripId, replay.TripId);
-        Assert.Empty(replay.Schedule!.Items);
+        Assert.Equal(2, replay.Schedule!.Items.Count);
+        Assert.All(replay.Schedule.Items, x => Assert.Equal(ReservationType.Lodging, x.Type));
         var read = await client.GetFromJsonAsync<BuilderTripSetupDto>(SetupPath, JsonOptions);
         Assert.Equal(request.Segments, read!.Segments);
-        Assert.Empty(read.Schedule!.Items);
+        Assert.Equal(replay.Schedule.Items, read.Schedule!.Items);
     }
 
     [Fact]
@@ -157,13 +159,14 @@ public sealed partial class FreeBuilderTrialTests
         client.DefaultRequestHeaders.Authorization = new("Bearer", paid.Token);
         var request = SetupWithTransfer();
         var created = await ConfigureBetaTripAsync(client, request);
-        var id = Assert.Single(created.Schedule!.Items).Id;
+        var id = Assert.Single(created.Schedule!.Items, x => x.Type != ReservationType.Lodging).Id;
         using var deleted = await client.DeleteAsync($"{ItemsPath}/{id}?expectedRevision={created.Revision}");
         deleted.EnsureSuccessStatusCode();
         var read = await client.GetFromJsonAsync<BuilderTripSetupDto>(SetupPath, JsonOptions);
         Assert.Null(read!.Segments[0].TransportToNextCity);
         var edit = request with { OperationId = Guid.NewGuid(), ExpectedRevision = read.Revision, Segments = read.Segments };
-        Assert.Empty((await ConfigureBetaTripAsync(client, edit)).Schedule!.Items);
+        Assert.Equal(created.Schedule.Items.Where(x => x.Type == ReservationType.Lodging),
+            (await ConfigureBetaTripAsync(client, edit)).Schedule!.Items);
     }
 
     [Theory]

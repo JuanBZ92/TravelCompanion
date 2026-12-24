@@ -46,6 +46,18 @@ internal static class EditorialUi
         return label;
     }
 
+    public static Grid CloseHeader(string title, Func<Task> close)
+    {
+        var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
+        var heading = Heading(title, 28);
+        heading.VerticalOptions = LayoutOptions.Center;
+        var button = Icon("rev_close.png", TextResource("UxClose"), close);
+        button.SetAppTheme<ImageSource>(ImageButton.SourceProperty, "rev_close.png", "rev_close_night.png");
+        header.Add(heading);
+        header.Add(button, 1);
+        return header;
+    }
+
     public static Border Card(View content, double padding = 16)
     {
         var card = new Border

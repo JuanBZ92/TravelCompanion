@@ -137,6 +137,16 @@ public sealed partial class ScheduleViewModel
 
     private string _offlineStatus = string.Empty;
     private int _offlineStatusVersion;
+    private string? _offlineStatusLanguage;
+
+    // On returning from Account the agenda can be visible before the asynchronous refresh.
+    internal void ClearStaleOfflineStatus()
+    {
+        if (_offlineStatus.Length > 0 && (!CanShowOfflineStatus
+            || _offlineStatusLanguage != LocalizationResourceManager.Instance.CurrentCulture.Name))
+            OfflineStatus = string.Empty;
+    }
+
     public string OfflineStatus
     {
         get => _offlineStatus;
@@ -154,17 +164,19 @@ public sealed partial class ScheduleViewModel
     private async Task ReadOfflineStatusAsync(bool downloadFailed)
     {
         var version = ++_offlineStatusVersion;
+        var language = LocalizationResourceManager.Instance.CurrentCulture.Name;
         var context = _sessionService.ContextVersion;
         OfflineStatus = string.Empty;
         if (!CanShowOfflineStatus || _tripId is not { } trip) return;
         bool IsCurrent() => version == _offlineStatusVersion && context == _sessionService.ContextVersion
-            && trip == _tripId && CanShowOfflineStatus;
+            && trip == _tripId && CanShowOfflineStatus && language == LocalizationResourceManager.Instance.CurrentCulture.Name;
         try
         {
             var manifest = await _offlinePreparation.GetAsync();
             var cached = await _bootstrapStore.GetCachedAsync();
             var versions = await _syncStateStore.GetCachedStateAsync();
             if (!IsCurrent()) return;
+            _offlineStatusLanguage = language;
             // An interrupted manifest already explains the failure, including the last date and pending resources.
             if (!downloadFailed || manifest is { IsComplete: false } && manifest.TripId == trip)
                 OfflineStatus = TripPreparationProgress.DescribeOffline(trip, cached?.Value.Schedule, manifest,

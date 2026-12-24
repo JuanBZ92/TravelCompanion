@@ -124,13 +124,14 @@ public sealed class ReservationReminderService(AuthSessionService session, Trave
             var reminders = await api.GetReservationRemindersAsync(token, timeout.Token);
             if (!IsCurrent()) return null;
             var upcoming = reminders.Where(item => item.NotifyAtUtc > DateTimeOffset.UtcNow).Take(60).ToList();
-            if (upcoming.Count > 0 && !await MainThread.InvokeOnMainThreadAsync(notifications.RequestPermissionAsync)) return null;
+            var allowed = upcoming.Count == 0 || await MainThread.InvokeOnMainThreadAsync(notifications.RequestPermissionAsync);
             await _gate.WaitAsync();
             try
             {
                 if (!IsCurrent() || !session.HasSession) return null;
-                await notifications.ReplaceAsync(upcoming);
-                return upcoming.Count;
+                // Revocation must also retire old alarms before permission is granted again.
+                await notifications.ReplaceAsync(allowed ? upcoming : []);
+                return allowed ? upcoming.Count : null;
             }
             finally { _gate.Release(); }
         }

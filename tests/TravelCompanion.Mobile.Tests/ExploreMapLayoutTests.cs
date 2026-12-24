@@ -143,20 +143,21 @@ public sealed class ExploreMapLayoutTests
         var group = Assert.Single(ExploreMapLayout.Markers(places, null, camera, "Pass only"));
         Assert.True(group.Saved);
         Assert.Equal(3, group.Count);
-        Assert.Equal("17", group.Number);
+        Assert.Equal(open.Title, group.Label);
+        Assert.StartsWith(open.Title, open.AccessibleName);
         Assert.Equal(places, ExploreMapLayout.Choices(places, group, camera));
         var selected = Assert.Single(ExploreMapLayout.Markers(places, locked.Key, camera, "Pass only"));
         Assert.True(selected.Active);
         Assert.True(selected.Locked);
         Assert.False(selected.ShowCaption);
         Assert.False(selected.Saved);
-        Assert.Equal("09 · Pass only", selected.Label);
-        Assert.Equal(selected.Label, ExploreMapLayout.Choice(locked, "Pass only"));
+        Assert.Equal("Pass only", selected.Label);
+        Assert.DoesNotContain("Private title", locked.AccessibleName);
         Assert.DoesNotContain("Private title", selected.ToString());
     }
 
     [Fact]
-    public void Zoom_resolves_nearby_choices_without_moving_an_address_or_changing_a_number()
+    public void Zoom_resolves_nearby_choices_without_moving_an_address_or_changing_its_label()
     {
         var point = Place(2);
         var nearby = Place(68, 35.001m, 135.001m);
@@ -173,6 +174,22 @@ public sealed class ExploreMapLayoutTests
         Assert.Equal(nearby, Assert.Single(ExploreMapLayout.Choices(places, selected, zoom)));
         var filtered = Assert.Single(ExploreMapLayout.Markers([nearby], nearby.Key, zoom, "Locked"));
         Assert.Equal(selected, filtered);
+    }
+
+    [Fact]
+    public void Nearby_taps_zoom_until_the_native_scale_stops_changing_then_the_cards_wrap()
+    {
+        var tap = new MarkerZoom();
+        var camera = new ExploreCamera(35, 135, .0001);
+        Assert.Null(tap.Next(camera, 35, 135, differentLocations: false));
+        var closer = tap.Next(camera, 35, 135, differentLocations: true)!.Value;
+        Assert.True(closer.Scale < camera.Scale);
+        Assert.NotNull(tap.Next(closer, 35, 135, differentLocations: true));
+        Assert.Null(tap.Next(closer, 35, 135, differentLocations: true));
+        Assert.Equal(0, MarkerZoom.Step(2, 1, 3));
+        Assert.Equal(2, MarkerZoom.Step(0, -1, 3));
+        tap.Reset();
+        Assert.NotNull(tap.Next(closer, 35, 135, differentLocations: true));
     }
 
     [Theory]
@@ -204,6 +221,6 @@ public sealed class ExploreMapLayoutTests
         Assert.Contains(places[0].Title, markers[0].Label);
         Assert.Single(markers, marker => marker.Active);
         Assert.Equal(200, markers.Select(marker => marker.Key).Distinct().Count());
-        Assert.Equal("200", markers[^1].Number);
+        Assert.Equal(places[^1].Title, markers[^1].Label);
     }
 }

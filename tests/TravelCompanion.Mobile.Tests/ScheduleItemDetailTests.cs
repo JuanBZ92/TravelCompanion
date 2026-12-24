@@ -8,6 +8,40 @@ namespace TravelCompanion.Mobile.Tests;
 [Collection("Free map session")]
 public sealed class ScheduleItemDetailTests
 {
+    [Fact]
+    public async Task Booking_directions_use_the_hotel_name_and_external_id_without_requiring_coordinates()
+    {
+        using var fixture = await ItineraryEditorFixture.CreateAsync();
+        var disk = new OfflineCacheService();
+        var links = new ReservationDocumentLinkStore(disk, fixture.Session);
+        var detail = new ScheduleItemDetailViewModel(fixture.Api, fixture.Session, fixture.Bootstrap, disk,
+            new(disk, fixture.Session, fixture.Api, links), links);
+        var hotel = MobileSyncFixture.Item("QA Hotel", 15) with
+        {
+            Type = ReservationType.Lodging, LocationName = "QA Hotel", Address = "",
+            Latitude = null, Longitude = null, ProviderPlaceId = "ChIJ_123"
+        };
+        var launched = new List<string>();
+        var previous = GoogleMapsLauncher.DayDirections;
+        GoogleMapsLauncher.DayDirections = uri => { launched.Add(uri.AbsoluteUri); return Task.FromResult(true); };
+        try
+        {
+            detail.ScheduleItem = hotel;
+            Assert.True(detail.CanOpenMaps);
+            await detail.OpenMapsCommand.ExecuteAsync(null);
+            detail.ScheduleItem = hotel with { ProviderPlaceId = null };
+            Assert.True(detail.CanOpenMaps);
+            await detail.OpenMapsCommand.ExecuteAsync(null);
+            detail.ScheduleItem = hotel with { ProviderPlaceId = $"yuku:{Guid.NewGuid():N}", Address = "East" };
+            await detail.OpenMapsCommand.ExecuteAsync(null);
+            fixture.Bootstrap.ReadCached = _ => { fixture.Session.Clear(); return Task.FromResult<OfflineCacheResult<MobileBootstrapDto>?>(null); };
+            await detail.OpenMapsCommand.ExecuteAsync(null);
+            const string url = "https://www.google.com/maps/dir/?api=1&destination=QA%20Hotel";
+            Assert.Equal([url + "&destination_place_id=ChIJ_123", url, url + "%2C%20East"], launched);
+        }
+        finally { GoogleMapsLauncher.DayDirections = previous; }
+    }
+
     [Theory]
     [InlineData("es", "Evento", "Dirección no disponible", "Mapa de", "Volver", "Abrir ubicación en Google Maps")]
     [InlineData("en-US", "Event", "Address not available", "Map of", "Back", "Open location in Google Maps")]

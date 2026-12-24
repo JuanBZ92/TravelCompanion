@@ -18,6 +18,8 @@ public sealed class AuthSessionService
     public long ContextVersion { get; set; } = 1;
     internal long AccessDenials { get; private set; }
     public bool HasKnownValidAccess { get; set; } = true;
+    public bool HasActiveAccess => HasSession && HasKnownValidAccess && !TrialRevoked;
+    public bool TrialRevoked { get; set; }
     public SessionAccessMode AccessMode { get; set; } = SessionAccessMode.Builder;
     public bool IsFreeMapPreview => AccessMode == SessionAccessMode.FreeMapPreview;
     public string CatalogCachePrefix => AccessMode is SessionAccessMode.FreeMapPreview or SessionAccessMode.BuilderReadOnly
@@ -123,6 +125,14 @@ public sealed record OfflineCacheResult<T>(T Value, DateTimeOffset SavedAt, Offl
 // Keeping only JSON between restarts prevents in-memory record identity from masking incomplete writes.
 public sealed class OfflineCacheService
 {
+    public Dictionary<string, MobileBootstrapDto> OtherLanguage { get; } = [];
+    public Task<OfflineCacheResult<T>?> GetOtherLanguageAsync<T>(string key, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(OtherLanguage.GetValueOrDefault(key) is T value
+            ? new OfflineCacheResult<T>(value, DateTimeOffset.UtcNow) : null);
+    }
+
     private readonly ConcurrentDictionary<string, byte[]> entries = new();
     private Func<int, Task>? BeforeSnapshotWrite { get; set; }
     private int _writes;

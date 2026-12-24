@@ -29,7 +29,7 @@ public partial class MapPage : ContentPage
         swipe.Swiped += OnExpandClicked;
         Sheet.GestureRecognizers.Add(swipe);
         var down = new SwipeGestureRecognizer { Direction = SwipeDirection.Down };
-        down.Swiped += (_, _) => { if (model.ShowMap) { _collapsed = true; LayoutSheet(); } };
+        down.Swiped += (_, _) => { if (model.ShowMap) { CloseOverlap(); _collapsed = true; LayoutSheet(); } };
         Sheet.GestureRecognizers.Add(down);
     }
 
@@ -47,6 +47,7 @@ public partial class MapPage : ContentPage
     protected override void OnDisappearing()
     {
         _visible = false;
+        CloseOverlap();
         _watch.Stop();
         _model.PropertyChanged -= OnChanged;
         CancelSearch();
@@ -56,6 +57,7 @@ public partial class MapPage : ContentPage
 
     private void OnChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(ExploreViewModel.Results)) CloseOverlap();
         if (e.PropertyName == nameof(ExploreViewModel.Query)) ScheduleSearch();
         if (e.PropertyName != nameof(ExploreViewModel.ShowMap) || _queued) return;
         _queued = true;
@@ -65,6 +67,7 @@ public partial class MapPage : ContentPage
     private void Render()
     {
         if (!_visible) return;
+        if (!_model.ShowMap || _model.ShowLocked || _lastCity != _model.City?.Slug) CloseOverlap();
         if (_model.City is not { } city)
         {
             _map?.Clear();
@@ -94,6 +97,7 @@ public partial class MapPage : ContentPage
             {
                 _map = new ExploreMapPanel();
                 _map.Selected += OnMarkerSelected;
+                _map.OverlapSelected += ShowOverlap;
                 MapHost.Add(_map);
             }
             _map.SetHeaderHeight(Header.Height);
@@ -104,8 +108,29 @@ public partial class MapPage : ContentPage
     private void OnMarkerSelected(ExplorePlace place)
     {
         if (!_visible || !_model.ShowMap) return;
-
+        CloseOverlap();
         _model.OpenPlaceCommand.Execute(place);
+    }
+
+    private void ShowOverlap(ExplorePlace[] choices, int index)
+    {
+        if (!_visible || !_model.ShowMap) return;
+        if (_model.ShowLocked) _model.CloseLocked();
+        _collapsed = false;
+        Overlap.Content = MapPlaceCards.Create(choices, index,
+            row => row.Locked ? EditorialUi.TextResource("ExplorePassPlace") : row.Title,
+            row => row.Locked ? EditorialUi.TextResource("ExploreLockedBody") : row.Meta,
+            row => { OnMarkerSelected(row); return Task.CompletedTask; }, CloseOverlap);
+        Overlap.IsVisible = true;
+        LayoutSheet();
+    }
+
+    private void CloseOverlap()
+    {
+        if (!Overlap.IsVisible) return;
+        Overlap.IsVisible = false;
+        Overlap.Content = null;
+        LayoutSheet();
     }
 
     private void OnCitySizeChanged(object? sender, EventArgs e)
@@ -121,7 +146,7 @@ public partial class MapPage : ContentPage
         if (height <= 0) return;
         Grid.SetRow(Sheet, _model.ShowList ? 1 : 2);
         Sheet.HeightRequest = _model.ShowList ? -1 : _collapsed ? 54 : Math.Min(318, height * .47);
-        Rows.IsVisible = !_collapsed || _model.ShowList;
+        Rows.IsVisible = !Overlap.IsVisible && (!_collapsed || _model.ShowList);
         LockedSheet.MaximumHeightRequest = _model.ShowList ? height : Math.Max(100, height * .72);
         SemanticProperties.SetDescription(ExpandButton, EditorialUi.TextResource(_collapsed ? "ExploreShowMore" : "ExploreShowList"));
     }
@@ -246,6 +271,7 @@ public partial class MapPage : ContentPage
 
     private bool CloseOverlay()
     {
+        if (Overlap.IsVisible) { CloseOverlap(); return true; }
         if (_model.ShowLocked) { OnCloseLocked(this, EventArgs.Empty); return true; }
         if (SearchBox.IsVisible) { HideSearch(); return true; }
         return false;

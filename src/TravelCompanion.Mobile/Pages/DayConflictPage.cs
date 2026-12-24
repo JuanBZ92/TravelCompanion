@@ -10,7 +10,7 @@ public sealed class DayConflictPage : ContentPage, IQueryAttributable
     private readonly AuthSessionService sessions = MauiProgram.Services.GetRequiredService<AuthSessionService>();
     private readonly MobileBootstrapStore bootstrap = MauiProgram.Services.GetRequiredService<MobileBootstrapStore>();
     private readonly TravelCompanionApiClient api = MauiProgram.Services.GetRequiredService<TravelCompanionApiClient>();
-    private readonly VerticalStackLayout body = new() { Spacing = 14, Padding = 24 };
+    private readonly VerticalStackLayout body = new() { Spacing = 14, Padding = new Thickness(20, 8, 20, 24) };
     private readonly long contextVersion;
     private readonly Guid? tripId;
     private CancellationTokenSource? loading;
@@ -28,7 +28,13 @@ public sealed class DayConflictPage : ContentPage, IQueryAttributable
         contextVersion = sessions.ContextVersion; tripId = sessions.CurrentTripId;
         Title = T("Revisar este día", "Review this day"); this.SetDynamicResource(BackgroundColorProperty, "RevBase"); SafeAreaEdges = SafeAreaEdges.All;
         Shell.SetBackButtonBehavior(this, new BackButtonBehavior { Command = new Command(async () => await BackAsync()) });
-        Content = new ScrollView { Content = body };
+        Shell.SetNavBarIsVisible(this, false);
+        var root = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)] };
+        var header = EditorialUi.CloseHeader(Title, BackAsync);
+        header.Margin = new Thickness(20, 12, 20, 0);
+        root.Add(header);
+        root.Add(new ScrollView { Content = body }, 0, 1);
+        Content = root;
     }
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     {
@@ -116,7 +122,10 @@ public sealed class DayConflictPage : ContentPage, IQueryAttributable
             if (!editable) content.Add(Text(T("Este plan es de consulta; no podés modificarlo desde esta cuenta.", "This account can view this plan but cannot edit it."), 12));
             var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
             row.Add(content);
-            row.Add(IconButton(editable && !cached ? new ExpenseIcon("rev_pencil.png", "rev_pencil_night.png") : new ExpenseIcon("rev_chevron.png", "rev_chevron_night.png"), editable && !cached ? T("Editar plan", "Edit plan") : T("Ver detalle", "View details"), async () =>
+            var edit = editable && !cached;
+            var icon = edit ? new ExpenseIcon("rev_pencil.png", "rev_pencil_night.png") : new ExpenseIcon("rev_chevron.png", "rev_chevron_night.png");
+            var action = edit ? T("Editar plan", "Edit plan") : T("Ver detalle", "View details");
+            row.Add(IconButton(icon, $"{action} · {item.Title}", async () =>
             {
                 if (navigating || !Current) return;
                 navigating = true;
@@ -127,8 +136,14 @@ public sealed class DayConflictPage : ContentPage, IQueryAttributable
         }
         var controls = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)], ColumnSpacing = 8 };
         controls.Add(IconButton(new ExpenseIcon("rev_calendar.png", "rev_calendar_night.png"), T("Volver al itinerario", "Back to itinerary"), ReturnAsync));
-        var previous = Button("‹", () => Move(-1)); previous.MinimumWidthRequest = 48; previous.IsEnabled = index > 0; SemanticProperties.SetDescription(previous, T("Conflicto anterior", "Previous conflict")); controls.Add(previous, 1);
-        var next = Button("›", () => Move(1)); next.MinimumWidthRequest = 48; next.IsEnabled = index + 1 < issues.Count; SemanticProperties.SetDescription(next, T("Conflicto siguiente", "Next conflict")); controls.Add(next, 2);
+        var chevron = new ExpenseIcon("rev_chevron.png", "rev_chevron_night.png");
+        var previous = IconButton(chevron, T("Conflicto anterior", "Previous conflict"), () => Move(-1));
+        previous.Rotation = 180;
+        previous.IsEnabled = index > 0;
+        controls.Add(previous, 1);
+        var next = IconButton(chevron, T("Conflicto siguiente", "Next conflict"), () => Move(1));
+        next.IsEnabled = index + 1 < issues.Count;
+        controls.Add(next, 2);
         body.Add(controls);
         if (!cached)
         {

@@ -83,6 +83,17 @@ public sealed class OfflineCacheService
         CancellationToken cancellationToken) =>
         GetAsync<T>(key, maxAge: null, cancellationToken);
 
+    // Read one encrypted snapshot without changing the app culture or scanning personal files.
+    public async Task<OfflineCacheResult<T>?> GetOtherLanguageAsync<T>(string key, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var other = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "es" ? "en" : "es";
+        var path = Path.Combine(CacheRoot, other, SanitizeKey(key) + ".json");
+        if (!File.Exists(path)) return null;
+        try { return await ReadEntryAsync<T>(path, ct).ConfigureAwait(false); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     // Read-only recovery for personal data that older versions stored per language.
     // The owning store decides how to merge it and saves the neutral replacement.
     public async Task<IReadOnlyList<OfflineCacheResult<T>>> GetLocalizedCopiesAsync<T>(

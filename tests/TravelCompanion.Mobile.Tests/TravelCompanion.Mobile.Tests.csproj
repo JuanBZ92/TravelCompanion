@@ -141,9 +141,11 @@
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\ItineraryEditorContext.cs" Link="ItineraryEditorContext.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\ItineraryItemEditorViewModel.cs" Link="ItineraryItemEditorViewModel.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\ItineraryItemEditorViewModel.Place.cs" Link="ItineraryItemEditorViewModel.Place.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\ItineraryItemEditorViewModel.Guide.cs" Link="ItineraryItemEditorViewModel.Guide.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\BuilderTripDeletionFlow.cs" Link="BuilderTripDeletionFlow.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\Services\BuilderTripStore.cs" Link="BuilderTripStore.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\BuilderSetupViewModel.cs" Link="BuilderSetupViewModel.cs" />
+    <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\BuilderSetupViewModel.Destinations.cs" Link="BuilderSetupViewModel.Destinations.cs" />
     <Compile Include="..\..\src\TravelCompanion.Mobile\ViewModels\BuilderSetupViewModel.Return.cs" Link="BuilderSetupViewModel.Return.cs" />
   </ItemGroup>
 

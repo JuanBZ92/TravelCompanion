@@ -40,6 +40,9 @@ public sealed class NearbyNavigationTests : IDisposable
         await _session.SaveAsync(new(Guid.NewGuid(), "test@example.invalid", "Test", false, "local", _trip,
             AccessMode: mode, ExperienceMode: ExperienceMode.SelfServiceBuilder,
             Capabilities: mode == SessionAccessMode.Builder ? Paid : new(false, false, true, false, false)));
+        if (mode == SessionAccessMode.Builder)
+            _session.ApplySyncState(new(Paid, DateTimeOffset.UtcNow.AddMinutes(30),
+                _trip, null, null, 1, 9, 1, 1, 1, Features: new(Assistant: true)));
         _item = _item with { Date = _date };
         var sync = new MobileSyncStateStore();
         var api = new TravelCompanionApiClient();
@@ -50,6 +53,53 @@ public sealed class NearbyNavigationTests : IDisposable
         vm.SetOverviewForTest(Schedule, _date, _date);
         vm.SetDirectionsForTest(_date, Hotel, new DayStop(1, _item, false, true));
         return vm;
+    }
+
+    [Fact]
+    public async Task Camera_never_retains_previous_hotel_or_locked_day_after_date_or_access_changes()
+    {
+        var vm = await OpenAsync();
+        Assert.Equal(Hotel.Latitude, Assert.Single(vm.MapFallback()).Latitude);
+        await vm.SelectInitialDateAsync(_date.AddDays(1));
+        Assert.Empty(vm.MapFallback());
+        vm.SetDirectionsForTest(_date.AddDays(1), null);
+        Assert.All(vm.MapFallback(), marker => Assert.NotEqual(Hotel.Latitude, marker.Latitude));
+        vm.SelectedDayFilter = new(_date.AddDays(1), 2, "Osaka", isLocked: true);
+        Assert.Empty(vm.MapFallback());
+        vm.SetDirectionsForTest(_date.AddDays(1), Hotel);
+        _session.Clear();
+        Assert.Empty(vm.MapFallback());
+    }
+
+    [Fact]
+    public async Task A_visit_crossing_from_midday_into_afternoon_keeps_the_afternoon_add_action_active()
+    {
+        var vm = await OpenAsync();
+        _item = _item with { StartsAt = new(14, 30), EndsAt = new(16, 0), EndsOn = _date };
+        var rows = DayAgenda.Build(Schedule, _date, DateTimeOffset.UtcNow);
+        var timeline = DayAgenda.Timeline(rows, true, DateTime.UtcNow);
+        var add = Assert.Single(timeline, row => row.AddPeriod == "afternoon");
+        var period = DayAgenda.OccupiedPeriod(_date, add.AddPeriod!);
+        var remaining = Assert.Single(DayAgenda.Intervals(rows, "afternoon"));
+        Assert.True(remaining.HasPlans);
+        Assert.Equal("16:00 – 20:00", remaining.Range);
+        Assert.True(ScheduleViewModel.ContainsPeriod(rows, period));
+        var selection = Assert.IsType<DayNearbySelection>(vm.NearbySelection(period));
+        Assert.Equal(selection, vm.ResolveNearbySelection(selection, rows));
+        Assert.False(ScheduleViewModel.ContainsPeriod(rows, DayAgenda.OccupiedPeriod(_date.AddDays(1), "afternoon")));
+        Assert.False(ScheduleViewModel.ContainsPeriod(rows, DayAgenda.OccupiedPeriod(_date, "night")));
+    }
+
+    [Fact]
+    public async Task Filled_period_opens_search_without_needing_a_free_interval_or_a_previous_stop()
+    {
+        var vm = await OpenAsync();
+        var gap = new DayGap("afternoon", _date.ToDateTime(new(15, 0)), _date.ToDateTime(new(20, 0))) { HasPlans = true };
+        var selection = Assert.IsType<DayNearbySelection>(vm.NearbySelection(gap));
+        AgendaRow row = new(new DayStop(1, _item, false, false), null, gap.Start);
+        Assert.Equal(selection, vm.ResolveNearbySelection(selection, [row]));
+        Assert.Null(vm.ResolveNearbySelection(selection, []));
+        Assert.False(ScheduleViewModel.ContainsPeriod([row], gap with { Period = "morning" }));
     }
 
     public void Dispose()
@@ -68,7 +118,7 @@ public sealed class NearbyNavigationTests : IDisposable
     [InlineData(SessionAccessMode.Builder, false)]
     [InlineData(SessionAccessMode.FreeMapPreview, true)]
     [InlineData(SessionAccessMode.FreeMapPreview, false)]
-    public async Task Directions_keep_the_day_and_use_only_granted_GPS_as_origin(SessionAccessMode mode, bool gps)
+    public async Task Directions_keep_the_day_and_delegate_origin_without_waiting_for_GPS(SessionAccessMode mode, bool gps)
     {
         var vm = await OpenAsync(mode);
         Permissions.Status = gps ? PermissionStatus.Granted : PermissionStatus.Denied;
@@ -77,21 +127,62 @@ public sealed class NearbyNavigationTests : IDisposable
         await vm.OpenStayMapCommand.ExecuteAsync(null);
         Assert.Equal(2, _launched.Count);
         Assert.Contains("destination=35.11%2C135.12&destination_place_id=temple-id", _launched[0].AbsoluteUri);
-        Assert.Contains("destination=35.01%2C135.02&destination_place_id=hotel-id", _launched[1].AbsoluteUri);
+        Assert.Contains("destination=Hotel%20%26%20Spa&destination_place_id=hotel-id", _launched[1].AbsoluteUri);
         foreach (var uri in _launched)
         {
             Assert.StartsWith("https://www.google.com/maps/dir/?api=1", uri.AbsoluteUri);
-            if (gps) Assert.Contains("&origin=35%2C139", uri.AbsoluteUri);
-            else Assert.DoesNotContain("origin=", uri.AbsoluteUri);
+            Assert.DoesNotContain("origin=", uri.AbsoluteUri);
             Assert.DoesNotContain("Private", uri.AbsoluteUri);
             Assert.DoesNotContain("travelmode=", uri.AbsoluteUri);
         }
         Assert.Equal(0, Permissions.Requests);
-        Assert.Equal(gps, Geolocation.Default.Reads > 0);
+        Assert.Equal(0, Geolocation.Default.Reads);
         Assert.Equal(_date, vm.SelectedDateForTest);
         Assert.Equal(_item.Id, vm.ActiveStopId);
         Assert.Empty(Shell.Current.Navigations);
         Assert.Empty(Shell.Current.Navigation.Modals);
+    }
+
+    [Fact]
+    public async Task Internal_stay_resolves_an_authorized_catalog_reference_and_never_opens_a_dropped_pin()
+    {
+        var vm = await OpenAsync();
+        var place = new RecommendationDto(Guid.NewGuid(), Guid.NewGuid(), Hotel.Name, "Hotel", "Kyoto",
+            "", [], "", 35, 135, 60, null, null, ContentAccessLevel.Free, [], null) { ProviderPlaceId = "ChIJ_123" };
+        vm.AddPlaceForTest(place);
+        vm.SetDirectionsForTest(_date, Hotel with { ProviderPlaceId = $"yuku:{place.Id:N}" });
+        await vm.OpenStayMapCommand.ExecuteAsync(null);
+        Assert.Equal("https://www.google.com/maps/dir/?api=1&destination=Hotel%20%26%20Spa&destination_place_id=ChIJ_123",
+            Assert.Single(_launched).AbsoluteUri);
+    }
+
+    [Theory]
+    [InlineData("yuku:dfb28853709c4982b87bb2d294410ca9")]
+    [InlineData("yuku:bad")]
+    [InlineData("other:private")]
+    [InlineData(null)]
+    public void Missing_or_internal_hotel_reference_uses_name_and_address_instead_of_position(string? id)
+    {
+        var uri = RouteDirectionsUri.ForHotel(Hotel with { ProviderPlaceId = id }, null);
+        Assert.Equal("https://www.google.com/maps/dir/?api=1&destination=Hotel%20%26%20Spa%2C%20East%20street",
+            uri.AbsoluteUri);
+    }
+
+    [Theory]
+    [InlineData("yuku:dfb28853709c4982b87bb2d294410ca9", false)]
+    [InlineData("dfb28853709c4982b87bb2d294410ca9", false)]
+    [InlineData("other:private", false)]
+    [InlineData("ChIJ_123", true)]
+    public void Map_search_and_place_directions_share_the_external_reference_filter(string providerId, bool external)
+    {
+        var place = new RecommendationDto(Guid.NewGuid(), Guid.NewGuid(), Hotel.Name, "Hotel", "Kyoto",
+            "", [], "", 35, 135, 60, null, null, ContentAccessLevel.Free, [], null) { ProviderPlaceId = providerId };
+        var search = RouteDirectionsUri.ForSearch(Hotel.Name, providerId).AbsoluteUri;
+        var route = RouteDirectionsUri.ForRecommendation(place).AbsoluteUri;
+        Assert.Equal("https://www.google.com/maps/search/?api=1&query=Hotel%20%26%20Spa"
+            + (external ? "&query_place_id=ChIJ_123" : ""), search);
+        Assert.Equal("https://www.google.com/maps/dir/?api=1&destination=35%2C135"
+            + (external ? "&destination_place_id=ChIJ_123" : ""), route);
     }
 
     [Fact]
@@ -100,7 +191,7 @@ public sealed class NearbyNavigationTests : IDisposable
         var vm = await OpenAsync();
         var morning = Assert.IsType<DayNearbySelection>(vm.NearbySelection(Gap)) with
         {
-            Filter = ExploreFilter.Food, FirstVisiblePlace = Guid.NewGuid()
+            Filter = ExploreFilter.Food, FirstVisiblePlace = Guid.NewGuid(), Query = "sushi"
         };
         var later = Gap with { Start = Gap.Start.AddMinutes(2) };
         var other = Gap with { Start = Gap.End, End = Gap.End.AddHours(1) };
@@ -157,7 +248,7 @@ public sealed class NearbyNavigationTests : IDisposable
         var vm = await OpenAsync();
         Permissions.Status = PermissionStatus.Granted;
         Geolocation.Default.Disabled = true;
-        vm.SetDirectionsForTest(_date, Hotel with { Latitude = 95 }, new DayStop(1, _item, false, true));
+        vm.SetDirectionsForTest(_date, Hotel with { Latitude = 95, ProviderPlaceId = null }, new DayStop(1, _item, false, true));
         await vm.OpenStayMapCommand.ExecuteAsync(null);
         await vm.DirectionsCommand.ExecuteAsync(_item);
         Assert.Contains("destination=Hotel%20%26%20Spa%2C%20East%20street", _launched[0].AbsoluteUri);
@@ -194,12 +285,12 @@ public sealed class NearbyNavigationTests : IDisposable
     [InlineData("hotel")]
     [InlineData("cancel")]
     [InlineData("expired")]
-    public async Task Late_GPS_is_discarded_after_context_changes(string change)
+    public async Task Late_handoff_failure_is_discarded_after_context_changes(string change)
     {
         var vm = await OpenAsync();
         Permissions.Status = PermissionStatus.Granted;
-        var pending = new TaskCompletionSource<Location?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Geolocation.Default.PendingReading = () => pending.Task;
+        var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        GoogleMapsLauncher.DayDirections = _ => pending.Task;
         var launch = change == "hotel" ? vm.OpenStayMapCommand.ExecuteAsync(null) : vm.DirectionsCommand.ExecuteAsync(_item);
         Assert.False(launch.IsCompleted);
         switch (change)
@@ -212,7 +303,7 @@ public sealed class NearbyNavigationTests : IDisposable
             case "cancel": vm.DirectionsCommand.Cancel(); break;
             case "expired": Expire(); break;
         }
-        pending.SetResult(new(35, 139, DateTimeOffset.UtcNow));
+        pending.SetResult(false);
         await launch;
         Assert.Empty(_launched);
         Assert.False(vm.HasError);
@@ -231,6 +322,18 @@ public sealed class NearbyNavigationTests : IDisposable
         GoogleMapsLauncher.DayDirections = _ => { _session.Clear(); return Task.FromResult(false); };
         await vm.DirectionsCommand.ExecuteAsync(_item);
         Assert.False(vm.HasError);
+    }
+
+    [Fact]
+    public async Task Disabled_assistant_blocks_the_route_even_if_the_pass_allows_chat()
+    {
+        var vm = await OpenAsync();
+        Assert.True(vm.ShowAssistant);
+        _session.ApplySyncState(new(Paid, DateTimeOffset.UtcNow.AddMinutes(30),
+            _trip, null, null, 1, 9, 1, 1, 1, Features: new(Assistant: false)));
+        Assert.False(vm.ShowAssistant);
+        await vm.OpenNearbyAssistantAsync(Gap);
+        Assert.Empty(Shell.Current.Navigations);
     }
 
     private void Expire() => _session.ApplySyncState(new(Paid, DateTimeOffset.UtcNow.AddMinutes(-1),

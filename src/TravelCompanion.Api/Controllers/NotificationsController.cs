@@ -27,9 +27,11 @@ public sealed class NotificationsController(
         var now = DateTimeOffset.UtcNow;
         var english = locale?.StartsWith("en", StringComparison.OrdinalIgnoreCase) == true;
         var reminders = trips.SelectMany(trip => trip.Reservations
-                .Where(item => ReservationReminderPolicy.IsEligible(item.Type, item.TimePrecision, item.PlanningKind, item.Flexibility, item.ReminderEnabled))
-                .SelectMany(item => ReservationReminderPolicy.Create(item.Id, item.Type, item.Date, item.StartsAt,
-                    item.TimeZoneId ?? trip.TimeZoneId, item.Title, now, english))
+                .Where(item => item.ReminderAtUtc > now && ReservationReminderPolicy.IsEligible(item.Type,
+                    item.TimePrecision, item.PlanningKind, item.Flexibility))
+                .Select(item => ReservationReminderPolicy.Describe(item.Id, item.Type, item.Date, item.StartsAt,
+                    item.TimeZoneId ?? trip.TimeZoneId, item.Title, item.ReminderAtUtc, english))
+                .OfType<ReservationReminderDto>()
                 .Concat(ReservationReminderPolicy.CityChanges(trip.DayPlans.Select(day => (day.Id, day.Date, day.City)),
                     trip.TimeZoneId, now, english)))
             .OrderBy(item => item.NotifyAtUtc).ThenBy(item => item.Id).Take(60).ToList();

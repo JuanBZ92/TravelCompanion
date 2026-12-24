@@ -27,12 +27,33 @@ public class DayConfirmationAndExpenseSelectionTests
         Assert.NotEqual(key, DayReviewConfirmation.Key(user, Guid.NewGuid(), Date));
         Assert.NotEqual(key, DayReviewConfirmation.Key(user, trip, Date.AddDays(1)));
     }
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Picker_reads_the_current_schedule_even_without_an_expense_sync(bool localOnly)
+    {
+        var before = Item() with { Date = Date.AddDays(-1) };
+        var after = Item() with { Date = Date.AddDays(1), Type = ReservationType.Lodging };
+        var trip = Guid.NewGuid();
+        var schedule = new TripScheduleDto(trip, "", "", before.Date, after.Date, [after, before]);
+        var activities = ExpenseActivitySelection.Sources(trip, schedule, null, localOnly);
+        Assert.Equal([before.Id, after.Id], ExpenseActivitySelection.ForTrip(activities).Select(a => a.Id));
+        Assert.Equal(ExpenseCategory.Accommodation, activities.First(x => x.Id == after.Id).Category);
+        Assert.Empty(ExpenseActivitySelection.Sources(Guid.NewGuid(), schedule, null, localOnly));
+        Assert.Equal(2, ExpenseActivitySelection.Sources(trip, schedule, activities, localOnly).Count);
+        Assert.Empty(ExpenseActivitySelection.Sources(trip, null, activities, true));
+    }
+
     [Fact]
-    public void ActivityPickerIncludesOnlyExpenseDateAndCanBeEmpty()
+    public void ActivityPickerKeepsRepeatedVisitsPastAndFutureAndSearchesAllDays()
     {
         var today = new ExpenseActivityDto(Guid.NewGuid(), "Museum", Date, ExpenseCategory.Activities);
         var tomorrow = today with { Id = Guid.NewGuid(), Date = Date.AddDays(1) };
-        Assert.Equal(today, Assert.Single(ExpenseActivitySelection.ForDate([today, tomorrow], Date)));
-        Assert.Empty(ExpenseActivitySelection.ForDate([today, tomorrow], Date.AddDays(2)));
+        var yesterday = today with { Id = Guid.NewGuid(), Date = Date.AddDays(-1) };
+        ExpenseActivityDto[] activities = [tomorrow, yesterday, today];
+        Assert.Equal([yesterday, today, tomorrow], ExpenseActivitySelection.ForTrip(activities));
+        Assert.Equal([yesterday, today, tomorrow], ExpenseActivitySelection.ForTrip(activities, " musE "));
+        Assert.Empty(ExpenseActivitySelection.ForTrip(activities, "café"));
+        Assert.Empty(ExpenseActivitySelection.ForTrip([]));
     }
 }

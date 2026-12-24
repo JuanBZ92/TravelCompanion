@@ -112,6 +112,16 @@ public sealed partial class FreeBuilderTrialTests
         Assert.Equal(seed.InsideRecommendationId, Assert.Single(await Search("ramen")).RecommendationId);
         Assert.Empty(await Search("outside"));
         Assert.Empty(await Search("unlisted"));
+        var national = new PlaceAutocompleteRequest("ramen", "Tokyo", Guid.NewGuid().ToString(), "es",
+            PlaceAutocompleteMode.Place) { AllJapan = true };
+        foreach (var request in new[] { national, national with { GoogleOnly = true } })
+        {
+            using var rejected = await client.PostAsJsonAsync("/api/mobile/places/autocomplete", request, JsonOptions);
+            Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+        }
+        using var denied = await client.PostAsJsonAsync("/api/mobile/places/details",
+            new PlaceDetailsRequest("external", national.SessionToken) { ForActivity = true }, JsonOptions);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         Assert.Equal(0, google.AutocompleteCalls);
         Assert.NotEmpty(await Search("unlisted", PlaceAutocompleteMode.Hotel));
         Assert.Equal(1, google.AutocompleteCalls);

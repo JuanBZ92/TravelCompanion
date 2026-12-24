@@ -15,7 +15,7 @@ public partial class JournalPage : ContentPage, IQueryAttributable
     private bool _openingSearch;
     private async void OnSearchClicked(object? sender, EventArgs e)
     {
-        if (_openingSearch || !_viewModel.HasTrip || !_viewModel.SectionIsCurrent) return;
+        if (_openingSearch || !_viewModel.JournalEnabled || !_viewModel.HasTrip || !_viewModel.SectionIsCurrent) return;
         var context = _sessions.ContextVersion;
         _openingSearch = true;
         try { await Navigation.PushModalAsync(new TripSearchPage(Services.TripSearchKind.Memory)); }
@@ -39,7 +39,7 @@ public partial class JournalPage : ContentPage, IQueryAttributable
         };
         SizeChanged += (_, _) =>
         {
-            var wide = Width >= 650 && Height < 480;
+            var wide = _viewModel.JournalEnabled && Width >= 650 && Height < 480;
             Grid.SetColumnSpan(TitleBar, wide ? 1 : 2);
             Grid.SetColumnSpan(Sections, wide ? 1 : 2);
             Grid.SetColumn(Sections, wide ? 1 : 0);
@@ -117,6 +117,7 @@ public partial class JournalPage : ContentPage, IQueryAttributable
         StopSection();
         _section = new();
         var ct = _section.Token;
+        expenses |= !_viewModel.JournalEnabled;
         _viewModel.SelectSection(expenses, date);
         try
         {
@@ -144,7 +145,8 @@ public partial class JournalPage : ContentPage, IQueryAttributable
     private void OnSessionChanged(object? sender, EventArgs e) => Dispatcher.Dispatch(async () =>
     {
         if (!_visible) return;
-        if (!_viewModel.SectionIsCurrent) await OpenSectionAsync(_viewModel.ShowingExpenses);
+        if (!_viewModel.SectionIsCurrent || (!_viewModel.JournalEnabled && _viewModel.ShowingNotes))
+            await OpenSectionAsync(_viewModel.ShowingExpenses);
         else _viewModel.RefreshActions();
     });
 

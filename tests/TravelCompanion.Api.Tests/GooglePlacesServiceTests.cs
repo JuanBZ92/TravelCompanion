@@ -33,8 +33,10 @@ public sealed class GooglePlacesServiceTests
         Assert.Equal("lodging", body.RootElement.GetProperty("includedPrimaryTypes")[0].GetString());
     }
 
-    [Fact]
-    public async Task Autocomplete_place_mode_keeps_japan_scope_without_lodging_filter()
+    [Theory]
+    [InlineData(false, "Tonkatsu, Kyoto, Japan")]
+    [InlineData(true, "Tonkatsu, Japan")]
+    public async Task Autocomplete_place_mode_keeps_japan_scope_without_lodging_filter(bool allJapan, string expected)
     {
         var handler = new Handler();
         var service = new GooglePlacesService(
@@ -48,12 +50,12 @@ public sealed class GooglePlacesServiceTests
                 "Kyoto",
                 Guid.NewGuid().ToString(),
                 "es-ES",
-                PlaceAutocompleteMode.Place),
+                PlaceAutocompleteMode.Place) { AllJapan = allJapan },
             CancellationToken.None);
 
         Assert.Single(results);
         using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
-        Assert.Equal("Tonkatsu, Kyoto, Japan", body.RootElement.GetProperty("input").GetString());
+        Assert.Equal(expected, body.RootElement.GetProperty("input").GetString());
         Assert.Equal("jp", body.RootElement.GetProperty("includedRegionCodes")[0].GetString());
         Assert.False(body.RootElement.TryGetProperty("includedPrimaryTypes", out _));
     }
@@ -105,6 +107,33 @@ public sealed class GooglePlacesServiceTests
         Assert.Equal(20.0, rectangle.GetProperty("low").GetProperty("latitude").GetDouble());
         Assert.Equal(154.5, rectangle.GetProperty("high").GetProperty("longitude").GetDouble());
         Assert.Contains("places.addressComponents", Assert.Single(handler.FieldMasks));
+    }
+
+    [Fact]
+    public async Task Activity_details_uses_the_locality_of_the_selected_place()
+    {
+        const string response = """
+            {
+              "id": "test-place",
+              "displayName": { "text": "Test" },
+              "formattedAddress": "Street, Japan",
+              "addressComponents": [
+                { "shortText": "JP", "types": ["country"] },
+                { "shortText": "Osaka Prefecture", "types": ["administrative_area_level_1"] },
+                { "shortText": "Sakai", "types": ["locality"] }
+              ],
+              "location": { "latitude": 34.57, "longitude": 135.48 },
+              "primaryType": "restaurant"
+            }
+            """;
+        var service = new GooglePlacesService(
+            new Factory(new Handler(response)),
+            Microsoft.Extensions.Options.Options.Create(new GooglePlacesOptions { Enabled = true, ApiKey = "test" }),
+            NullLogger<GooglePlacesService>.Instance);
+        var result = await service.DetailsAsync(Guid.NewGuid(),
+            new PlaceDetailsRequest("test-place", Guid.NewGuid().ToString(), "es-ES") { ForActivity = true },
+            CancellationToken.None);
+        Assert.Equal("Sakai", result?.Locality);
     }
 
     [Fact]

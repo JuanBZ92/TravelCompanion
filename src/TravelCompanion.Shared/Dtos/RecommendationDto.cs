@@ -27,6 +27,8 @@ public sealed record RecommendationDto(
     public Guid? PhotoVersion { get; init; }
     public string Provider { get; init; } = "YUKU";
     public string? CitySlug { get; init; }
+    // The provider locality is separate from the complete, localized address.
+    public string? Locality { get; init; }
     public DateOnly? EditorialReviewedOn { get; init; }
     public string? SourceUrl { get; init; }
     public string? ProviderPlaceId { get; init; }
@@ -65,6 +67,8 @@ public sealed record PlaceAutocompleteRequest(
     IReadOnlyList<string>? Cities = null)
 {
     public const int MaxCities = 8;
+    public bool AllJapan { get; init; }
+    public bool GoogleOnly { get; init; }
 }
 public sealed record PlaceSuggestionDto(
     string PlaceId,
@@ -75,7 +79,10 @@ public sealed record PlaceSuggestionDto(
     decimal? Latitude = null,
     decimal? Longitude = null,
     string? City = null);
-public sealed record PlaceDetailsRequest(string PlaceId, string SessionToken, string? Locale = null);
+public sealed record PlaceDetailsRequest(string PlaceId, string SessionToken, string? Locale = null)
+{
+    public bool ForActivity { get; init; }
+}
 
 public sealed record RecommendationTagDto(
     string Tag,

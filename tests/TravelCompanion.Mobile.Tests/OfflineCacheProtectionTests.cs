@@ -30,6 +30,21 @@ public sealed class OfflineCacheProtectionTests : IDisposable
         root.Delete(recursive: true);
     }
 
+    [Theory]
+    [InlineData("es", "en-US")]
+    [InlineData("en-US", "es")]
+    public async Task Alternate_locale_read_does_not_change_language_or_create_a_local_copy(string from, string to)
+    {
+        const string key = "mobile-bootstrap-auto-trip-exercise";
+        CultureInfo.CurrentUICulture = new(from);
+        await disk.SaveAsync(key, "trip");
+        CultureInfo.CurrentUICulture = new(to);
+        Assert.Null(await disk.GetAsync<string>(key));
+        Assert.Equal("trip", (await disk.GetOtherLanguageAsync<string>(key, default))?.Value);
+        Assert.Equal(to, CultureInfo.CurrentUICulture.Name);
+        Assert.Null(await disk.GetAsync<string>(key));
+    }
+
     public static IEnumerable<object[]> PersonalFailures()
     {
         foreach (var key in new[] { "personal-planner-a", "personal-journal-a-drafts", "personal-expenses-a",

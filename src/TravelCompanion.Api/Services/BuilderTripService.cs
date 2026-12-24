@@ -130,7 +130,7 @@ public sealed class BuilderTripService(
 
             TripTransfer.RequireCompatibleSetup(httpContext, trip, request);
             var excludedDates = trip.Reservations
-                .Where(item => !BuilderSetupTransfers.IsManaged(item))
+                .Where(item => !BuilderSetupTransfers.IsManaged(item) && !BuilderSetupStays.IsManaged(item))
                 .Where(item => item.Date < request.ArrivalDate || item.Date > request.DepartureDate)
                 .Select(item => item.Date)
                 .Distinct()
@@ -187,6 +187,7 @@ public sealed class BuilderTripService(
         }
         SynchronizeDays(trip, request.Segments);
         trip.BuilderSegmentsJson = JsonSerializer.Serialize(request.Segments.OrderBy(segment => segment.StartsOn).ToList());
+        BuilderSetupStays.Synchronize(dbContext, trip, request.Segments);
         if (!grant.IsTrial) BuilderSetupTransfers.Synchronize(httpContext, dbContext, trip);
         trip.PlanRevision++;
         trip.UpdatedAtUtc = DateTimeOffset.UtcNow;
@@ -329,6 +330,10 @@ public sealed class BuilderTripService(
         var firstSegment = true;
         foreach (var segment in request.Segments.OrderBy(item => item.StartsOn))
         {
+            if (segment.HotelCheckIn is { } time && (string.IsNullOrWhiteSpace(segment.HotelName)
+                || time.Ticks % TimeSpan.TicksPerMinute != 0))
+                throw new ArgumentException("A check-in requires a hotel and an hour and minute.");
+
             if (string.IsNullOrWhiteSpace(segment.City)
                 || (segment.StartsOn != cursor && (firstSegment || segment.StartsOn != cursor.AddDays(-1)))
                 || segment.EndsOn < segment.StartsOn || segment.EndsOn > request.DepartureDate)

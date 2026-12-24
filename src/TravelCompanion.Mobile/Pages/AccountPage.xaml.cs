@@ -25,7 +25,6 @@ public partial class AccountPage : ContentPage
         _viewModel.RefreshAccess();
         _viewModel.RefreshLabels();
         _session.StateChanged += OnAccessChanged;
-        LocalizationResourceManager.Instance.CultureChanged += OnCultureChanged;
         await Task.WhenAll(RefreshSavedTripAsync(), _viewModel.LoadAccountCommand.ExecuteAsync(null));
     }
 
@@ -37,7 +36,7 @@ public partial class AccountPage : ContentPage
         _visible = null;
         _session.StateChanged -= OnAccessChanged;
         RefreshSettingsStatus.IsVisible = false;
-        LocalizationResourceManager.Instance.CultureChanged -= OnCultureChanged;
+        _viewModel.CancelLanguage();
         base.OnDisappearing();
     }
 
@@ -48,12 +47,12 @@ public partial class AccountPage : ContentPage
         await RefreshSavedTripAsync();
     });
 
-    private void OnCultureChanged(object? sender, EventArgs e) => Dispatcher.Dispatch(async () =>
+    protected override bool OnBackButtonPressed()
     {
-        if (_visible is null) return;
-        _viewModel.RefreshLabels();
-        await RefreshSavedTripAsync();
-    });
+        if (!_viewModel.ChoosingLanguage) return base.OnBackButtonPressed();
+        _viewModel.CancelLanguage();
+        return true;
+    }
 
     private Task RefreshSavedTripAsync() => _visible is null ? Task.CompletedTask
         : _viewModel.RefreshSavedTripAsync(MauiProgram.Services.GetRequiredService<MobileBootstrapStore>(),

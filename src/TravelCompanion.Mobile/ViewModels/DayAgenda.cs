@@ -50,6 +50,12 @@ internal static class DayAgenda
     internal static TimeSpan PeriodStart(string key) =>
         TimeSpan.FromHours(Periods.First(period => period.Key == key).Start);
 
+    internal static DayGap OccupiedPeriod(DateOnly date, string key)
+    {
+        var period = Periods.First(p => p.Key == key);
+        return new(key, date.ToDateTime(new(period.Start, 0)), date.ToDateTime(new(period.End, 0))) { HasPlans = true };
+    }
+
     internal static string PeriodAt(int hour) =>
         hour switch { < 5 => "night", < 12 => "morning", < 15 => "midday", < 20 => "afternoon", _ => "night" };
 
@@ -129,11 +135,12 @@ internal static class DayAgenda
         busy.Sort((a,b) => a.StartsAtLocal.CompareTo(b.StartsAtLocal));
         foreach (var period in Periods)
         {
-            if (schedule.Items.Any(i => i.Date == date && !i.HasExactTime && i.EffectivePeriodKey == period.Key)) continue;
+            // Flexible visits count for the timeline but do not reserve a real interval.
+            var flexible = schedule.Items.Any(i => i.Date == date && !i.HasExactTime && i.EffectivePeriodKey == period.Key);
             var cursor = date.ToDateTime(new TimeOnly(period.Start, 0));
             var limit = date.ToDateTime(new TimeOnly(period.End, 0));
             // A breakfast before 08:00 or a late dinner still belongs to that period.
-            var hasPlans = busy.Any(range => range.StartsAtLocal < limit && range.EndsAtLocal > cursor
+            var hasPlans = flexible || busy.Any(range => range.StartsAtLocal < limit && range.EndsAtLocal > cursor
                 || DateOnly.FromDateTime(range.StartsAtLocal) == date && PeriodAt(range.StartsAtLocal.Hour) == period.Key);
             foreach (var range in busy)
             {

@@ -32,6 +32,9 @@ public sealed class PlacesController(
     {
         var access = await accessService.GetAsync(HttpContext, cancellationToken);
         if (access?.Capabilities.CanSearchGooglePlaces != true) return Forbid();
+        if (request.AllJapan && request.Mode != PlaceAutocompleteMode.Place || request.GoogleOnly && !request.AllJapan)
+            return BadRequest();
+        if (request.AllJapan && !CanSearchJapan(access)) return Forbid();
         if (string.IsNullOrWhiteSpace(request.Query) || request.Query.Trim().Length < 3) return Ok(Array.Empty<PlaceSuggestionDto>());
         if (request.Query.Length > 200 || request.City?.Length > 120 || !Guid.TryParse(request.SessionToken, out _)
             || !Enum.IsDefined(request.Mode) || request.Cities?.Count > PlaceAutocompleteRequest.MaxCities
@@ -42,19 +45,21 @@ public sealed class PlacesController(
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (cities.Count > PlaceAutocompleteRequest.MaxCities) return BadRequest();
 
+        // Even an explicit provider search must fail closed if the catalog is unavailable.
         var (_, catalog) = await GetCatalogAsync(access, cancellationToken);
-        var matches = TravelCompanion.Shared.CatalogSearch.Suggest(
-            catalog.AsEnumerable().Select(item => RecommendationPresentation.ToDto(item, locale: request.Locale)),
-            request.Query, cities, request.Mode);
-        // Free visits must reference a recommendation from ForFreePreview. Hotels
-        // can still be entered independently of the itinerary catalog.
-        if (matches.Count > 0 || (request.Mode == PlaceAutocompleteMode.Place
-            && access.Session.AccessMode == TravelCompanion.Shared.SessionAccessMode.FreeMapPreview))
-            return Ok(matches);
+        if (!request.GoogleOnly)
+        {
+            var matches = TravelCompanion.Shared.CatalogSearch.Suggest(
+                catalog.AsEnumerable().Select(item => RecommendationPresentation.ToDto(item, locale: request.Locale)),
+                request.Query, cities, request.Mode, request.AllJapan);
+            if (matches.Count > 0 || (request.Mode == PlaceAutocompleteMode.Place
+                && access.Session.AccessMode == TravelCompanion.Shared.SessionAccessMode.FreeMapPreview))
+                return Ok(matches);
+        }
 
         // Check every stop locally. Bound paid requests to the departure and arrival cities.
         var suggestions = new List<PlaceSuggestionDto>();
-        IEnumerable<string?> externalCities = request.Mode == PlaceAutocompleteMode.Hotel
+        IEnumerable<string?> externalCities = request.AllJapan ? [null] : request.Mode == PlaceAutocompleteMode.Hotel
             ? [string.IsNullOrWhiteSpace(request.City) ? cities.FirstOrDefault() : request.City.Trim()]
             : cities.Count > 1 ? [cities[0], cities[^1]] : cities.DefaultIfEmpty();
         foreach (var city in externalCities)
@@ -65,23 +70,32 @@ public sealed class PlacesController(
                     request with { City = city, Cities = null }, cancellationToken);
                 suggestions.AddRange(results.Select(item => item with { City = city }));
             }
-            catch (Exception ex) when (request.Mode == PlaceAutocompleteMode.Hotel && !cancellationToken.IsCancellationRequested
+            catch (Exception ex) when ((request.Mode == PlaceAutocompleteMode.Hotel || request.AllJapan) && !cancellationToken.IsCancellationRequested
                 && ex is HotelProviderUnavailableException or HttpRequestException or OperationCanceledException)
             {
-                return StatusCode(StatusCodes.Status503ServiceUnavailable, new { code = "hotel_provider_unavailable" });
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, new { code = request.AllJapan
+                    ? "place_provider_unavailable" : "hotel_provider_unavailable" });
             }
         }
         var hidden = await HiddenPlaceIdsAsync(suggestions.Select(item => item.PlaceId),
             !access.Capabilities.CanViewFullMap, cancellationToken);
-        return Ok(suggestions.Where(item => !hidden.Contains(item.PlaceId))
-            .DistinctBy(item => item.PlaceId).ToList());
+        var visible = suggestions.Where(item => !hidden.Contains(item.PlaceId)).DistinctBy(item => item.PlaceId);
+        if (request.AllJapan)
+            visible = visible.OrderByDescending(item => cities.Any(city =>
+                item.Address.Contains(city, StringComparison.OrdinalIgnoreCase)));
+        return Ok(visible.ToList());
     }
+
+    private static bool CanSearchJapan(TravelerAccessContext access) =>
+        access.Capabilities.CanSearchGooglePlaces && access.Capabilities.CanEditItinerary && access.Capabilities.CanViewFullMap
+        && access.Session.AccessMode == TravelCompanion.Shared.SessionAccessMode.Builder;
 
     [HttpPost("details")]
     public async Task<ActionResult<RecommendationDto>> Details(PlaceDetailsRequest request, CancellationToken cancellationToken)
     {
         var access = await accessService.GetAsync(HttpContext, cancellationToken);
         if (access?.Capabilities.CanSearchGooglePlaces != true) return Forbid();
+        if (request.ForActivity && !CanSearchJapan(access)) return Forbid();
         if (string.IsNullOrWhiteSpace(request.PlaceId) || request.PlaceId.Length > 256
             || request.PlaceId.TrimStart().StartsWith("yuku:", StringComparison.OrdinalIgnoreCase)
             || !Guid.TryParse(request.SessionToken, out _)) return BadRequest();

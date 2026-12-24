@@ -191,12 +191,12 @@ public sealed class DayRouteTests : IDisposable
         var result = Assert.IsType<DayNearbyResult>(
             await _service.LoadNearbyAsync(_schedule, gapLeg, gap, false, default));
         Assert.Equal(gap, result.Gap);
-        Assert.Empty(result.Places);
+        Assert.Equal(2, result.Places.Count);
         Assert.Empty(_handler.Requests);
     }
 
     [Fact]
-    public async Task Excludes_other_day_visits_external_places_duplicates_locked_and_too_long_for_the_gap()
+    public async Task Period_search_keeps_repeat_visits_and_long_places_but_excludes_duplicates_external_and_locked()
     {
         await _session.SaveAsync(_paid);
         var shortVisit = Place("Short", 35, 135.001m) with { ProviderPlaceId = "id" };
@@ -214,7 +214,12 @@ public sealed class DayRouteTests : IDisposable
         var day = _schedule.StartsOn;
         var gap = new DayGap("midday", day.ToDateTime(new(12, 0)), day.ToDateTime(new(13, 0)));
         _service.Select(schedule, day, _leg, "WALK", false);
-        Assert.Equal(shortVisit, Assert.Single((await _service.LoadNearbyAsync(schedule, _leg, gap, false, default))!.Places).Place);
+        var choices = (await _service.LoadNearbyAsync(schedule, _leg, gap, false, default))!.Places;
+        Assert.Equal(4, choices.Count);
+        Assert.Equal(shortVisit, choices[0].Place);
+        Assert.Contains(choices, row => row.Place == planned);
+        Assert.Contains(choices, row => row.Place.ProviderPlaceId == "scheduled");
+        Assert.Contains(choices, row => row.Place.SuggestedDurationMinutes == 75);
         _store.Value = _store.Value! with { Entitlements = _store.Value.Entitlements with { UserId = Guid.NewGuid() } };
         Assert.Empty((await NearbyAsync())!.Places);
     }
@@ -224,7 +229,7 @@ public sealed class DayRouteTests : IDisposable
     [InlineData("midday", 12, 15)]
     [InlineData("afternoon", 15, 20)]
     [InlineData("night", 20, 22)]
-    public async Task Empty_day_offers_only_authorized_city_places_that_fit_the_requested_gap(string period, int from, int to)
+    public async Task Period_prioritizes_its_city_without_excluding_other_cities_or_requiring_coordinates(string period, int from, int to)
     {
         await _session.SaveAsync(_paid);
         var date = _schedule.EndsOn;
@@ -243,9 +248,9 @@ public sealed class DayRouteTests : IDisposable
         Assert.Equal(gap, result.Gap);
         Assert.Equal("Kioto", result.City);
         Assert.False(result.AlongRoute);
-        var entry = Assert.Single(result.Places);
-        Assert.Equal(visit, entry.Place);
-        Assert.Null(entry.DistanceMeters);
+        Assert.Equal([visit.Title, planned.Title, "Too long", "No point", "Other city"], result.Places.Select(e => e.Place.Title));
+        Assert.All(result.Places, entry => Assert.Null(entry.DistanceMeters));
+        Assert.Equal("Other city", Assert.Single(result.Search(ExploreFilter.All, "Other city")).Place.Title);
         Assert.Empty(_handler.Requests);
         Assert.True(_service.Select(schedule, date, default, "WALK", true, city: "Tokyo"));
         Assert.False(_service.IsCurrent(result));
@@ -269,10 +274,13 @@ public sealed class DayRouteTests : IDisposable
         _service.Select(_schedule, date, default, "WALK", true, city: "Tokio");
         var result = Assert.IsType<DayNearbyResult>(await _service.LoadNearbyAsync(_schedule, default, gap, false, default));
         var all = result.ForFilter(ExploreFilter.All);
-        Assert.Equal(catalog, all.Select(entry => entry.Place));
-        Assert.Equal(catalog.Where((_, i) => i % 5 < 2), result.ForFilter(ExploreFilter.Food).Select(entry => entry.Place));
-        Assert.Equal(catalog.Where((_, i) => i % 5 == 2), result.ForFilter(ExploreFilter.Tea).Select(entry => entry.Place));
-        Assert.Equal(catalog.Where((_, i) => i % 5 == 3), result.ForFilter(ExploreFilter.Walk).Select(entry => entry.Place));
+        Assert.Equal(502, all.Count);
+        Assert.Equal(catalog, all.Take(500).Select(entry => entry.Place));
+        Assert.Equal(143, all[^2].Place.SuggestedDurationMinutes);
+        Assert.Equal("Other city", all[^1].Place.Title);
+        Assert.Equal(200, result.ForFilter(ExploreFilter.Food).Count);
+        Assert.Equal(102, result.ForFilter(ExploreFilter.Tea).Count);
+        Assert.Equal(100, result.ForFilter(ExploreFilter.Walk).Count);
         Assert.Same(all, result.ForFilter(ExploreFilter.All));
         Assert.Empty(_handler.Requests);
     }

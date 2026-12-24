@@ -110,7 +110,8 @@ internal sealed class DayRouteService(AuthSessionService session, TravelCompanio
             var catalog = await ReadCatalogAsync(key, retry, token);
             if (!Current(key) || token.IsCancellationRequested) return null;
             var grants = CatalogAccess.Active(session, bootstrap.CurrentEntitlements, DateTimeOffset.UtcNow);
-            var places = await Task.Run(() => DayNearby.Rank(catalog, grants, schedule, leg.Origin, path, gap, token, key.City), token);
+            var allJapan = gap is not null && session.CanEditItinerary && !session.IsFreeMapPreview;
+            var places = await Task.Run(() => DayNearby.Rank(catalog, grants, schedule, leg.Origin, path, gap, token, key.City, allJapan), token);
             if (!Current(key) || token.IsCancellationRequested) return null;
             var result = new DayNearbyResult(path is not null, leg.Origin, leg.Destination, key.Date,
                 key.Mode, places, gap, !key.Online, _generation, key.City);

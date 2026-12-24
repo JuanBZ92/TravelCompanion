@@ -5,7 +5,7 @@ using static TravelCompanion.Mobile.Pages.EditorialUi;
 
 namespace TravelCompanion.Mobile.Pages;
 
-internal sealed class DayNearbySheet : Grid
+internal sealed partial class DayNearbySheet : Grid
 {
     private readonly DayMapPanel _map;
     private readonly ScheduleViewModel _model;
@@ -21,6 +21,7 @@ internal sealed class DayNearbySheet : Grid
     private readonly Func<DayNearbyResult, DayNearbyPlace, Task> _add;
     private readonly Action _close;
     private DayNearbyResult? _result;
+    private ContentView? _cards;
     private bool _loading;
 
     internal DayNearbySheet(DayMapPanel map, ScheduleViewModel model, DayNearbySelection selection, Action close,
@@ -50,6 +51,29 @@ internal sealed class DayNearbySheet : Grid
         panel.SetDynamicResource(BackgroundColorProperty, "RevBase");
         this.Add(panel, 0, 1);
         _map.NearbyInvalidated += OnInvalidated;
+        _map.SuggestionsOverlapped += OnSuggestionsOverlapped;
+    }
+
+    private void OnSuggestionsOverlapped(DayNearbyResult result, DayNearbyPlace[] rows, int selected)
+    {
+        if (!Current(result) || _loading) return;
+        CloseMapCards();
+        var list = _body.Children.OfType<CollectionView>().FirstOrDefault();
+        if (list == null) return;
+        _cards = new ContentView();
+        _cards.Content = MapPlaceCards.Create(rows, selected, row => row.Place.Title,
+            row => row.Place.Neighborhood, row => Current(result)
+                ? _map.OpenSuggestionAsync(result, row) : Task.CompletedTask, CloseMapCards);
+        list.IsVisible = false;
+        _body.Add(_cards, 0, 1);
+    }
+
+    private void CloseMapCards()
+    {
+        if (_cards is null) return;
+        _body.Children.Remove(_cards);
+        _cards = null;
+        if (_body.Children.OfType<CollectionView>().FirstOrDefault() is { } list) list.IsVisible = true;
     }
 
     private void OnInvalidated(object? sender, EventArgs e)
@@ -60,6 +84,7 @@ internal sealed class DayNearbySheet : Grid
     internal void Stop()
     {
         _map.NearbyInvalidated -= OnInvalidated;
+        _map.SuggestionsOverlapped -= OnSuggestionsOverlapped;
         _lifetime.Cancel();
         _lifetime.Dispose();
         _result = null;
@@ -94,10 +119,14 @@ internal sealed class DayNearbySheet : Grid
 
     private void Render()
     {
+        _search?.Cancel();
+        SetSearchFocused(false);
+        _cards = null;
         _body.Clear();
         _filters.Clear();
         var result = _result;
-        var title = result?.City is { Length: > 0 } city ? string.Format(TextResource("DayMapInCity"), city)
+        var title = result?.Gap is not null && !_session.IsFreeMapPreview ? TextResource("VisitAcrossJapan")
+            : result?.City is { Length: > 0 } city ? string.Format(TextResource("DayMapInCity"), city)
             : TextResource(result?.AlongRoute == true ? "DayMapNearby" : "DayMapNearbyStop");
         var heading = new VerticalStackLayout { VerticalOptions = LayoutOptions.Center };
 
@@ -147,13 +176,13 @@ internal sealed class DayNearbySheet : Grid
         if (_map.CanRoute)
             _filters.Add(Chip(ModeTitle(_map.Mode) + "  ⌄", () => ChooseModeAsync(result), false));
 
-        var places = result.ForFilter(Selection.Filter);
+        var places = result.Search(Selection.Filter, Selection.Query);
         var summary = ExploreCatalog.CountText(places.Count);
         if (result.Offline) summary += " · " + TextResource("RevNearbyOffline");
-        heading.Add(Text(summary, 13));
+        if (result.Gap is null) heading.Add(Text(summary, 13));
         _map.UpdateSuggestions(places);
         var footer = new VerticalStackLayout { Spacing = 3, Padding = new Thickness(0, 4, 0, 16) };
-        if (places.Count == 0)
+        if (places.Count == 0 && result.Gap is null)
         {
             var reason = result.Places.Count > 0 ? "RevNearbyNoHits"
                 : result.City is not null ? "DayMapCityEmpty" : "RevNearbyNoData";
@@ -164,7 +193,7 @@ internal sealed class DayNearbySheet : Grid
                 ? _model.AddPersonalPlanInGapAsync(emptyGap) : Task.CompletedTask));
         if (result.Places.Count == 0 || result.Offline)
             footer.Add(Button(TextResource("UxRetry"), () => LoadAsync(true)));
-        if (_session.CanUseAssistant)
+        if (TripExtras.For(_session).Assistant && _session.CanUseAssistant)
         {
             var ask = Button(TextResource("RevNearbyAsk"), () => Current(result)
                 ? _model.OpenNearbyAssistantAsync(Selection.Gap) : Task.CompletedTask);
@@ -178,7 +207,7 @@ internal sealed class DayNearbySheet : Grid
             ask.CharacterSpacing = 0;
             footer.Add(ask);
         }
-        if (places.Count == 0)
+        if (places.Count == 0 && result.Gap is null)
         {
             _body.Add(new ScrollView { Content = footer }, 0, 1);
             return;
@@ -189,14 +218,16 @@ internal sealed class DayNearbySheet : Grid
             SelectionMode = SelectionMode.None, ItemsSource = places,
             ItemTemplate = new DataTemplate(() => PlaceRow(result)), Footer = footer
         };
+        if (result.Gap is not null) AddActivitySearch(result, header, list);
         // Restore by place, not index: the eligible list may change while viewing a detail.
         if (Selection.FirstVisiblePlace is { } anchor && places.FirstOrDefault(p => p.Place.Id == anchor) is { } first)
             list.Loaded += (_, _) => list.ScrollTo(first, position: ScrollToPosition.Start, animate: false);
         list.Scrolled += (_, args) =>
         {
             var index = args.FirstVisibleItemIndex;
-            if (list.Parent != _body || index < 0 || index >= places.Count) return;
-            var id = places[index].Place.Id;
+            if (list.Parent != _body || list.ItemsSource is not IReadOnlyList<DayNearbyPlace> current
+                || index < 0 || index >= current.Count) return;
+            var id = current[index].Place.Id;
             if (Selection.FirstVisiblePlace != id) Selection = Selection with { FirstVisiblePlace = id };
         };
         _body.Add(list, 0, 1);
@@ -242,7 +273,8 @@ internal sealed class DayNearbySheet : Grid
                 TextResource(result.AlongRoute ? "RevNearbyDistance" : "RevStopDistance"), meters) : null;
             var filter = entry.Category;
             var category = filter == ExploreFilter.All ? place.Category : TextResource("Explore" + filter);
-            meta.Text = string.Join("  ·  ", new[] { category, distance,
+            var city = result.Gap is null ? null : place.Neighborhood.Split(',')[0].Trim();
+            meta.Text = string.Join("  ·  ", new[] { city, category, distance,
                 place.SuggestedDurationMinutes > 0 ? $"{place.SuggestedDurationMinutes} min" : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
             SemanticProperties.SetDescription(detail, $"{place.Title}. {meta.Text}");
             if (plus is null) return;

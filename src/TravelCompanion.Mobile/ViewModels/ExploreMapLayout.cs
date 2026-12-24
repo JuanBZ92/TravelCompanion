@@ -3,11 +3,11 @@ using TravelCompanion.Shared.Dtos;
 
 namespace TravelCompanion.Mobile.ViewModels;
 
-// Keep identifiers and numbers from the list. Native markers never retain a recommendation or photo.
-internal sealed record ExploreMarker(string Key, decimal Latitude, decimal Longitude, string Number,
+// Native markers never retain a recommendation or photo.
+internal sealed record ExploreMarker(string Key, decimal Latitude, decimal Longitude,
     string Name, bool Locked, bool Saved, bool Active, int Count, bool ShowCaption)
 {
-    public string Label => $"{Number} · {Name}";
+    public string Label => Name;
     public string Caption
     {
         get
@@ -39,12 +39,37 @@ internal readonly record struct ExploreCamera(double Latitude, double Longitude,
     internal ExploreCamera CenterOn(ExplorePlace place) =>
         this with { Latitude = (double)place.Latitude, Longitude = (double)place.Longitude };
 
+    internal bool Overlaps(decimal latitude, decimal longitude, decimal otherLatitude, decimal otherLongitude) =>
+        Math.Abs((double)(latitude - otherLatitude)) <= 32 * LatitudeScale
+        && Math.Abs((double)(longitude - otherLongitude)) <= 32 * Scale;
+
     internal ExploreCamera ShiftForHeader(double height) =>
         this with { Latitude = Latitude + LatitudeScale * height / 2 };
 
     internal bool Contains(ExplorePlace place, double width, double height) =>
         Math.Abs((double)place.Latitude - Latitude) <= LatitudeScale * Math.Max(height / 4, height / 2 - 38)
         && Math.Abs((double)place.Longitude - Longitude) <= Scale * Math.Max(width / 4, width / 2 - 38);
+}
+
+// MapKit and Google have different zoom limits at each location. A second tap after
+// the camera stopped zooming must still reach every place at that position.
+internal sealed class MarkerZoom
+{
+    private (decimal Lat, decimal Lon, double Scale)? _attempt;
+
+    public void Reset() => _attempt = null;
+
+    public ExploreCamera? Next(ExploreCamera camera, decimal latitude, decimal longitude, bool differentLocations)
+    {
+        if (!differentLocations || camera.Scale <= 0 ||
+            _attempt is { } last && last.Lat == latitude && last.Lon == longitude
+                && Math.Abs(last.Scale - camera.Scale) < last.Scale * .05)
+            return null;
+        _attempt = (latitude, longitude, camera.Scale);
+        return new((double)latitude, (double)longitude, camera.Scale / 4);
+    }
+
+    public static int Step(int current, int offset, int count) => (current + count + offset) % count;
 }
 
 internal enum ExploreMapStage { Waiting, Loading, Ready, Failed }
@@ -135,7 +160,7 @@ internal static class ExploreMapLayout
             var place = group.FirstOrDefault(row => row.Key == selectedKey)
                 ?? group.FirstOrDefault(row => !row.Locked) ?? group.First();
             var active = place.Key == selectedKey;
-            markers.Add(new(place.Key, place.Latitude, place.Longitude, place.Index,
+            markers.Add(new(place.Key, place.Latitude, place.Longitude,
                 place.Locked ? lockedTitle : place.Title, place.Locked, !place.Locked && place.Saved, active,
                 group.Count(), !place.Locked && (active || Isolated(place))));
         }
@@ -143,9 +168,5 @@ internal static class ExploreMapLayout
     }
 
     public static ExplorePlace[] Choices(IReadOnlyList<ExplorePlace> places, ExploreMarker marker, ExploreCamera camera) =>
-        places.Where(place => Math.Abs((double)(place.Latitude - marker.Latitude)) <= 32 * camera.LatitudeScale
-            && Math.Abs((double)(place.Longitude - marker.Longitude)) <= 32 * camera.Scale).ToArray();
-
-    public static string Choice(ExplorePlace place, string lockedTitle) =>
-        $"{place.Index} · {(place.Locked ? lockedTitle : place.Title)}";
+        places.Where(place => camera.Overlaps(marker.Latitude, marker.Longitude, place.Latitude, place.Longitude)).ToArray();
 }

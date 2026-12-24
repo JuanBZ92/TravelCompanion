@@ -45,7 +45,8 @@
                             <Label Text="{Binding ScheduleItem.Title}" Style="{StaticResource RevPlace}" />
                             <Label Text="{Binding TransferLabel}" IsVisible="{Binding HasTransfer}" Style="{StaticResource RevData}" />
                         </VerticalStackLayout>
-                        <Grid ColumnDefinitions="*,*" ColumnSpacing="16" RowDefinitions="Auto,Auto" RowSpacing="6">
+                        <Label IsVisible="{Binding IsStay}" Text="{Binding ReservationTimeLabel}" Style="{StaticResource RevRow}" />
+                        <Grid IsVisible="{Binding ShowDayAndTime}" ColumnDefinitions="*,*" ColumnSpacing="16" RowDefinitions="Auto,Auto" RowSpacing="6">
                             <Label Text="{Binding [UxDay], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
                             <Label Grid.Column="1" Text="{Binding [BookingTime], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevLabel}" />
                             <Label Grid.Row="1" Text="{Binding DateLabel}" Style="{StaticResource RevRow}" />
@@ -80,17 +81,17 @@
                             <ImageButton Grid.Column="1" Source="{AppThemeBinding Light=rev_pencil.png, Dark=rev_pencil_night.png}" Command="{Binding LinkDocumentCommand}"
                                          Style="{StaticResource BookingAction}" SemanticProperties.Description="{Binding [UxLinkDocument], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                         </Grid>
-                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="6">
+                        <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="6">
                             <ImageButton Source="{AppThemeBinding Light=rev_ticket.png, Dark=rev_ticket_night.png}" IsEnabled="{Binding CanLinkDocument}"
                                          Command="{Binding DocumentCommand}" Style="{StaticResource BookingAction}" SemanticProperties.Description="{Binding DocumentAction}" />
                             <Label Grid.Row="1" Text="{Binding [BookingDocument], Source={x:Static services:LocalizationResourceManager.Instance}}"
                                    Style="{StaticResource RevData}" HorizontalTextAlignment="Center" />
-                            <ImageButton Grid.Column="1" Source="{AppThemeBinding Light=rev_pencil.png, Dark=rev_pencil_night.png}" IsEnabled="{Binding CanAddMemory}"
+                            <ImageButton Grid.Column="1" Source="{AppThemeBinding Light=rev_pencil.png, Dark=rev_pencil_night.png}" IsVisible="{Binding CanAddMemory}"
                                          Command="{Binding OpenJournalCommand}" Style="{StaticResource BookingAction}"
                                          SemanticProperties.Description="{Binding [UxEditMemory], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                            <Label Grid.Row="1" Grid.Column="1" Text="{Binding [BookingNote], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                            <Label Grid.Row="1" Grid.Column="1" IsVisible="{Binding CanAddMemory}" Text="{Binding [BookingNote], Source={x:Static services:LocalizationResourceManager.Instance}}"
                                    Style="{StaticResource RevData}" HorizontalTextAlignment="Center" />
-                            <ImageButton Grid.Column="2" Source="{AppThemeBinding Light=rev_wallet.png, Dark=rev_wallet_night.png}" IsEnabled="{Binding CanAddMemory}"
+                            <ImageButton Grid.Column="2" Source="{AppThemeBinding Light=rev_wallet.png, Dark=rev_wallet_night.png}" IsEnabled="{Binding CanAddExpense}"
                                          Clicked="OnExpenseClicked" Style="{StaticResource BookingAction}"
                                          SemanticProperties.Description="{Binding [UxAddExpense], Source={x:Static services:LocalizationResourceManager.Instance}}" />
                             <Label Grid.Row="1" Grid.Column="2" Text="{Binding [UxExpense], Source={x:Static services:LocalizationResourceManager.Instance}}"

@@ -44,7 +44,9 @@ internal static class ExploreMapPinIcons
 
     private sealed class PlaceAnnotation : MKAnnotationView
     {
-        private readonly UILabel _number = MakeLabel();
+        private readonly UILabel _symbol = MakeLabel();
+        private readonly UILabel _shackle = MakeLabel();
+        private readonly UILabel _lock = MakeLabel();
         private readonly UILabel _caption = MakeLabel();
         private readonly UILabel _badge = MakeLabel();
         private static readonly UIColor Ink = UIColor.FromRGB(21, 19, 15);
@@ -69,7 +71,14 @@ internal static class ExploreMapPinIcons
             _badge.BackgroundColor = Gold;
             _badge.TextColor = Ink;
             _badge.Font = UIFont.BoldSystemFontOfSize(12) ?? _badge.Font;
-            AddSubviews(_number, _caption, _badge);
+            _symbol.Font = UIFont.BoldSystemFontOfSize(17) ?? _symbol.Font;
+            _symbol.TextColor = Cream;
+            _shackle.Layer.BorderColor = Ink.CGColor;
+            _shackle.Layer.BorderWidth = 2;
+            _shackle.Layer.CornerRadius = 5;
+            _lock.Layer.CornerRadius = 2;
+            _lock.BackgroundColor = Ink;
+            AddSubviews(_symbol, _shackle, _lock, _caption, _badge);
         }
 
         internal void Render(ExploreMarker marker)
@@ -80,14 +89,15 @@ internal static class ExploreMapPinIcons
             ZPriority = SelectedZPriority = marker.Active ? 110 : marker.Locked ? 99 : 100;
             AccessibilityLabel = marker.Label;
             var size = marker.Active ? 40 : 32;
-            _number.Frame = new CGRect((width - size) / 2, (48 - size) / 2, size, size);
-            _number.Text = marker.Number;
-            _number.Font = UIFont.BoldSystemFontOfSize(marker.Number.Length > 2 ? 11 : 13) ?? _number.Font;
-            _number.TextColor = marker.Locked ? Ink : Cream;
-            _number.BackgroundColor = marker.Locked ? UIColor.FromRGB(217, 208, 195) : Ink;
-            _number.Layer.BorderColor = (marker.Active ? Gold : marker.Locked ? Ink : Cream).CGColor;
-            _number.Layer.BorderWidth = marker.Active ? 3 : 2;
-            _number.Layer.CornerRadius = size / 2;
+            _symbol.Frame = new CGRect((width - size) / 2, (48 - size) / 2, size, size);
+            _symbol.Text = marker.Locked ? "" : "✦";
+            _symbol.BackgroundColor = marker.Locked ? UIColor.FromRGB(217, 208, 195) : Ink;
+            _symbol.Layer.BorderColor = (marker.Active ? Gold : marker.Locked ? Ink : Cream).CGColor;
+            _symbol.Layer.BorderWidth = marker.Active ? 3 : 2;
+            _symbol.Layer.CornerRadius = size / 2;
+            _shackle.Hidden = _lock.Hidden = !marker.Locked;
+            _shackle.Frame = new CGRect(width / 2 - 5, 16, 10, 10);
+            _lock.Frame = new CGRect(width / 2 - 7, 23, 14, 9);
             _caption.Frame = new CGRect(0, 44, width, 20);
             _caption.Hidden = !marker.ShowCaption;
             _caption.Text = marker.ShowCaption ? marker.Caption : "";

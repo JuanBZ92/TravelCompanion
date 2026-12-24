@@ -29,8 +29,8 @@ public sealed class ReservationNotifications : ILocalReservationNotifications
             var english = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "en";
             if (Shell.Current is { } shell && await shell.DisplayAlertAsync(
                 english ? "Reservation reminders" : "Recordatorios de reservas",
-                english ? "Allow alarms to receive reminders 3 hours and 45 minutes before. Without this permission Android may delay them."
-                    : "Permití alarmas para recibir avisos 3 horas y 45 minutos antes. Sin este permiso Android puede demorarlos.",
+                english ? "Allow alarms to receive the reminder 90 minutes before your booking, or 30 minutes ahead for late bookings. Otherwise Android may delay it."
+                    : "Permití alarmas para recibir el aviso 90 minutos antes de tu reserva o 30 minutos antes si la registrás tarde. Android puede demorarlo sin ese permiso.",
                 english ? "Settings" : "Configurar", english ? "Later" : "Más tarde"))
             {
                 var intent = new Intent("android.settings.REQUEST_SCHEDULE_EXACT_ALARM",
@@ -114,7 +114,7 @@ public sealed class ReservationNotifications : ILocalReservationNotifications
         lock (Gate)
         {
             var reminder = Read().FirstOrDefault(item => item.Id == id && item.NotifyAtUtc.ToUnixTimeMilliseconds() == at);
-            if (reminder is null || DateTimeOffset.UtcNow > reminder.NotifyAtUtc.AddMinutes(30)) return;
+            if (reminder is null || DateTimeOffset.UtcNow >= reminder.NotifyAtUtc.AddMinutes(30)) return;
             ShowNotification(reminder.Id, reminder.Title, reminder.Body);
         }
     }

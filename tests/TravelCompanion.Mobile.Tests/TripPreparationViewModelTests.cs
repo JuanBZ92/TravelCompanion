@@ -196,6 +196,30 @@ public sealed class TripPreparationViewModelTests
     }
 
     [Fact]
+    public async Task Returning_from_language_change_never_shows_the_previous_offline_notice_during_refresh()
+    {
+        var resources = LocalizationResourceManager.Instance;
+        var previous = resources.CurrentCulture.Name;
+        await using var f = await Fixture.CreateAsync();
+        try
+        {
+            Connectivity.Current.NetworkAccess = NetworkAccess.None;
+            resources.SetCulture("en-US");
+            await f.Today.UpdateOfflineStatusAsync();
+            f.Today.ClearStaleOfflineStatus();
+            Assert.Equal(resources["OfflineNotPrepared"], f.Today.OfflineStatus);
+
+            resources.SetCulture("es");
+            f.Today.ClearStaleOfflineStatus();
+            Assert.False(f.Today.ShowOfflineStatus);
+            await f.Today.UpdateOfflineStatusAsync();
+            Assert.Equal(resources["OfflineNotPrepared"], f.Today.OfflineStatus);
+            Assert.Equal(0, f.Bootstrap.RefreshRequests);
+        }
+        finally { resources.SetCulture(previous); }
+    }
+
+    [Fact]
     public async Task Foreign_manifest_cannot_contribute_a_date_resource_or_download_count_to_either_panel()
     {
         await using var f = await Fixture.CreateAsync();

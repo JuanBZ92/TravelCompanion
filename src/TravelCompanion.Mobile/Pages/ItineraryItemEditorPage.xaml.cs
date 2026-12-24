@@ -42,11 +42,6 @@ public partial class ItineraryItemEditorPage : ContentPage, IQueryAttributable
                 var name = new Label { Style = (Style)Application.Current!.Resources["RevPlace"], Margin = 24 };
                 name.SetBinding(Label.TextProperty, static (ItineraryItemEditorViewModel model) => model.PlaceName);
                 Content = new Grid { Children = { name, new VisitTimeSheet() } };
-                _viewModel.ShowAdvancedForm = () =>
-                {
-                    Content = EditorRoot;
-                    Shell.SetNavBarIsVisible(this, true);
-                };
                 _ = _viewModel.InitializePlaceAsync(recommendation, initialDate, suggestedStartTime);
             }
             else
@@ -63,6 +58,16 @@ public partial class ItineraryItemEditorPage : ContentPage, IQueryAttributable
         {
             MainThread.BeginInvokeOnMainThread(async () => await _viewModel.InitializeExistingAsync(item));
         }
+    }
+
+    protected override bool OnBackButtonPressed()
+    {
+        if (_viewModel.IsPlaceSheet && _viewModel.CanGoBack)
+        {
+            _viewModel.PreviousVisitStep();
+            return true;
+        }
+        return base.OnBackButtonPressed();
     }
 
     private async void OnPlaceTextChanged(object? sender, TextChangedEventArgs e)
@@ -94,6 +99,8 @@ public partial class ItineraryItemEditorPage : ContentPage, IQueryAttributable
 
     private void CheckSheetAccess()
     {
+        if (!_viewModel.IsPlaceSheet && JournalButton.IsVisible != _viewModel.CanOpenJournal)
+            _viewModel.RefreshJournalAccess();
         if (_viewModel.IsPlaceSheet && !_viewModel.PlaceSessionCurrent && !_viewModel.IsBusy)
             _viewModel.CancelCommand.Execute(null);
     }

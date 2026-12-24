@@ -33,6 +33,23 @@ public sealed class TripSearchAndOverviewTests
         Assert.Equal("TodayNoUpcoming", TripDayOverview.TodayMessage([item], item.Date));
     }
     [Fact]
+    public void Empty_arrival_base_suppresses_checkout_as_destination_without_hiding_the_reservation()
+    {
+        var old = Item() with { Type = ReservationType.Lodging, LocationName = "Hotel A" };
+        var transfer = old.Date.AddDays(1);
+        var schedule = new TripScheduleDto(Guid.NewGuid(), "", "Japan", old.Date, transfer.AddDays(2),
+            [old with { EndsOn = transfer }]);
+        var bases = new Dictionary<DateOnly, TodayHotelBaseDto?>();
+        var automatic = TripDayOverview.HotelBase(schedule, transfer, bases);
+        Assert.Equal("Hotel A", automatic?.Name);
+        bases[transfer] = null;
+        Assert.Null(TripDayOverview.HotelBase(schedule, transfer, bases, automatic));
+        Assert.Equal(old.Id, TripDayOverview.Hotel(schedule, transfer)?.Id);
+        bases[transfer] = new("Hotel B", "", null, null, null);
+        Assert.Equal("Hotel B", TripDayOverview.HotelBase(schedule, transfer, bases, automatic)?.Name);
+    }
+
+    [Fact]
     public void Tomorrow_is_inside_trip_and_selects_first_distinct_booking_separately_from_hotel()
     {
         var first = Item(); var later = first with { Id = Guid.NewGuid(), StartsAt = new(12, 0) };

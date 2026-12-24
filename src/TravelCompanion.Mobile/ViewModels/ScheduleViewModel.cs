@@ -67,7 +67,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     private readonly HashSet<Guid> _nearbyVisitPrompts = [];
     private bool _routeOpening;
     private readonly Dictionary<DateOnly, string> _citiesByDate = [];
-    private readonly Dictionary<DateOnly, TodayHotelBaseDto> _hotelsByDate = [];
+    private readonly Dictionary<DateOnly, TodayHotelBaseDto?> _hotelsByDate = [];
     private readonly Dictionary<DateOnly, TodayDto> _todayByDate = [];
     private readonly Dictionary<DateOnly, DayReviewDto> _dayReviewsByDate = [];
     private readonly HashSet<DateOnly> _trackedDayReviews = [];
@@ -99,10 +99,8 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         try
         {
             var version = _sessionService.ContextVersion; var trip = _tripId; var date = _selectedDate;
-            var hotel = _selectedHotelBase;
-            if (hotel is null && _overviewSchedule is { } schedule && TripDayOverview.Hotel(schedule, item.Date) is { } stay)
-                hotel = new(string.IsNullOrWhiteSpace(stay.LocationName) ? stay.Title : stay.LocationName,
-                    stay.Address, stay.ProviderPlaceId, stay.Latitude, stay.Longitude);
+            var hotel = TripDayOverview.HotelBase(_overviewSchedule, item.Date, _hotelsByDate,
+                item.Date == _selectedDate ? _selectedHotelBase : null);
             await Shell.Current.Navigation.PushModalAsync(new RoutePlannerPage(item, hotel, _allItems.ToArray(), _tripTimeZoneId,
                 _sessionService, _apiClient, _locationService,
                 () => version == _sessionService.ContextVersion && trip == _tripId && date == _selectedDate, mode, fromCurrent));
@@ -175,7 +173,13 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     public void RefreshDayConfirmation() => OnPropertyChanged(nameof(ShowDayReview));
     public bool ShowImproveDay => _selectedDate.HasValue && _tripId.HasValue
         && _sessionService.ExperienceMode != ExperienceMode.CuratedPremium;
-    public bool ShowAdaptDay => ShowImproveDay && _selectedDate is { } date
+    public void RefreshAccessShortcuts()
+    {
+        RefreshShortcuts();
+        OnPropertyChanged(nameof(ShowAdaptDay));
+    }
+
+    public bool ShowAdaptDay => ShowAssistant && ShowImproveDay && _selectedDate is { } date
         && _allItems.Any(item => item.Date == date && item.CanAdapt);
     public bool IsSelectedDayLocked => _sessionService.IsFreeMapPreview
         && _tripStartsOn is { } start && _selectedDate is { } date
@@ -196,7 +200,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         && _tripStartsOn.HasValue;
     public void RefreshAccessState()
     {
-        if (_offlineStatus.Length > 0 && !CanShowOfflineStatus) OfflineStatus = string.Empty;
+        ClearStaleOfflineStatus();
         var active = ActiveCatalogGrants();
         if (TodaySections.Any(section => section.Locations.Any(location => !CatalogAccess.Allows(active, location.Recommendation))))
             RebuildSelectedDay();
@@ -884,19 +888,19 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         }
 
         var context = _sessionService.ContextVersion;
-        var cached = await _bootstrapStore.GetCachedAsync(cancellationToken: cancellationToken);
+        var cached = await _bootstrapStore.GetCachedTripAsync(cancellationToken);
         if (!IsCurrentLoad(context, cancellationToken)) return;
         var canShowCached = cached is not null;
         if (canShowCached)
         {
-            ApplyBootstrapSchedule(cached!.Value);
+            ApplyTrip(cached!.Value.Schedule, cached.Value.Recommendations);
             HasLoaded = true;
             _logger.LogInformation(
                 "Schedule usable content available in {ElapsedMs}ms. Source=cache; ForceRefresh={ForceRefresh}.",
                 usableContentStopwatch.Elapsed.TotalMilliseconds,
                 forceRefresh);
             usableContentLogged = true;
-            MarkLastUpdated(cached.SavedAt);
+            MarkLastUpdated(cached.Value.SavedAt);
             StatusMessage = forceRefresh
                 ? "Actualizando itinerario..."
                 : null;
@@ -948,8 +952,8 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             }
             else
             {
-                ApplyBootstrapSchedule(cached.Value);
-                MarkLastUpdated(cached.SavedAt);
+                ApplyTrip(cached.Value.Schedule, cached.Value.Recommendations);
+                MarkLastUpdated(cached.Value.SavedAt);
                 StatusMessage = null;
             }
         }
@@ -997,7 +1001,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             _citiesByDate[today.Date] = today.City;
             DayFilters.FirstOrDefault(item => item.Date == today.Date)?.UpdateCity(today.City);
         }
-        if (includeHotelMetadata && today.HotelBase is not null)
+        if (includeHotelMetadata && today.HotelBase is not null && (!_sessionService.IsBuilder || !_hotelsByDate.ContainsKey(today.Date)))
         {
             _hotelsByDate[today.Date] = today.HotelBase;
         }
@@ -1019,6 +1023,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         foreach (var (date, segment) in TripDayOverview.DayBases(setup))
         {
             _citiesByDate[date] = segment.City;
+            _hotelsByDate[date] = null;
             if (!string.IsNullOrWhiteSpace(segment.HotelName) || !string.IsNullOrWhiteSpace(segment.HotelPlaceId)
                 || !string.IsNullOrWhiteSpace(segment.HotelAddress)
                 || RouteDirectionsUri.HasCoordinates(segment.HotelLatitude, segment.HotelLongitude))
@@ -1051,18 +1056,21 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         RebuildSelectedDay();
     }
 
-    private void ApplyBootstrapSchedule(MobileBootstrapDto bootstrap)
+    private void ApplyBootstrapSchedule(MobileBootstrapDto bootstrap) =>
+        ApplyTrip(bootstrap.Schedule, bootstrap.Recommendations);
+
+    private void ApplyTrip(TripScheduleDto? schedule, IReadOnlyList<RecommendationDto> recommendations)
     {
         _recommendations.Clear();
-        _recommendations.AddRange(bootstrap.Recommendations ?? []);
+        _recommendations.AddRange(recommendations ?? []);
 
-        if (bootstrap.Schedule is null)
+        if (schedule is null)
         {
             ApplyEmptySchedule();
             return;
         }
 
-        ApplySchedule(bootstrap.Schedule);
+        ApplySchedule(schedule);
     }
 
     private void ApplySchedule(TripScheduleDto schedule)
@@ -1118,7 +1126,10 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         RefreshUpcomingActivity();
         NotifyFocusChanged();
         RebuildDayFilters(schedule);
-        RebuildSelectedDay();
+        if (_sessionService.IsBuilder && _builderTripStore.MatchingSetup(schedule.TripId, schedule.Revision) is { } setup)
+            ApplyBuilderDayMetadata(setup);
+        else
+            RebuildSelectedDay();
         stopwatch.Stop();
 
         _logger.LogInformation(
@@ -1233,12 +1244,9 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         if (SelectedDayReview is not null && _trackedDayReviews.Add(selectedDate))
             _ = _analytics.TrackAsync("day_review_viewed", "today", tripId: _tripId);
         _selectedCity = GetCityForDate(selectedDate, _destinationName);
-        _selectedHotelBase = _hotelsByDate.GetValueOrDefault(selectedDate);
-        _selectedHotelBase ??= _today?.Date == selectedDate ? _today.HotelBase : null;
-        if (_selectedHotelBase is null && _overviewSchedule is { } trip && TripDayOverview.Hotel(trip, selectedDate) is { } hotel)
-            _selectedHotelBase = new(string.IsNullOrWhiteSpace(hotel.LocationName) ? hotel.Title : hotel.LocationName,
-                hotel.Address, hotel.ProviderPlaceId, hotel.Latitude, hotel.Longitude);
-        StayTitle = _selectedHotelBase?.Name ?? GetStayTitleForDate(selectedDate);
+        _selectedHotelBase = TripDayOverview.HotelBase(_overviewSchedule, selectedDate, _hotelsByDate,
+            _today?.Date == selectedDate ? _today.HotelBase : null);
+        StayTitle = _selectedHotelBase?.Name;
         SelectedDayFilter?.UpdateStay(StayTitle, CanOpenStayMap);
         OnPropertyChanged(nameof(CanOpenStayMap));
         PreviewMessage = null;
@@ -1694,16 +1702,6 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             : activeStayCity;
     }
 
-    private string? GetStayTitleForDate(DateOnly date)
-    {
-        return _allItems
-            .Where(item => item.Type == ReservationType.Lodging)
-            .Where(item => item.Date <= date && (item.EndsOn is { } checkout ? checkout >= date : item.Date == date))
-            .OrderByDescending(item => item.Date)
-            .Select(item => string.IsNullOrWhiteSpace(item.LocationName) ? item.Title : item.LocationName)
-            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
-    }
-
     private void UpdateTypeFilters()
     {
         // Build filter list first to minimize CollectionChanged events
@@ -2047,6 +2045,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         OnPropertyChanged(nameof(HasFreeTimeShortcut));
         OnPropertyChanged(nameof(SelectedDateLabel));
         OnPropertyChanged(nameof(ShowImproveDay));
+        OnPropertyChanged(nameof(ShowAssistant));
         OnPropertyChanged(nameof(ShowAdaptDay));
         OnPropertyChanged(nameof(ImproveDayLabel));
         OnPropertyChanged(nameof(IsSelectedDayLocked));

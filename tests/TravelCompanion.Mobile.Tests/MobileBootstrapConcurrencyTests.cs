@@ -14,6 +14,57 @@ public sealed class MobileBootstrapConcurrencyTests
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Language_switch_recovers_only_the_same_trip_and_never_its_catalog_or_permissions(bool free)
+    {
+        var f = await Fixture.SeedAsync(free);
+        var id = f.Session.CurrentUserId!.Value;
+        var trip = f.Session.CurrentTripId!.Value;
+        var key = $"mobile-bootstrap-{f.Session.CatalogCachePrefix}auto-trip-{trip}-{id}";
+        await f.Disk.DeleteAsync(key);
+        f.Restart();
+        var other = f.Api.Bootstrap with
+        {
+            Schedule = f.Schedule(3, A),
+            Entitlements = f.Api.Bootstrap.Entitlements with { AccessLevels = [ContentAccessLevel.Subscription] },
+            Recommendations = [new(Guid.NewGuid(), Guid.NewGuid(), "Other language", "Cafe", "Kyoto",
+                "", [], "", 35, 135, 60, null, null, ContentAccessLevel.Free, [], null)]
+        };
+        f.Disk.OtherLanguage[key] = other;
+        var current = await f.Store.GetCachedTripAsync();
+        Assert.Equal(3, current?.Schedule?.Revision);
+        Assert.Equal(A.Id, Assert.Single(current!.Value.Schedule!.Items).Id);
+        Assert.Empty(current.Value.Recommendations);
+        Assert.Null(await f.Store.GetCachedAsync());
+        Assert.Null(f.Store.CurrentEntitlements);
+        Assert.False(f.Store.HasFreshSnapshot());
+        f.Disk.OtherLanguage[key] = other with { Schedule = other.Schedule! with { TripId = Guid.NewGuid() } };
+        Assert.Null(await f.Store.GetCachedTripAsync());
+        f.Disk.OtherLanguage[key] = other with { Entitlements = other.Entitlements with { UserId = Guid.NewGuid() } };
+        Assert.Null(await f.Store.GetCachedTripAsync());
+        f.Disk.OtherLanguage[key] = other;
+        f.Session.TrialRevoked = true;
+        Assert.Null(await f.Store.GetCachedTripAsync());
+    }
+
+    [Theory]
+    [InlineData(1, 3, 3)]
+    [InlineData(4, 3, 4)]
+    [InlineData(3, 3, 3)]
+    public async Task Localized_schedules_use_the_highest_revision_and_prefer_local_on_tie(int local, int other, int expected)
+    {
+        var f = await Fixture.SeedAsync();
+        Assert.True(await f.Store.ReplaceScheduleAsync(f.Schedule(local, A)));
+        var key = $"mobile-bootstrap-auto-trip-{f.Session.CurrentTripId}-{f.Session.CurrentUserId}";
+        f.Disk.OtherLanguage[key] = f.Api.Bootstrap with { Schedule = f.Schedule(other, B) };
+        var chosen = await f.Store.GetCachedTripAsync();
+        Assert.Equal(expected, chosen?.Schedule?.Revision);
+        Assert.Equal(local >= other ? A.Id : B.Id, Assert.Single(chosen!.Value.Schedule!.Items).Id);
+        Assert.Equal(local, (await f.Store.GetCachedAsync())?.Value.Schedule?.Revision);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Consecutive_additions_reach_both_copies_memory_and_observer(bool overlap)

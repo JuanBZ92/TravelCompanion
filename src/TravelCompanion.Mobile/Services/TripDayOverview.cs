@@ -82,6 +82,29 @@ public static class TripDayOverview
     public static ScheduleItemDto? Hotel(TripScheduleDto schedule, DateOnly date) => schedule.Items
         .Where(x => x.Type == ReservationType.Lodging && x.Date <= date && (x.EndsOn ?? x.Date) >= date)
         .OrderByDescending(x => x.Date).ThenBy(x => x.Id).FirstOrDefault();
+    // An explicit empty base on a transfer day takes priority over the departing hotel's checkout.
+    internal static TodayHotelBaseDto? HotelBase(TripScheduleDto? schedule, DateOnly date,
+        IReadOnlyDictionary<DateOnly, TodayHotelBaseDto?> bases, TodayHotelBaseDto? today = null)
+    {
+        if (bases.TryGetValue(date, out var selected)) return selected;
+        if (today is not null) return today;
+        if (schedule is null || Hotel(schedule, date) is not { } stay) return null;
+        return new(string.IsNullOrWhiteSpace(stay.LocationName) ? stay.Title : stay.LocationName,
+            stay.Address, stay.ProviderPlaceId, stay.Latitude, stay.Longitude);
+    }
+
+    internal static async Task<Uri> HotelDirectionsAsync(TodayHotelBaseDto hotel, MobileBootstrapStore bootstrap, AuthSessionService session)
+    {
+        if (hotel.ProviderPlaceId?.Trim().StartsWith("yuku:", StringComparison.OrdinalIgnoreCase) != true)
+            return RouteDirectionsUri.ForHotel(hotel, null);
+
+        // Only the catalog already projected for the active session can supply the external ID.
+        var cached = await bootstrap.GetCachedAsync();
+        var grants = CatalogAccess.Active(session, cached?.Value.Entitlements, DateTimeOffset.UtcNow);
+        return RouteDirectionsUri.ForHotel(hotel, null,
+            id => cached?.Value.Recommendations.FirstOrDefault(place => place.Id == id && CatalogAccess.Allows(grants, place))?.ProviderPlaceId);
+    }
+
     public static IReadOnlyList<Guid> DocumentReservations(TripScheduleDto schedule, DateOnly date) =>
         new[] { FirstPlan(schedule, date), FirstBooking(schedule, date), Hotel(schedule, date) }.OfType<ScheduleItemDto>()
             .Select(item => item.Id).Distinct().ToArray();

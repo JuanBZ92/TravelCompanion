@@ -164,6 +164,76 @@ public sealed class PlaceAutocompleteTests
     }
 
     [Fact]
+    public async Task Paid_activity_prioritizes_day_city_offers_google_on_demand_and_preserves_catalog_on_retry()
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        var local = Museum() with { Neighborhood = "Tokio, Japan" };
+        var other = Museum() with { Neighborhood = "Osaka, Japan", Title = "A Sakura" };
+        Cache(f, local);
+        f.Bootstrap.Value = f.Bootstrap.Value! with { Recommendations = [other, local] };
+        var calls = new List<PlaceAutocompleteRequest>();
+        f.Api.Autocomplete = (_, request, _) =>
+        {
+            calls.Add(request);
+            if (calls.Count == 1) throw new HttpRequestException();
+            return Task.FromResult<IReadOnlyList<PlaceSuggestionDto>>([new("ext", "Sakura Ramen", "Japan")]);
+        };
+        f.Api.PlaceDetails = (_, request, _) =>
+        {
+            Assert.True(request.ForActivity);
+            return Task.FromResult<RecommendationDto?>(Museum() with
+            {
+                Id = Guid.Empty, Title = "Sakura Ramen", Neighborhood = "Japan", Provider = "Google",
+                ProviderPlaceId = "ext", Locality = "Osaka"
+            });
+        };
+        var day = Transfer.AddDays(-1);
+        await f.Editor.InitializeManualAsync(day, "night");
+        f.Editor.LocationName = "sakura";
+        await f.Editor.SearchPlaceSuggestionsAsync();
+        Assert.Empty(calls);
+        Assert.True(f.Editor.CanRequestGoogle);
+        Assert.Equal([local.Id, other.Id], f.Editor.PlaceSuggestions.Select(item => item.RecommendationId!.Value));
+        await f.Editor.RequestGoogleCommand.ExecuteAsync(null);
+        Assert.True(f.Editor.HasPlaceSearchMessage);
+        Assert.True(f.Editor.CanRequestGoogle);
+        Assert.Equal(2, f.Editor.PlaceSuggestions.Count);
+        await f.Editor.RequestGoogleCommand.ExecuteAsync(null);
+        Assert.Equal(2, calls.Count);
+        Assert.All(calls, request => Assert.True(request.GoogleOnly && request.AllJapan));
+        Assert.Equal(3, f.Editor.PlaceSuggestions.Count);
+        await f.Editor.SelectPlaceAsync(f.Editor.PlaceSuggestions.Last());
+        await f.Editor.SaveCommand.ExecuteAsync(null);
+        var saved = Assert.Single(f.Writes).Request;
+        Assert.Equal(("ext", "Osaka", day, "night"), (saved.GooglePlaceId, saved.City, saved.Date, saved.PeriodKey));
+        Assert.Equal("Tokyo", f.Setup.Segments.First().City);
+    }
+
+    [Fact]
+    public async Task Free_activity_can_match_city_aliases_but_never_uses_hotel_google_access()
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        await f.Session.SaveAsync(new(Guid.NewGuid(), "free@example.invalid", "Free", false, "local", f.Setup.TripId,
+            AccessMode: SessionAccessMode.FreeMapPreview, ExperienceMode: ExperienceMode.FreePreview,
+            Capabilities: new(false, true, true, false, false),
+            TrialAccess: new(true, TrialAccessState.Editing, null, null, 2, 0, "USD", null)
+                { FreePolicy = FreeAccessPolicy.PersistentFree }));
+        Cache(f, Museum() with { Neighborhood = "Tokio, Japan" });
+        var calls = 0;
+        f.Api.Autocomplete = (_, _, _) => { calls++; throw new HttpRequestException(); };
+        await f.Editor.InitializeManualAsync(Transfer.AddDays(-2), "morning");
+        f.Editor.LocationName = "sakura";
+        await f.Editor.SearchPlaceSuggestionsAsync();
+        Assert.Single(f.Editor.PlaceSuggestions);
+        Assert.False(f.Editor.CanRequestGoogle);
+        f.Editor.LocationName = "unlisted";
+        await f.Editor.SearchPlaceSuggestionsAsync();
+        Assert.Empty(f.Editor.PlaceSuggestions);
+        Assert.False(f.Editor.CanRequestGoogle);
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
     public async Task External_duplicates_keep_the_first_city_and_only_the_selected_place_requests_details()
     {
         using var f = await ItineraryEditorFixture.CreateAsync();

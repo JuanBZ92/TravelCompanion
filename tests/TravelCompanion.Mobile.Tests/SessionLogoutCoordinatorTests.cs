@@ -87,6 +87,22 @@ public sealed class SessionLogoutCoordinatorTests
         public void ResetForNewSession() => reset();
     }
 
+    [Fact]
+    public async Task Permission_revoked_after_scheduling_cancels_the_previous_snapshot()
+    {
+        using var f = new Fixture();
+        await f.Session.SaveAsync(f.A);
+        f.Reminders.Start();
+        await f.Api.NotifyItineraryChangedAsync();
+        Assert.Equal("A", f.Replacements.Last());
+        f.PermissionGranted = false;
+        await f.Api.NotifyItineraryChangedAsync();
+        Assert.Equal("", f.Replacements.Last());
+        f.PermissionGranted = true;
+        await f.Api.NotifyItineraryChangedAsync();
+        Assert.Equal("A", f.Replacements.Last());
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -345,10 +361,11 @@ public sealed class SessionLogoutCoordinatorTests
             Assert.False(Release.Task.IsCompleted);
         }
 
+        public bool PermissionGranted { get; set; } = true;
         public async Task<bool> RequestPermissionAsync()
         {
             if (BeforePermission is not null) await BeforePermission();
-            return true;
+            return PermissionGranted;
         }
         public Task ReplaceAsync(IReadOnlyList<ReservationReminderDto> reminders)
         {

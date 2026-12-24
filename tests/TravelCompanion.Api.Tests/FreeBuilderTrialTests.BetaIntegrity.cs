@@ -45,9 +45,9 @@ public sealed partial class FreeBuilderTrialTests
         Assert.Equal(results[0].Id, results[1].Id);
         var schedule = await ReadBetaScheduleAsync(client);
         Assert.Equal(setup.Revision + 1, schedule.Revision);
-        Assert.Equal(results[0].Id, Assert.Single(schedule.Items).Id);
+        Assert.Equal(results[0].Id, Assert.Single(schedule.Items, x => x.Type != ReservationType.Lodging).Id);
         await using var verify = database.Open();
-        var row = await verify.Reservations.SingleAsync();
+        var row = await verify.Reservations.SingleAsync(x => x.Type != ReservationType.Lodging);
         Assert.Equal(results[0].Id, row.Id);
         Assert.Equal(setup.TripId, row.TripId);
         Assert.Equal(dinner.Title, row.Title);
@@ -89,11 +89,11 @@ public sealed partial class FreeBuilderTrialTests
             cancelled.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
                 first.PostAsJsonAsync(ItemsPath, dinner, JsonOptions, cancelled.Token));
-            Assert.Empty((await ReadBetaScheduleAsync(first)).Items);
+            Assert.Equal(ReservationType.Lodging, Assert.Single((await ReadBetaScheduleAsync(first)).Items).Type);
             using var lost = await first.PostAsJsonAsync(ItemsPath, dinner, JsonOptions);
             lost.EnsureSuccessStatusCode();
         }
-        var saved = await db.Reservations.AsNoTracking().SingleAsync();
+        var saved = await db.Reservations.AsNoTracking().SingleAsync(x => x.Type != ReservationType.Lodging);
         var trip = saved.TripId;
         using var second = factory.CreateClient();
         await SignInBetaAsync(second, config, "V7");
@@ -122,7 +122,7 @@ public sealed partial class FreeBuilderTrialTests
             selection with { SelectedStopIds = [plan.Days[1].Stops[0].Id] }, JsonOptions);
         Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
         Assert.Equal(3, (await ReadBetaScheduleAsync(third)).Revision);
-        Assert.Equal(2, await db.Reservations.CountAsync());
+        Assert.Equal(2, await db.Reservations.CountAsync(x => x.Type != ReservationType.Lodging));
         Assert.Equal(1, await db.PlanningApplicationReceipts.CountAsync());
         Assert.Equal(1, (await db.AssistantDailyUsages.AsNoTracking().SingleAsync()).SuccessfulRequests);
     }
@@ -173,7 +173,7 @@ public sealed partial class FreeBuilderTrialTests
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
         var fresh = await ReadBetaScheduleAsync(planner);
         Assert.Equal(3, fresh.Revision);
-        Assert.Equal(moved.StartsAt, Assert.Single(fresh.Items).StartsAt);
+        Assert.Equal(moved.StartsAt, Assert.Single(fresh.Items, x => x.Type != ReservationType.Lodging).StartsAt);
         var updated = await GenerateBetaWeekAsync(planner, request with
         {
             OperationId = Guid.NewGuid(), ExpectedRevision = fresh.Revision
@@ -249,7 +249,7 @@ public sealed partial class FreeBuilderTrialTests
         using var write = await first.PostAsJsonAsync(ItemsPath,
             BetaEvents(request, 7)[0] with { ExpectedRevision = 1 }, JsonOptions);
         Assert.Contains(write.StatusCode, new[] { HttpStatusCode.Forbidden, HttpStatusCode.Unauthorized });
-        Assert.Empty(await db.Reservations.ToListAsync());
+        Assert.False(await db.Reservations.AnyAsync(x => x.Type != ReservationType.Lodging));
         Assert.Empty(await db.PlanningApplicationReceipts.ToListAsync());
         Assert.All(await db.Trips.AsNoTracking().ToListAsync(), t => Assert.Equal(1, t.PlanRevision));
         Assert.Equal(otherTrip.TripId, (await ReadBetaScheduleAsync(control)).TripId);

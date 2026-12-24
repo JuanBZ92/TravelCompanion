@@ -350,7 +350,7 @@
   <data name="ItemRefreshFailed" xml:space="preserve"><value>No se pudo actualizar el itinerario. Comprueba tu conexión y vuelve a abrir el editor.</value></data>
   <data name="ItemLoadFailed" xml:space="preserve"><value>No se pudo cargar el itinerario. Vuelve a abrir el editor para reintentar.</value></data>
   <data name="ItemEditingUnavailable" xml:space="preserve"><value>No puedes editar este viaje. Vuelve a abrir el itinerario para comprobar tu acceso.</value></data>
-  <data name="ItemReminderHint" xml:space="preserve"><value>Recibirás un aviso 3 horas antes y otro 45 minutos antes. En vuelos y check-in también 24 horas antes. Requiere permiso de notificaciones.</value></data>
+  <data name="ItemReminderHint" xml:space="preserve"><value>Un aviso 90 minutos antes de la reserva. Si ya pasó ese plazo, 30 minutos antes si aún hay tiempo. Requiere permiso de notificaciones.</value></data>
   <data name="ItemTimeZone" xml:space="preserve"><value>Zona horaria del plan · {0}</value></data>
   <data name="ItemTypeEvent" xml:space="preserve"><value>Evento</value></data>
   <data name="ItemTypeLodging" xml:space="preserve"><value>Hospedaje</value></data>
@@ -408,7 +408,7 @@ A tu manera.</value></data>
   <data name="OfflineIncomplete" xml:space="preserve"><value>Descarga incompleta. Se conserva la última copia disponible.</value></data>
   <data name="OfflineUpdate" xml:space="preserve"><value>Actualización disponible</value></data>
   <data name="OfflineNotPrepared" xml:space="preserve"><value>Prepara tu viaje para consultarlo sin conexión.</value></data>
-  <data name="OfflineScope" xml:space="preserve"><value>Incluye itinerario, lugares y archivos descargados. Asistente, mapas externos y rutas requieren conexión.</value></data>
+  <data name="OfflineScope" xml:space="preserve"><value>Incluye itinerario, lugares y archivos descargados. Los mapas externos y las rutas requieren conexión.</value></data>
   <data name="DownloadTrip" xml:space="preserve"><value>Guardar para usar sin conexión</value></data>
   <data name="LocalDocuments" xml:space="preserve"><value>Archivos de este dispositivo</value></data>
   <data name="LocalDocumentsNotice" xml:space="preserve"><value>Guardado solo en este dispositivo. Conserva el original; no se recupera al reinstalar.</value></data>
@@ -1376,4 +1376,33 @@ A tu manera.</value></data>
   <data name="RevAccountDetails" xml:space="preserve"><value>Datos de la cuenta</value></data>
   <data name="RevAccountSettings" xml:space="preserve"><value>Más opciones</value></data>
   <data name="RevAccountSignOutError" xml:space="preserve"><value>No pudimos cerrar la sesión. Inténtalo de nuevo.</value></data>
+  <data name="SetupHotelCheckIn" xml:space="preserve"><value>Hora de entrada</value></data>
+  <data name="RevExpenses" xml:space="preserve"><value>Gastos</value></data>
+  <data name="VisitWhichDay" xml:space="preserve"><value>¿Qué día te viene bien?</value></data>
+  <data name="VisitWhichPeriod" xml:space="preserve"><value>¿En qué momento?</value></data>
+  <data name="VisitWhichTime" xml:space="preserve"><value>¿A qué hora?</value></data>
+  <data name="VisitWhichBooking" xml:space="preserve"><value>¿Ya tenés reserva?</value></data>
+  <data name="VisitReview" xml:space="preserve"><value>Revisá tu visita</value></data>
+  <data name="VisitEveryDay" xml:space="preserve"><value>Ver todos los días</value></data>
+  <data name="VisitSuggested" xml:space="preserve"><value>Sugerido</value></data>
+  <data name="VisitNoFixedTime" xml:space="preserve"><value>Sin hora fija</value></data>
+  <data name="VisitCustomTime" xml:space="preserve"><value>Elegir otra hora</value></data>
+  <data name="VisitWithBooking" xml:space="preserve"><value>Con reserva</value></data>
+  <data name="VisitWithoutBooking" xml:space="preserve"><value>Sin reserva</value></data>
+  <data name="VisitConfirm" xml:space="preserve"><value>Confirmar</value></data>
+  <data name="VisitExactRequired" xml:space="preserve"><value>Elegí la hora de tu reserva.</value></data>
+  <data name="VisitNoSuggestions" xml:space="preserve"><value>No hay horarios sugeridos para este momento.</value></data>
+  <data name="VisitOnlyUpcoming" xml:space="preserve"><value>Elegí un día del viaje que todavía no haya pasado.</value></data>
+  <data name="VisitGoogleAction" xml:space="preserve"><value>Buscar en Google Maps</value></data>
+  <data name="SetupHotelCheckInRequired" xml:space="preserve"><value>Elegí la hora de entrada o desactivá esa opción.</value></data>
+  <data name="TripSearchWithoutMemories" xml:space="preserve"><value>Reserva, documento o fecha…</value></data>
+  <data name="PassExpiryOnly" xml:space="preserve"><value>Acceso hasta el {0:g}.</value></data>
+  <data name="SetupSelectAvailableCity" xml:space="preserve"><value>Elegí un destino disponible en la lista.</value></data>
+  <data name="SetupDestinationUnavailable" xml:space="preserve"><value>No se pudieron cargar los destinos.</value></data>
+  <data name="SetupNoDestinations" xml:space="preserve"><value>No hay destinos disponibles con tu acceso actual.</value></data>
+  <data name="SetupNoMatch" xml:space="preserve"><value>No hay destinos que coincidan.</value></data>
+  <data name="SetupFindDestination" xml:space="preserve"><value>Buscar ciudad, pueblo o distrito</value></data>
+  <data name="SetupDestinationTitle" xml:space="preserve"><value>Elegí un destino</value></data>
+  <data name="VisitAcrossJapan" xml:space="preserve"><value>Todo Japón</value></data>
+  <data name="SetupChooseTime" xml:space="preserve"><value>Elegí la hora</value></data>
 </root>

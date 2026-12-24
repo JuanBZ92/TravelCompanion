@@ -23,6 +23,12 @@ public sealed class BuilderTripStore(
         sessionService.AccessMode == TravelCompanion.Shared.SessionAccessMode.Builder && setup.TrialAccess?.IsTrial == true
             ? setup with { TrialAccess = null } : setup;
 
+    // A confirmed edit can update an already visible agenda before the next page load.
+    internal BuilderTripSetupDto? MatchingSetup(Guid tripId, int revision) =>
+        sessionService.HasSession && sessionService.HasKnownValidAccess && sessionService.CurrentTripId == tripId
+        && _contextVersion == sessionService.ContextVersion && _current is { IsConfigured: true } setup
+        && setup.TripId == tripId && setup.Revision == revision ? ForCurrentAccess(setup) : null;
+
     // Appearance must not trigger a network refresh or overwrite the editor's copy.
     internal async Task<BuilderTripSetupDto?> GetLocalSetupAsync()
     {

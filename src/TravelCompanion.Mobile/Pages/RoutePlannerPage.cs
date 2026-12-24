@@ -28,10 +28,13 @@ public sealed class RoutePlannerPage : TripScopedPage
                 return await api.GetItineraryRouteAsync(token, destination.Id, request, ct);
             }, initialMode, fromCurrent);
         BindingContext = model;
-        BackgroundColor = EditorialUi.Paper; SafeAreaEdges = SafeAreaEdges.All;
+        SetDynamicResource(BackgroundColorProperty, "RevBase");
+        SafeAreaEdges = SafeAreaEdges.All;
         var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(new GridLength(48))], Padding = new Thickness(24, 12) };
         header.Add(EditorialUi.Heading(Text("Title")));
-        header.Add(EditorialUi.Icon("action_close.svg", EditorialUi.TextResource("UxClose"), () => Navigation.PopModalAsync()), 1);
+        var close = EditorialUi.Icon("rev_close.png", EditorialUi.TextResource("UxClose"), () => Navigation.PopModalAsync());
+        close.SetAppTheme<ImageSource>(ImageButton.SourceProperty, "rev_close.png", "rev_close_night.png");
+        header.Add(close, 1);
         var body = new VerticalStackLayout { Padding = new Thickness(24, 8, 24, 24), Spacing = 16 };
         var destinationContent = new VerticalStackLayout { Spacing = 8 };
         destinationContent.Add(EditorialUi.Text(Text("Destination"), 13));
@@ -47,30 +50,23 @@ public sealed class RoutePlannerPage : TripScopedPage
         }));
         body.Add(EditorialUi.Card(destinationContent));
         body.Add(EditorialUi.Text(Text("Origin"), 13));
-        var origin = new Picker { ItemsSource = model.Origins.ToList(), MinimumHeightRequest = 48, TextColor = EditorialUi.Ink, Title = Text("Origin") };
+        var origin = new Picker { ItemsSource = model.Origins.ToList(), MinimumHeightRequest = 48, Title = Text("Origin") };
         origin.SetBinding(Picker.SelectedItemProperty, nameof(model.SelectedOrigin));
         SemanticProperties.SetDescription(origin, Text("Origin"));
         body.Add(origin);
         body.Add(EditorialUi.Text(Text("Mode"), 13));
         var modes = new FlexLayout { Direction = FlexDirection.Row, Wrap = FlexWrap.Wrap, JustifyContent = FlexJustify.Start };
-        foreach (var (value, key, icon) in new[] { ("WALK", "UXAuditRouteWalk", "route_walk.svg"), ("TRANSIT", "UXAuditRouteTransit", "route_bus.svg"), ("DRIVE", "UXAuditRouteDrive", "route_car.svg") })
+        foreach (var (value, key) in new[] { ("WALK", "UXAuditRouteWalk"), ("TRANSIT", "UXAuditRouteTransit"), ("DRIVE", "UXAuditRouteDrive") })
         {
             var button = EditorialUi.Button(EditorialUi.TextResource(key), () => { model.Mode = value; return Task.CompletedTask; });
-            button.ImageSource = icon; button.Margin = new Thickness(0, 0, 8, 8); button.BorderWidth = 1; button.BorderColor = EditorialUi.Line;
-            void SetSelected()
-            {
-                var selected = model.Mode == value;
-                button.BackgroundColor = selected ? EditorialUi.Paper : EditorialUi.Surface;
-                button.BorderColor = selected ? EditorialUi.Gold : EditorialUi.Line;
-                button.TextColor = EditorialUi.Ink;
-                button.Text = (selected ? "✓ " : "") + EditorialUi.TextResource(key);
-            }
+            button.Margin = new Thickness(0, 0, 8, 8);
+            void SetSelected() => EditorialUi.SetSegmentSelected(button, model.Mode == value);
             SetSelected(); model.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(model.Mode)) SetSelected(); };
             modes.Add(button);
         }
         body.Add(modes);
         body.Add(EditorialUi.Text(Text("Margin"), 13));
-        var margin = new Picker { ItemsSource = model.Margins.Select(value => $"{value} min").ToList(), SelectedIndex = model.Margins.ToList().IndexOf(model.Margin), MinimumHeightRequest = 48, TextColor = EditorialUi.Ink, Title = Text("Margin") };
+        var margin = new Picker { ItemsSource = model.Margins.Select(value => $"{value} min").ToList(), SelectedIndex = model.Margins.ToList().IndexOf(model.Margin), MinimumHeightRequest = 48, Title = Text("Margin") };
         SemanticProperties.SetDescription(margin, Text("Margin"));
         margin.SelectedIndexChanged += (_, _) => { if (margin.SelectedIndex >= 0) model.Margin = model.Margins[margin.SelectedIndex]; };
         body.Add(margin);
@@ -78,15 +74,17 @@ public sealed class RoutePlannerPage : TripScopedPage
         result.SetBinding(IsVisibleProperty, nameof(model.HasResult));
         var originSummary = EditorialUi.Text("", 14); originSummary.SetBinding(Label.TextProperty, nameof(model.OriginSummary)); result.Add(originSummary);
         var duration = EditorialUi.Heading("", 24, SemanticHeadingLevel.Level2); duration.SetBinding(Label.TextProperty, nameof(model.Duration)); result.Add(duration);
-        var departure = EditorialUi.Text("", 18); departure.TextColor = EditorialUi.Ink; departure.SetBinding(Label.TextProperty, nameof(model.Departure)); result.Add(departure);
+        var departure = EditorialUi.Text("", 18); departure.SetDynamicResource(Label.TextColorProperty, "RevInk"); departure.SetBinding(Label.TextProperty, nameof(model.Departure)); result.Add(departure);
         var marginSummary = EditorialUi.Text("", 13); marginSummary.SetBinding(Label.TextProperty, nameof(model.MarginSummary)); result.Add(marginSummary);
         var resultCard = EditorialUi.Card(result);
         resultCard.SetBinding(IsVisibleProperty, nameof(model.HasResult)); body.Add(resultCard);
-        var progress = new ActivityIndicator { Color = EditorialUi.Accent };
+        var progress = new ActivityIndicator();
+        progress.SetDynamicResource(ActivityIndicator.ColorProperty, "RevAccent");
         progress.SetBinding(ActivityIndicator.IsRunningProperty, nameof(model.Busy)); progress.SetBinding(IsVisibleProperty, nameof(model.Busy)); body.Add(progress);
         var status = EditorialUi.Text("", 14); status.SetBinding(Label.TextProperty, nameof(model.Status)); body.Add(status);
         body.Add(EditorialUi.Text(Text("Disclaimer"), 13));
-        var actions = new VerticalStackLayout { Padding = new Thickness(24, 12, 24, 16), Spacing = 8, BackgroundColor = EditorialUi.Surface };
+        var actions = new VerticalStackLayout { Padding = new Thickness(24, 12, 24, 16), Spacing = 8 };
+        actions.SetDynamicResource(BackgroundColorProperty, "RevCard");
         var calculate = EditorialUi.Button(Text("Calculate"), model.EstimateAsync, primary: true);
         calculate.SetBinding(IsEnabledProperty, nameof(model.CanEstimate)); actions.Add(calculate);
         actions.Add(EditorialUi.Button(Text("Maps"), async () => {

@@ -28,6 +28,7 @@ public sealed partial class DayMapPanel
     private DayNearbyResult? _shown;
     private IReadOnlyList<DayMapMarker>? _routeBounds;
     public event EventHandler? NearbyInvalidated;
+    internal event Action<DayNearbyResult, DayNearbyPlace[], int>? SuggestionsOverlapped;
     public string Mode { get; private set; } = "WALK";
     internal bool CanRoute => CompatibleMap && _active && IsCurrent && _sessions.CanCalculateRoutes
         && Connectivity.Current.NetworkAccess == NetworkAccess.Internet && CurrentLeg()?.Leg.CanDraw == true;
@@ -53,7 +54,8 @@ public sealed partial class DayMapPanel
                         ? null : result.Places.ToHashSet(ReferenceEqualityComparer.Instance);
                     foreach (var entry in entries)
                     {
-                        if (allowed != null && !allowed.Contains(entry)) continue;
+                        if (allowed != null && !allowed.Contains(entry)
+                            || !RouteDirectionsUri.HasCoordinates(entry.Place.Latitude, entry.Place.Longitude)) continue;
                         var pin = new NearbyMapPin(entry);
                         pin.MarkerClicked += OnSuggestionTapped;
                         _map.Pins.Add(pin);
@@ -78,6 +80,18 @@ public sealed partial class DayMapPanel
         _choosing = true;
         try
         {
+            var camera = CurrentCamera();
+            var place = pin.Entry.Place;
+            var rows = _map.Pins.OfType<NearbyMapPin>().Select(p => p.Entry)
+                .Where(entry => camera.Overlaps(place.Latitude, place.Longitude, entry.Place.Latitude, entry.Place.Longitude))
+                .ToArray();
+            var separate = rows.Any(row => row.Place.Latitude != place.Latitude || row.Place.Longitude != place.Longitude);
+            if (ZoomToSeparate(camera, place.Latitude, place.Longitude, separate)) return;
+            if (rows.Length > 1)
+            {
+                SuggestionsOverlapped?.Invoke(shown, rows, Array.IndexOf(rows, pin.Entry));
+                return;
+            }
             await OpenSuggestionAsync(shown, pin.Entry);
         }
         catch (OperationCanceledException) { }
@@ -89,6 +103,7 @@ public sealed partial class DayMapPanel
     internal Task OpenSuggestionAsync(DayNearbyResult result, DayNearbyPlace entry)
     {
         if (!IsNearbyCurrent(result) || !result.Places.Contains(entry)) return Task.CompletedTask;
+        SaveReturnFrame();
         var args = new ShellNavigationQueryParameters
         {
             ["Recommendation"] = entry.Place, ["IsUnlocked"] = true, ["VisitDate"] = result.Date
@@ -107,6 +122,7 @@ public sealed partial class DayMapPanel
     public void SetSheetOpen(bool open)
     {
         if (open == _sheetOpen) return;
+        CloseOverlap();
         _sheetOpen = open;
         _surface.IsVisible = !open;
         _cards.IsVisible = !open && _stops.Count != 0;
@@ -135,15 +151,33 @@ public sealed partial class DayMapPanel
             _accessTimer.Interval = TimeSpan.FromSeconds(1);
             _accessTimer.Tick += OnAccessTick;
             _accessTimer.Start();
-            _activeWindow = Window;
-            if (_activeWindow is not null) _activeWindow.Resumed += OnAccessTick;
+            ObserveWindow();
         }
         SyncRoute();
     }
 
+    private void ObserveWindow()
+    {
+        if (ReferenceEquals(_activeWindow, Window)) return;
+        if (_activeWindow is not null) _activeWindow.Resumed -= OnResumed;
+        _activeWindow = Window;
+        if (_activeWindow is not null) _activeWindow.Resumed += OnResumed;
+    }
+
+    private void OnResumed(object? sender, EventArgs e) => Dispatcher.Dispatch(() =>
+    {
+        if (!_active || !IsLoaded || sender != _activeWindow) return;
+        Refresh();
+        CheckRoute();
+    });
+
     public void Deactivate()
     {
         _active = false;
+        CloseOverlap();
+#if !WINDOWS
+        _markerZoom.Reset();
+#endif
         _ready.TrySetResult(false);
         if (_accessTimer is not null)
         {
@@ -151,7 +185,7 @@ public sealed partial class DayMapPanel
             _accessTimer.Tick -= OnAccessTick;
             _accessTimer = null;
         }
-        if (_activeWindow is not null) _activeWindow.Resumed -= OnAccessTick;
+        if (_activeWindow is not null) _activeWindow.Resumed -= OnResumed;
         _activeWindow = null;
         _gap = null;
         _shown = null;
@@ -165,7 +199,7 @@ public sealed partial class DayMapPanel
     private void CheckRoute()
     {
         if (!_active || !IsLoaded) return;
-        if (!IsCurrent && _stops.Count > 0) Refresh();
+        if (!IsCurrent && (_stops.Count > 0 || _fallback.Count > 0 || _shown != null)) Refresh();
         else SyncRoute();
         if (_shown is not null && !IsNearbyCurrent(_shown))
         {
@@ -174,20 +208,15 @@ public sealed partial class DayMapPanel
         }
     }
 
-    private DayStop? ActiveGapOrigin()
-    {
-        if (_gap is null || _model?.NearbySchedule is not { } schedule) return null;
-        if (!_model.Agenda.Any(row => row.Gap == _gap)) { _gap = null; return null; }
-        return DayLeg.Select(_stops, _selected, _gap, schedule.TimeZoneId).Origin;
-    }
-
     private (TripScheduleDto Schedule, DateOnly Date, DayLeg Leg, string City)? CurrentLeg()
     {
         if (!_active || !IsCurrent || _model?.NearbySchedule is not { } schedule
             || _model.SelectedDayFilter is not { IsLocked: false } day
             || _stops.Count > 0 && !ReferenceEquals(_stops, _model.DayStops)) return null;
-        if (_gap is not null && !_model.Agenda.Any(row => row.Gap == _gap)) _gap = null;
-        return (schedule, day.Date, DayLeg.Select(_stops, _selected, _gap, schedule.TimeZoneId), day.City);
+        if (_gap is not null && !ScheduleViewModel.ContainsPeriod(_model.Agenda, _gap)) _gap = null;
+        // Adding to a period searches the entire catalog. Only explicitly nearby exploration needs a route.
+        var leg = _gap is null ? DayLeg.Select(_stops, _selected, null, schedule.TimeZoneId) : default;
+        return (schedule, day.Date, leg, day.City);
     }
 
     private void SyncRoute(bool notify = true, bool retry = false)
@@ -222,9 +251,8 @@ public sealed partial class DayMapPanel
         catch (OperationCanceledException) { return null; }
         if (gap is not null)
         {
-            if (_model?.Agenda.Any(row => row.Gap == gap) != true) return null;
+            if (_model is null || !ScheduleViewModel.ContainsPeriod(_model.Agenda, gap)) return null;
             _gap = gap;
-            if (ActiveGapOrigin() is { } stop) Select(stop, fromGap: true);
         }
         else _gap = null;
         SyncRoute(notify: false, retry: retry);
@@ -239,6 +267,9 @@ public sealed partial class DayMapPanel
     {
         if (_routeBounds is null) return;
         _routeBounds = null;
+#if !WINDOWS
+        UpdateMapVisibility();
+#endif
 #if ANDROID
         try
         {

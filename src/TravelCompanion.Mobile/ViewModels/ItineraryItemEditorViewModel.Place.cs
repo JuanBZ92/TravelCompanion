@@ -1,5 +1,4 @@
 using CommunityToolkit.Mvvm.Input;
-using TravelCompanion.Mobile.Pages;
 using TravelCompanion.Mobile.Services;
 using TravelCompanion.Shared;
 using TravelCompanion.Shared.Dtos;
@@ -28,7 +27,6 @@ public sealed partial class ItineraryItemEditorViewModel
 
     public bool IsPlaceSheet { get; private set; }
     internal Action? DismissSheet { get; set; }
-    internal Action? ShowAdvancedForm { get; set; }
     internal bool PlaceSessionCurrent => !_closed && sessionService.CanEditItinerary && !sessionService.MustChangePassword
         && !sessionService.RequiresTripSetup && sessionService.CurrentTripId.HasValue
         && sessionService.ContextVersion == _sheetVersion && sessionService.SyncScope == _scope
@@ -39,8 +37,8 @@ public sealed partial class ItineraryItemEditorViewModel
     public IReadOnlyList<VisitSlot> Slots => _slots;
     public bool NoSlots => _sheetSchedule is not null && _slots.Count == 0;
     public bool CanChooseTime => _sheetSchedule is not null && _attempt is null && !_freeDaysElapsed;
-    public bool ShowTimeFields => CanChooseTime && _customTime;
-    public bool CanKeepPlace => _recommendation is { } place && place.Id != Guid.Empty && _attempt is null;
+    public bool ShowTimeFields => CanChooseTime && Step == VisitStep.Time && _customTime;
+    public bool CanKeepPlace => _freeDaysElapsed && _recommendation is { } place && place.Id != Guid.Empty && _attempt is null;
     public bool ShowRetry => _sheetSchedule is null || _attempt is not null;
     public string PickedDay => Date.ToString("dddd d MMM", LocalizationResourceManager.Instance.CurrentCulture);
     public string PlaceName => _recommendation?.Title ?? "";
@@ -61,7 +59,7 @@ public sealed partial class ItineraryItemEditorViewModel
             if (!PlaceSessionCurrent) { ErrorMessage = Text("ItemEditingUnavailable"); return; }
             await InitializeAsync(recommendation, date, time);
             if (ct.IsCancellationRequested || !PlaceSessionCurrent) return;
-            UseExactTime = true;
+            UseExactTime = false;
             OnPropertyChanged(nameof(PlaceName));
             OnPropertyChanged(nameof(QuickSummary));
             OnPropertyChanged(nameof(CanKeepPlace));
@@ -83,22 +81,22 @@ public sealed partial class ItineraryItemEditorViewModel
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(Now, zone).DateTime);
         var last = sessionService.IsFreeMapPreview && !FreePlanningPolicy.CanPlanDate(schedule.StartsOn, schedule.EndsOn)
             ? schedule.StartsOn.AddDays(FreePlanningPolicy.MaximumDays - 1) : schedule.EndsOn;
-        _freeDaysElapsed = sessionService.IsFreeMapPreview && today > last;
+        _freeDaysElapsed = today > last;
         var first = today > schedule.StartsOn && today <= last ? today : schedule.StartsOn;
         MinimumDate = first.ToDateTime(TimeOnly.MinValue);
         MaximumDate = last.ToDateTime(TimeOnly.MinValue);
         if (_freeDaysElapsed)
         {
             RefreshSlots();
-            ErrorMessage = Text("FreePlanningLockedDay");
+            ErrorMessage = Text(sessionService.IsFreeMapPreview ? "FreePlanningLockedDay" : "VisitOnlyUpcoming");
             return;
         }
         var selected = preferredDay is { } day && first <= day && day <= last ? day : first;
         if (preferredDay is null && _recommendation is { } place)
         {
-            var city = CatalogSearch.Normalize(place.CitySlug ?? place.Neighborhood.Split(',')[0]);
+            var city = ExploreCatalog.CityOf(place);
             var stay = _segments.FirstOrDefault(s => s.EndsOn >= first && s.StartsOn <= last
-                && CatalogSearch.Normalize(s.City) == city);
+                && ExploreCatalog.Slug(s.City) == city);
             if (stay is not null && stay.StartsOn > first) selected = stay.StartsOn;
         }
         Date = selected.ToDateTime(TimeOnly.MinValue);
@@ -106,10 +104,17 @@ public sealed partial class ItineraryItemEditorViewModel
         if (preferredTime is { } hint && selected == preferredDay)
         {
             Time = hint.ToTimeSpan();
-            _customTime = true;
-            OnPropertyChanged(nameof(ShowTimeFields));
         }
         else if (_slots.FirstOrDefault() is { } slot) Time = slot.Start.TimeOfDay;
+        if (_chosenDate == selected && _selectedMoment is not null) ShowStep(VisitStep.Time);
+        else StartGuide(preferredDay);
+    }
+
+    private IEnumerable<DayGap> AvailableWindows()
+    {
+        if (_sheetSchedule is null || !ItineraryDurationInput.TryParse(DurationMinutes, out var value)
+            || value is not int minutes) return [];
+        return DayAgenda.Gaps(_sheetSchedule, DateOnly.FromDateTime(Date), Now, minutes);
     }
 
     internal void RefreshSlots()
@@ -120,8 +125,8 @@ public sealed partial class ItineraryItemEditorViewModel
             && ItineraryDurationInput.TryParse(DurationMinutes, out var value)
             && value is int duration && PlaceSessionCurrent)
         {
-            var windows = DayAgenda.Gaps(schedule, DateOnly.FromDateTime(Date), Now, duration);
-            _slots = windows.SelectMany(gap => Options(gap, duration)).Take(2).ToArray();
+            var windows = AvailableWindows().Where(gap => _selectedMoment is null || gap.Period == _selectedMoment);
+            _slots = windows.SelectMany(gap => Options(gap, duration)).Take(6).ToArray();
         }
         OnPropertyChanged(nameof(Slots));
         OnPropertyChanged(nameof(NoSlots));
@@ -131,13 +136,13 @@ public sealed partial class ItineraryItemEditorViewModel
 
     private IEnumerable<VisitSlot> Options(DayGap available, int duration)
     {
-        if (_requestedGap is not { } requested || requested.Start.Date != available.Start.Date)
+        var start = available.Start;
+        var end = available.End;
+        if (_requestedGap is { } requested && requested.Start.Date == available.Start.Date)
         {
-            yield return new(available.Start, available.Start.AddMinutes(duration), available.Period);
-            yield break;
+            if (requested.Start > start) start = requested.Start;
+            if (requested.End < end) end = requested.End;
         }
-        var start = requested.Start > available.Start ? requested.Start : available.Start;
-        var end = requested.End < available.End ? requested.End : available.End;
         while (start.AddMinutes(duration) <= end)
         {
             yield return new(start, start.AddMinutes(duration), available.Period);
@@ -151,22 +156,19 @@ public sealed partial class ItineraryItemEditorViewModel
         OnPropertyChanged(nameof(ShowTimeFields));
         OnPropertyChanged(nameof(CanKeepPlace));
         OnPropertyChanged(nameof(ShowRetry));
-    }
-
-    [RelayCommand]
-    private async Task ChooseSlotAsync(VisitSlot? slot)
-    {
-        if (IsBusy || !PlaceSessionCurrent || !CanChooseTime || slot is null || !_slots.Contains(slot)) return;
-        Time = slot.Start.TimeOfDay;
-        await SaveAsync();
+        OnPropertyChanged(nameof(IsReview));
+        OnPropertyChanged(nameof(CanGoBack));
     }
 
     [RelayCommand]
     private void PickAnotherTime()
     {
-        if (IsBusy || !PlaceSessionCurrent || !CanChooseTime) return;
-        _customTime = !_customTime;
+        if (!ReadyToChoose || Step != VisitStep.Time) return;
+        _customTime = true;
+        if (DayAgenda.PeriodAt(Time.Hours) != _selectedMoment)
+            Time = _slots.FirstOrDefault()?.Start.TimeOfDay ?? DayAgenda.PeriodStart(PeriodKeys[_selectedPeriodIndex]);
         OnPropertyChanged(nameof(ShowTimeFields));
+        OnPropertyChanged(nameof(CanPickCustom));
     }
 
     private bool ValidateSlot(ItineraryItemMutationRequest request)
@@ -182,6 +184,15 @@ public sealed partial class ItineraryItemEditorViewModel
         // appear busy because our own visit already occupies it.
         if (_attempt is not null)
             return ItineraryCreationIdentity.ContentHash(_attempt) == ItineraryCreationIdentity.ContentHash(request);
+        if (Step != VisitStep.Review || !HasChosenDay || request.Date < DateOnly.FromDateTime(MinimumDate)
+            || request.Date > DateOnly.FromDateTime(MaximumDate) || request.PeriodKey != _selectedMoment
+            || _sheetSchedule is null || request.ExpectedTripId != _sheetSchedule.TripId
+            || request.Date < DateOnly.FromDateTime(UpcomingActivitySelector.GetTripNow(_sheetSchedule.TimeZoneId, Now)))
+        {
+            ErrorMessage = Text("VisitOnlyUpcoming");
+            return false;
+        }
+        if (!request.UseExactTime) return request.IsPersonalReservation != true;
         if (_sheetSchedule is { } schedule && request.ExpectedTripId == schedule.TripId
             && request.Date >= schedule.StartsOn && request.Date <= schedule.EndsOn
             && request.StartsAt is { } start && request.EndsAt is { } end && start < end
@@ -191,9 +202,9 @@ public sealed partial class ItineraryItemEditorViewModel
             var from = request.Date.ToDateTime(start);
             var to = request.Date.ToDateTime(end);
             if (DayAgenda.Gaps(schedule, request.Date, Now, minutes).Any(gap => gap.Start <= from && gap.End >= to)
-                || _customTime && AllowsCustomTime(schedule, from, to)) return true;
+                || AllowsCustomTime(schedule, from, to)) return true;
         }
-        RefreshSlots();
+        ShowStep(VisitStep.Time);
         ErrorMessage = Text("VisitSlotTaken");
         return false;
     }
@@ -246,27 +257,6 @@ public sealed partial class ItineraryItemEditorViewModel
         if (!savedPlaces.IsFavorite(place.Id)) { ErrorMessage = Text("PlaceUnavailable"); return; }
         await CancelAsync();
     });
-
-    [RelayCommand]
-    private async Task OpenFullEditorAsync()
-    {
-        if (IsBusy || !PlaceSessionCurrent || !CanChooseTime || _recommendation is not { } place) return;
-        if (ShowAdvancedForm is not null)
-        {
-            IsPlaceSheet = false;
-            SelectPeriod(DayAgenda.PeriodAt(Time.Hours));
-            ShowAdvancedForm();
-            return;
-        }
-        var args = new ShellNavigationQueryParameters
-        {
-            ["Recommendation"] = place,
-            ["Date"] = DateOnly.FromDateTime(Date),
-            ["SuggestedStartTime"] = TimeOnly.FromTimeSpan(Time)
-        };
-        if (DismissSheet is not null) { StopSheet(); DismissSheet(); }
-        await Shell.Current.GoToAsync(nameof(ItineraryItemEditorPage), args);
-    }
 
     internal void StopSheet()
     {

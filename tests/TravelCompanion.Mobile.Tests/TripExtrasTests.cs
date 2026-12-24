@@ -21,6 +21,23 @@ public sealed class TripExtrasTests : IDisposable
             1, 1, 1, 1, 1, Features: features));
 
     [Fact]
+    public async Task Assistant_and_journal_are_independent_and_close_on_expiry()
+    {
+        await LoginAsync();
+        Assert.False(TripExtras.For(session).Journal);
+        Assert.False(TripExtras.For(session).Assistant);
+        Sync(new(Assistant: true));
+        Assert.True(TripExtras.For(session).Assistant);
+        Assert.False(TripExtras.For(session).Journal);
+        Sync(new(Journal: true));
+        Assert.False(TripExtras.For(session).Assistant);
+        Assert.True(TripExtras.For(session).Journal);
+        Sync(new(Journal: true, Assistant: true), -1);
+        Assert.False(TripExtras.For(session).Journal);
+        Assert.False(TripExtras.For(session).Assistant);
+    }
+
+    [Fact]
     public async Task Extra_visibility_starts_off_and_sharing_is_independent_of_calendar()
     {
         await LoginAsync();
@@ -42,6 +59,8 @@ public sealed class TripExtrasTests : IDisposable
         await LoginAsync();
         Assert.False(TripExtras.JournalExport(session, true, true));
         Sync(new(JournalPdf: true, Revision: 1));
+        Assert.False(TripExtras.JournalExport(session, true, true));
+        Sync(new(JournalPdf: true, Journal: true, Revision: 2));
         Assert.False(TripExtras.JournalExport(session, false, true));
         Assert.False(TripExtras.JournalExport(session, true, false));
         Assert.True(TripExtras.JournalExport(session, true, true));

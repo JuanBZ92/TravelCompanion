@@ -7,17 +7,20 @@ namespace TravelCompanion.Shared;
 public static class CatalogSearch
 {
     public static IReadOnlyList<PlaceSuggestionDto> Suggest(
-        IEnumerable<RecommendationDto> catalog, string query, IReadOnlyList<string> cities, PlaceAutocompleteMode mode)
+        IEnumerable<RecommendationDto> catalog, string query, IReadOnlyList<string> cities, PlaceAutocompleteMode mode,
+        bool allJapan = false)
     {
         static bool Contains(string value, string term) =>
             CultureInfo.InvariantCulture.CompareInfo.IndexOf(value, term, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+        static bool InCity(RecommendationDto item, string city) =>
+            CityKey(item.CitySlug ?? item.Neighborhood) == CityKey(city) || Contains(item.Neighborhood, city);
 
         var score = CreateFieldScorer(query);
         var ranked = catalog
             .Where(item => item.Id != Guid.Empty && (mode != PlaceAutocompleteMode.Hotel
                 || Contains(item.Category, "hotel")
                 || item.Tags.Any(tag => Contains(tag, "hotel") || Contains(tag, "alojamiento"))))
-            .Where(item => cities.Count == 0 || cities.Any(city => Contains(item.Neighborhood, city)))
+            .Where(item => allJapan || cities.Count == 0 || cities.Any(city => InCity(item, city)))
             .Select(item => new
             {
                 Item = item,
@@ -31,13 +34,31 @@ public static class CatalogSearch
             .Select(candidate => candidate.Item)
             .ToList();
 
+        if (allJapan)
+        {
+            var preferred = cities.Select(CityKey).ToHashSet();
+            return ranked.OrderByDescending(item => preferred.Contains(CityKey(item.CitySlug ?? item.Neighborhood)))
+                .DistinctBy(item => item.Id)
+                .Select(item => new PlaceSuggestionDto($"yuku:{item.Id:N}", item.Title, item.Neighborhood,
+                    "YUKU", item.Id, item.Latitude, item.Longitude, item.Neighborhood.Split(',')[0].Trim()))
+                .ToList();
+        }
+
         return cities.DefaultIfEmpty().SelectMany(city => ranked
-                .Where(item => city is null || Contains(item.Neighborhood, city))
+                .Where(item => city is null || InCity(item, city))
                 .Take(cities.Count > 1 ? 4 : 8)
                 .Select(item => new PlaceSuggestionDto($"yuku:{item.Id:N}", item.Title, item.Neighborhood,
                     "YUKU", item.Id, item.Latitude, item.Longitude, city)))
             .DistinctBy(item => item.PlaceId).ToList();
     }
+
+    public static string CityKey(string city) => Normalize(city.Split(',', '·')[0].Trim()) switch
+    {
+        "tokio" or "東京" => "tokyo",
+        "kioto" or "京都" => "kyoto",
+        "大阪" => "osaka",
+        var name => name.Replace(' ', '-')
+    };
 
     public static Func<string, string, string, int> CreateFieldScorer(string query)
     {

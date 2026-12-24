@@ -68,6 +68,7 @@ public sealed partial class AccountViewModel
 
     public void RefreshAccess()
     {
+        if (_languageChoice?.IsCurrent(default) == false) CancelLanguage();
         var owner = (sessions.CurrentUserId, sessions.CurrentTripId);
         if (_owner != owner || !sessions.HasSession)
         {
@@ -88,7 +89,7 @@ public sealed partial class AccountViewModel
 
     private void RebuildTrips()
     {
-        Trips.Clear();
+        var trips = new List<AccountTripItem>();
         foreach (var trip in _accountTrips ?? [])
         {
             var item = AccountTripItem.From(trip, _owner.Trip == trip.TripId);
@@ -99,8 +100,10 @@ public sealed partial class AccountViewModel
             if (item.IsCurrent && trip.AccessState == TrialAccessState.Paid &&
                 (!sessions.HasKnownValidAccess || sessions.AccessMode == SessionAccessMode.BuilderReadOnly))
                 item = item with { AccessLabel = PassStatus, ExpiryLabel = "" };
-            Trips.Add(item);
+            trips.Add(item);
         }
+        Trips = trips;
+        OnPropertyChanged(nameof(Trips));
         OnPropertyChanged(nameof(HasTrips));
         NotifyTrip();
     }
@@ -167,17 +170,34 @@ public sealed partial class AccountViewModel
     private Task SignOutAsync() => CurrentAccount && Shell.Current is AppShell shell
         ? shell.SignOutAsync() : Task.CompletedTask;
 
+    private AccountContext? _languageChoice;
+    public bool ChoosingLanguage => _languageChoice is not null;
+
     [RelayCommand]
-    private async Task ChooseLanguageAsync()
+    private void ChooseLanguage()
     {
         if (!CurrentAccount) return;
-        var context = new AccountContext(sessions);
-        var spanish = Resource("RevAccountSpanish");
-        var english = Resource("RevAccountEnglish");
-        var choice = await Shell.Current.DisplayActionSheetAsync(Resource("RevAccountLanguage"),
-            Resource("CommonCancel"), null, spanish, english);
-        if (!context.IsCurrent(default) || choice != spanish && choice != english) return;
-        LocalizationResourceManager.Instance.SetCulture(choice == spanish ? "es" : "en-US");
+        _languageChoice = ChoosingLanguage ? null : new AccountContext(sessions);
+        OnPropertyChanged(nameof(ChoosingLanguage));
+    }
+
+    public void CancelLanguage()
+    {
+        if (!ChoosingLanguage) return;
+        _languageChoice = null;
+        OnPropertyChanged(nameof(ChoosingLanguage));
+    }
+
+    [RelayCommand]
+    private void ApplyLanguage(string? language)
+    {
+        var context = _languageChoice;
+        CancelLanguage();
+        if (!CurrentAccount || context?.IsCurrent(default) != true || language is not ("es" or "en-US")) return;
+        var resources = LocalizationResourceManager.Instance;
+        if (resources.CurrentCulture.Name == language) return;
+        // The inline picker avoids refreshing the iOS tab bar while an action sheet is dismissing.
+        resources.SetCulture(language);
         RefreshLabels();
     }
 

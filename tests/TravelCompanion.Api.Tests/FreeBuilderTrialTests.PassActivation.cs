@@ -71,7 +71,7 @@ public sealed partial class FreeBuilderTrialTests
         Assert.Equal(setup.ArrivalDate, refreshed.ArrivalDate);
         Assert.Equal(setup.DepartureDate, refreshed.DepartureDate);
         Assert.Equal(setup.Segments, refreshed.Segments);
-        Assert.Equal(visit.Id, Assert.Single((await ReadBetaScheduleAsync(paid)).Items).Id);
+        Assert.Equal(visit.Id, Assert.Single((await ReadBetaScheduleAsync(paid)).Items, x => x.Type != ReservationType.Lodging).Id);
         Assert.Contains("Synthetic memory", await paid.GetStringAsync($"/api/mobile/trips/{trip}/journal"));
         Assert.Contains("Synthetic lunch", await paid.GetStringAsync($"/api/mobile/trips/{trip}/expenses"));
         Assert.Single(await db.PassActivations.ToListAsync());

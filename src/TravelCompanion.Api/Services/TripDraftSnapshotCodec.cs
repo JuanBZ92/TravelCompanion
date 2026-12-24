@@ -33,7 +33,7 @@ public static class TripDraftSnapshotCodec
                 item.ConfirmationCode, item.Notes, item.Latitude, item.Longitude, item.Airline, item.FlightNumber,
                 item.OriginName, item.DestinationName, item.OriginAirport, item.DestinationAirport,
                 item.SourceName, item.SourceUrl, item.ReminderEnabled, item.CuratedNotes, item.CuratedNotesEn,
-                item.TransferDestinationCity, item.CreationRequestHash)).ToList(),
+                item.TransferDestinationCity, item.CreationRequestHash, item.ReminderAtUtc)).ToList(),
             trip.Documents.Select(item => new DocumentSnapshot(item.Id, item.ExternalId, item.Category,
                 item.Title, item.Subtitle, item.FileUrl, item.SortOrder)).ToList(),
             trip.PlanDraft is null ? null : new PlanDraftSnapshot(trip.PlanDraft.BasePlanRevision,
@@ -94,6 +94,7 @@ public static class TripDraftSnapshotCodec
                 Title = item.Title, City = item.City, LocationName = item.LocationName, Address = item.Address,
                 TransferDestinationCity = item.TransferDestinationCity,
                 CreationRequestHash = item.CreationRequestHash,
+                ReminderAtUtc = item.ReminderAtUtc,
                 ConfirmationCode = item.ConfirmationCode, Notes = item.Notes, Latitude = item.Latitude,
                 Longitude = item.Longitude, Airline = item.Airline, FlightNumber = item.FlightNumber,
                 OriginName = item.OriginName, DestinationName = item.DestinationName,
@@ -151,5 +152,5 @@ public static class TripDraftSnapshotCodec
         decimal? Latitude, decimal? Longitude, string? Airline, string? FlightNumber, string? OriginName,
         string? DestinationName, string? OriginAirport, string? DestinationAirport, string? SourceName,
         string? SourceUrl, bool? ReminderEnabled, string? CuratedNotes, string? CuratedNotesEn,
-        string? TransferDestinationCity = null, string? CreationRequestHash = null);
+        string? TransferDestinationCity = null, string? CreationRequestHash = null, DateTimeOffset? ReminderAtUtc = null);
 }

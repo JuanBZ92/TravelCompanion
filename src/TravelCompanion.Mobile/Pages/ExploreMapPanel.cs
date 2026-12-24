@@ -26,8 +26,7 @@ public sealed class ExploreMapPanel : ContentView
     private double _headerHeight;
     private bool _initialMove;
     private bool _restore;
-    private bool _selecting;
-    private int _revision;
+    private readonly MarkerZoom _markerZoom = new();
 #if !WINDOWS
     private readonly BatchedMap _map = new() { IsShowingUser = false, MapType = MapType.Street };
     private readonly Dictionary<string, ExploreMapPin> _pins = new(StringComparer.Ordinal);
@@ -43,6 +42,7 @@ public sealed class ExploreMapPanel : ContentView
 #endif
 
     public event Action<ExplorePlace>? Selected;
+    internal event Action<ExplorePlace[], int>? OverlapSelected;
 
     public ExploreMapPanel()
     {
@@ -50,6 +50,7 @@ public sealed class ExploreMapPanel : ContentView
         root.SetDynamicResource(BackgroundColorProperty, "RevMapBase");
 #if !WINDOWS
         _map.BindNativeTheme();
+        _map.Loaded += (_, _) => QueueLayout();
         _map.HandlerChanged += (_, _) => { _restore = true; QueueLayout(); };
         _map.SizeChanged += (_, _) => { _centerSelection = true; QueueLayout(); };
         _map.PropertyChanged += (_, e) =>
@@ -106,7 +107,7 @@ public sealed class ExploreMapPanel : ContentView
         {
             _sessions.StateChanged -= SessionChanged;
             LocalizationResourceManager.Instance.CultureChanged -= CultureChanged;
-            _revision++;
+            _markerZoom.Reset();
 #if ANDROID
             if (_opening.Stage == ExploreMapStage.Loading) ResetOpening();
 #endif
@@ -147,7 +148,7 @@ public sealed class ExploreMapPanel : ContentView
         }
         var rows = ExploreMapLayout.Locations(places);
         var changed = !_places.SequenceEqual(rows);
-        if (changed || _selection != selectedKey) _revision++;
+        if (changed) _markerZoom.Reset();
         _resultsChanged |= changed;
         _places = rows;
 #if ANDROID
@@ -160,7 +161,7 @@ public sealed class ExploreMapPanel : ContentView
 
     public void Clear()
     {
-        _revision++;
+        _markerZoom.Reset();
         _scope = null;
         _city = _selection = null;
         _camera = null;
@@ -180,13 +181,17 @@ public sealed class ExploreMapPanel : ContentView
 #endif
     }
 
-    private void QueueLayout()
+    private void QueueLayout() => QueueLayout(0);
+
+    private int _layoutVersion;
+    private void QueueLayout(int attempt)
     {
         if (_queued) return;
         _queued = true;
         Dispatcher.Dispatch(() =>
         {
             _queued = false;
+            var version = ++_layoutVersion;
             if (!IsLoaded || !IsVisible || _scope is null) return;
             if (!Current) { Clear(); return; }
 #if ANDROID
@@ -198,7 +203,15 @@ public sealed class ExploreMapPanel : ContentView
             if (_places.Length > 0 && _opening.Stage == ExploreMapStage.Waiting) AwaitFrame(null);
             if (!_zoom.IsCameraReady || _map.NativeTheme == AppTheme.Unspecified) return;
 #endif
-            if (_map.Handler is null || _map.Width < 48 || _map.Height < 48) return;
+            if (_map.Handler is null || !_map.IsLoaded || _map.Width < 48 || _map.Height < 48)
+            {
+                if (attempt >= 4) { ShowError(); return; }
+                Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(400 << attempt), () =>
+                {
+                    if (version == _layoutVersion && IsLoaded && IsVisible) QueueLayout(attempt + 1);
+                });
+                return;
+            }
             try { LayoutMap(); }
             catch (Exception ex)
             {
@@ -335,31 +348,30 @@ public sealed class ExploreMapPanel : ContentView
         }
     }
 
-    private async void MarkerClicked(object? sender, PinClickedEventArgs args)
+    private void MarkerClicked(object? sender, PinClickedEventArgs args)
     {
         args.HideInfoWindow = true;
-        if (_selecting || sender is not ExploreMapPin pin || _camera is not { } camera
+        if (sender is not ExploreMapPin pin || _camera is not { } camera
             || !Current || !IsLoaded || !IsVisible || _pins.GetValueOrDefault(pin.Marker.Key) != pin) return;
-        var revision = _revision;
-        var choices = ExploreMapLayout.Choices(_places, pin.Marker, camera);
-        if (choices.Length == 0) return;
-        _selecting = true;
+        var marker = pin.Marker;
+        var choices = ExploreMapLayout.Choices(_places, marker, camera);
+        var index = Array.FindIndex(choices, place => place.Key == marker.Key);
+        if (index < 0) return;
         try
         {
-            var index = 0;
-            if (choices.Length > 1)
+            var separate = choices.Any(place => place.Latitude != marker.Latitude || place.Longitude != marker.Longitude);
+            if (_markerZoom.Next(camera, marker.Latitude, marker.Longitude, separate) is { } zoom)
             {
-                var labels = choices.Select(place => ExploreMapLayout.Choice(place, Text("ExplorePassPlace"))).ToArray();
-                var answer = await Shell.Current.DisplayActionSheetAsync(Text("ExploreMapChoose"),
-                    Text("CommonCancel"), null, labels);
-                index = Array.IndexOf(labels, answer);
+                var target = zoom.ShiftForHeader(_headerHeight);
+                _map.MoveToRegion(new MapSpan(new Location(target.Latitude, target.Longitude),
+                    target.LatitudeScale * _map.Height, target.Scale * _map.Width));
+                return;
             }
-            if (index >= 0 && revision == _revision && Current && IsLoaded && IsVisible)
-                Selected?.Invoke(choices[index]);
+            if (choices.Length > 1) OverlapSelected?.Invoke(choices, index);
+            else Selected?.Invoke(choices[index]);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { ClientDiagnostics.Record("explore_map_select_failed", exception: ex); }
-        finally { _selecting = false; }
     }
 #endif
 }

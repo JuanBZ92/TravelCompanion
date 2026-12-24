@@ -27,13 +27,13 @@ public sealed partial class BuilderSetupEndpointTests
         var transfer = arrival.AddDays(3);
         var segments = new List<BuilderTripSetupSegmentDto>
         {
-            new("Tokyo", arrival, transfer, "Tokyo hotel"),
+            new("Tokyo", arrival, transfer, "Tokyo hotel") { District = "Shibuya" },
             new("Kyoto", transfer, arrival.AddDays(6), "Kyoto hotel")
         };
         var response = await client.PutAsJsonAsync("/api/mobile/builder/setup",
             new SaveBuilderTripSetupRequest(arrival, arrival.AddDays(6), "Asia/Tokyo", 0, segments));
         response.EnsureSuccessStatusCode();
-        var setup = await client.GetFromJsonAsync<BuilderTripSetupDto>("/api/mobile/builder/setup");
+        var setup = await client.GetFromJsonAsync<BuilderTripSetupDto>("/api/mobile/builder/setup", JourneyJson);
         Assert.Equal(segments, setup!.Segments);
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TravelCompanionDbContext>();

@@ -46,6 +46,37 @@ public sealed class MobileBootstrapStore(
         finally { _writes.Release(); }
     }
 
+    // The agenda belongs to the trip. Only recommendations in the selected language may accompany it.
+    internal async Task<(TripScheduleDto? Schedule, IReadOnlyList<RecommendationDto> Recommendations,
+        DateTimeOffset SavedAt)?> GetCachedTripAsync(CancellationToken ct = default)
+    {
+        var scope = CaptureContext(null);
+        await _writes.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!SameScope(scope) || !sessionService.HasActiveAccess || scope.UserId is not { } user) return null;
+            var local = await ReadCachedCoreAsync(null, ct).ConfigureAwait(false);
+            if (!IsCurrent(scope) || local is not null && local.Value.Entitlements.UserId != user) return null;
+            var snapshot = local is null ? null : CatalogAccess.Project(sessionService, local.Value, DateTimeOffset.UtcNow);
+            if (scope.TripId is { } trip && CatalogAccess.Denial(user, trip).Length == 0)
+            {
+                var other = await offlineCacheService.GetOtherLanguageAsync<MobileBootstrapDto>(
+                    GetCacheKey(user, trip, "auto"), ct).ConfigureAwait(false);
+                if (!IsCurrent(scope) || !sessionService.HasActiveAccess) return null;
+                if (other?.Value.Entitlements?.UserId == user && other.Value.Schedule is { } saved
+                    && saved.TripId == trip && (snapshot?.Schedule is null || saved.Revision > snapshot.Schedule.Revision)
+                    && CatalogAccess.Denial(user, trip).Length == 0)
+                {
+                    // This is a read-only projection, never a fresh catalog, permission grant or sync acknowledgement.
+                    _invalidated = true;
+                    return (MobilePayloadNormalizer.Normalize(saved), snapshot?.Recommendations ?? [], other.SavedAt);
+                }
+            }
+            return snapshot is null ? null : (snapshot.Schedule, snapshot.Recommendations, local!.SavedAt);
+        }
+        finally { _writes.Release(); }
+    }
+
     private async Task<OfflineCacheResult<MobileBootstrapDto>?> ReadCachedCoreAsync(
         string? destinationSlug, CancellationToken cancellationToken)
     {
@@ -217,7 +248,7 @@ public sealed class MobileBootstrapStore(
         _invalidated = true;
     }
 
-    internal UserEntitlementsDto? CurrentEntitlements => MatchesAccess && _currentUserId == sessionService.CurrentUserId
+    internal UserEntitlementsDto? CurrentEntitlements => MatchesAccess && _currentLocale == Locale && _currentUserId == sessionService.CurrentUserId
         && _currentTripId == sessionService.CurrentTripId ? _current?.Entitlements : null;
 
     private void InvalidateRefresh()

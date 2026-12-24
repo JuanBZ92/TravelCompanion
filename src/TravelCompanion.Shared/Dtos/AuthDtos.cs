@@ -41,7 +41,9 @@ public sealed record MobileFeatureFlagsDto(
     bool Tomorrow = false,
     bool JournalPdf = false,
     bool ExpensesCsv = false,
-    long Revision = 0);
+    long Revision = 0,
+    bool Assistant = false,
+    bool Journal = false);
 
 public sealed record MobileSyncStateDto(
     TravelerCapabilitiesDto Capabilities,

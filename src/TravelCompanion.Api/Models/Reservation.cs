@@ -31,6 +31,7 @@ public sealed class Reservation
     public ItineraryItemSource ItemSource { get; set; } = ItineraryItemSource.Manual;
     public ItineraryTimePrecision TimePrecision { get; set; } = ItineraryTimePrecision.Exact;
     public bool? ReminderEnabled { get; set; }
+    public DateTimeOffset? ReminderAtUtc { get; set; }
     public ItineraryFlexibility Flexibility { get; set; } = ItineraryFlexibility.Flexible;
     public int? DurationMinutes { get; set; }
     public int SortOrder { get; set; }

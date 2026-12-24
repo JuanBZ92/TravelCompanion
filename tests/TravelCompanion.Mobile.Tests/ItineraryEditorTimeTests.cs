@@ -65,13 +65,12 @@ public sealed class ItineraryEditorTimeTests
             editor.UseExactTime = true;
             editor.Time = new(9, 0, 0);
             editor.DurationMinutes = "135";
-            editor.ReminderEnabled = true;
+            editor.IsPersonalReservation = true;
             editor.RefreshReminderPreview(BeforeTrip, TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris"));
             Assert.StartsWith(label, editor.ReservationTimeZoneLabel);
             Assert.StartsWith(hint, editor.ReminderPreview);
             Assert.Contains("Europe/Paris", editor.ReminderPreview);
-            Assert.Contains(Local(12, 23, 0), editor.ReminderPreview);
-            Assert.Contains(Local(13, 1, 15), editor.ReminderPreview);
+            Assert.Contains(Local(13, 0, 30), editor.ReminderPreview);
             await editor.SaveCommand.ExecuteAsync(null);
             Assert.False(editor.HasError, editor.ErrorMessage);
             var creation = Assert.Single(fixture.Writes);
@@ -79,25 +78,26 @@ public sealed class ItineraryEditorTimeTests
             AssertTrain(creation.Request);
             Assert.Null(creation.Request.TransferDestinationCity);
             Assert.True(creation.Request.ReminderEnabled);
-            var saved = Assert.IsType<ScheduleItemDto>(fixture.Saved);
+            var saved = Assert.IsType<ScheduleItemDto>(fixture.Saved) with
+            {
+                ReminderAtUtc = new DateTimeOffset(2027, 5, 12, 22, 30, 0, TimeSpan.Zero)
+            };
 
             var reopened = fixture.NewEditor();
             await reopened.InitializeExistingAsync(saved);
             reopened.RefreshReminderPreview(BeforeTrip, TimeZoneInfo.FindSystemTimeZoneById("America/New_York"));
             Assert.Contains("America/New_York", reopened.ReminderPreview);
-            Assert.Contains(Local(12, 17, 0), reopened.ReminderPreview);
-            Assert.Contains(Local(12, 19, 15), reopened.ReminderPreview);
+            Assert.Contains(Local(12, 18, 30), reopened.ReminderPreview);
             Assert.Contains("Asia/Tokyo", reopened.ReservationTimeZoneLabel);
             Assert.Equal(TravelDay, DateOnly.FromDateTime(reopened.Date));
             Assert.Equal(new TimeSpan(9, 0, 0), reopened.Time);
             Assert.Equal("135", reopened.DurationMinutes);
             reopened.RefreshReminderPreview(new DateTimeOffset(2027, 5, 12, 21, 0, 0, TimeSpan.Zero), TimeZoneInfo.Utc);
-            Assert.DoesNotContain(Local(12, 21, 0), reopened.ReminderPreview);
-            Assert.Contains(Local(12, 23, 15), reopened.ReminderPreview);
+            Assert.Contains(Local(12, 22, 30), reopened.ReminderPreview);
             reopened.RefreshReminderPreview(new DateTimeOffset(2027, 5, 12, 23, 15, 0, TimeSpan.Zero), TimeZoneInfo.Utc);
             Assert.Equal(resources["ItemNoUpcomingReminder"], reopened.ReminderPreview);
             reopened.TitleText += " QA";
-            reopened.ReminderEnabled = false;
+            reopened.IsPersonalReservation = false;
             Assert.Empty(reopened.ReminderPreview);
             await reopened.SaveCommand.ExecuteAsync(null);
             Assert.False(reopened.HasError, reopened.ErrorMessage);
@@ -133,10 +133,8 @@ public sealed class ItineraryEditorTimeTests
             Assert.True(editor.UseExactTime);
             editor.Time = new(9, 0, 0);
             editor.ArrivalTime = new(11, 15, 0);
-            editor.ReminderEnabled = true;
             editor.RefreshReminderPreview(BeforeTrip, TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris"));
-            Assert.Contains(Local(12, 23, 0), editor.ReminderPreview);
-            Assert.Contains(Local(13, 1, 15), editor.ReminderPreview);
+            Assert.Empty(editor.ReminderPreview);
             await editor.SaveCommand.ExecuteAsync(null);
             Assert.False(editor.HasError, editor.ErrorMessage);
             var creation = Assert.Single(fixture.Writes).Request;
@@ -244,8 +242,9 @@ public sealed class ItineraryEditorTimeTests
         editor.Time = TimeSpan.FromMinutes(minutes);
         editor.UseExactTime = true;
         await AssertBlockedAsync(editor, fixture);
-        editor.ReminderEnabled = true;
+        editor.IsPersonalReservation = true;
         Assert.Equal(LocalizationResourceManager.Instance["ItemUnknownTimeZone"], editor.ReminderPreview);
+        editor.IsPersonalReservation = false;
         editor.UseExactTime = false;
         Assert.Empty(editor.ReminderPreview);
         await editor.SaveCommand.ExecuteAsync(null);
@@ -268,7 +267,7 @@ public sealed class ItineraryEditorTimeTests
         await editor.InitializeManualAsync(date, "morning");
         editor.TitleText = "Train";
         editor.UseExactTime = true;
-        editor.ReminderEnabled = true;
+        editor.IsPersonalReservation = true;
         editor.Time = new(2, 30, 0);
         await AssertBlockedAsync(editor, fixture);
         editor.Time = new(3, 30, 0);

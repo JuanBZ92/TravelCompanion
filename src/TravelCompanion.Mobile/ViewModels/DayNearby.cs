@@ -15,6 +15,19 @@ internal sealed record DayNearbyResult(bool AlongRoute, DayStop? Origin, DayStop
 {
     public IReadOnlyList<DayNearbyPlace> ForFilter(ExploreFilter filter) =>
         filter == ExploreFilter.All ? Places : Places.Where(p => p.Category == filter).ToArray();
+
+    public IReadOnlyList<DayNearbyPlace> Search(ExploreFilter filter, string query)
+    {
+        var eligible = ForFilter(filter);
+        if (string.IsNullOrWhiteSpace(query)) return eligible;
+        var score = CatalogSearch.CreateFieldScorer(query.Trim());
+        return eligible.Where(entry =>
+        {
+            var p = entry.Place;
+            return score(p.Title, $"{p.Neighborhood} {p.Category} {p.RefinedType} {string.Join(' ', p.Tags)}",
+                p.DisplayDescription) > 0;
+        }).ToArray();
+    }
 }
 
 internal readonly record struct DayLeg(DayStop? Origin, DayStop? Destination)
@@ -64,8 +77,25 @@ internal static class DayNearby
 
     public static IReadOnlyList<DayNearbyPlace> Rank(IEnumerable<RecommendationDto> catalog,
         UserEntitlementsDto? grants, TripScheduleDto schedule, DayStop? origin,
-        IReadOnlyList<ItineraryRoutePointDto>? route, DayGap? gap, CancellationToken ct, string? city = null)
+        IReadOnlyList<ItineraryRoutePointDto>? route, DayGap? gap, CancellationToken ct, string? city = null,
+        bool allJapan = false)
     {
+        if (gap is not null)
+        {
+            var dayCity = ExploreCatalog.Slug(city);
+            var matches = new List<DayNearbyPlace>();
+            var ids = new HashSet<Guid>();
+            var providerIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var place in catalog)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (place.Id == Guid.Empty || place.Provider != "YUKU" || !CatalogAccess.Allows(grants, place)
+                    || !allJapan && ExploreCatalog.CityOf(place) != dayCity || !ids.Add(place.Id)
+                    || !string.IsNullOrWhiteSpace(place.ProviderPlaceId) && !providerIds.Add(place.ProviderPlaceId)) continue;
+                matches.Add(new(place, null));
+            }
+            return matches.OrderByDescending(row => ExploreCatalog.CityOf(row.Place) == dayCity).ToArray();
+        }
         var cityOnly = origin is not { HasCoordinates: true };
         var slug = cityOnly ? ExploreCatalog.Slug(city) : "";
         if (cityOnly && slug.Length == 0) return [];
@@ -86,8 +116,7 @@ internal static class DayNearby
             if (place.Id == Guid.Empty || place.Provider != "YUKU" || !CatalogAccess.Allows(grants, place)
                 || visited.Contains(place.Id) || place.ProviderPlaceId is { } id && external.Contains(id)
                 || place.Latitude is < -90 or > 90 || place.Longitude is < -180 or > 180
-                || place.Latitude == 0 && place.Longitude == 0
-                || gap is not null && place.SuggestedDurationMinutes > (gap.End - gap.Start).TotalMinutes) continue;
+                || place.Latitude == 0 && place.Longitude == 0) continue;
 
             if (path is null)
             {

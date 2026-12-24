@@ -114,6 +114,12 @@ namespace TravelCompanion.Mobile.Services
             return Task.FromResult(Value is null ? null : new OfflineCacheResult<MobileBootstrapDto>(Value, DateTimeOffset.UtcNow));
         }
         public void Invalidate() => InvalidationCount++;
+        public async Task<(TripScheduleDto? Schedule, IReadOnlyList<RecommendationDto> Recommendations,
+            DateTimeOffset SavedAt)?> GetCachedTripAsync(CancellationToken ct = default)
+        {
+            var cached = await GetCachedAsync(cancellationToken: ct);
+            return cached is null ? null : (cached.Value.Schedule, cached.Value.Recommendations, cached.SavedAt);
+        }
         public Task<bool> RebindTripAsync(TripScheduleDto schedule, CancellationToken ct = default) => Task.FromResult(true);
         public Task<bool> ReplaceScheduleAsync(TripScheduleDto schedule, CancellationToken ct) => Task.FromResult(true);
         public Action<ScheduleItemDto, int>? OnScheduleItemUpdated { get; set; }

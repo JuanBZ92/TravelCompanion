@@ -147,9 +147,12 @@ public sealed class TripWorkbookImportServiceTests
             && reservation.PlanningKind == ScheduleItemKind.ConfirmedReservation);
         Assert.Equal(new TimeOnly(10, 0), confirmed.StartsAt);
         Assert.Equal("night", (await dbContext.TripDayBlocks.FindAsync(confirmed.TripDayBlockId))?.PeriodKey);
-        Assert.Single(importedReservations, reservation =>
+        var stay = Assert.Single(importedReservations, reservation =>
             reservation.Type == ReservationType.Lodging
             && reservation.PlanningKind == ScheduleItemKind.ConfirmedReservation);
+        Assert.Equal(ItineraryTimePrecision.PeriodOnly, stay.TimePrecision);
+        Assert.Null(stay.EndsAt);
+        Assert.Null(stay.ReminderAtUtc);
 
         var todayService = new TodayRecommendationService(
             dbContext,

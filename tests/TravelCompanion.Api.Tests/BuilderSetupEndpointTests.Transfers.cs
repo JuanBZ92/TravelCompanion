@@ -85,8 +85,8 @@ public sealed partial class BuilderSetupEndpointTests
         var restored = await fresh.GetFromJsonAsync<BuilderTripSetupDto>(url, JourneyJson);
         var schedule = await fresh.GetFromJsonAsync<TripScheduleDto>("/api/me/schedule", JourneyJson);
         Assert.Equal(saved.Revision + 1, restored!.Revision);
-        Assert.Equal("Kyoto", Assert.Single(restored.Schedule!.Items).TransferDestinationCity);
-        var item = Assert.Single(schedule!.Items);
+        Assert.Equal("Kyoto", Assert.Single(restored.Schedule!.Items, x => x.Type != ReservationType.Lodging).TransferDestinationCity);
+        var item = Assert.Single(schedule!.Items, x => x.Type != ReservationType.Lodging);
         Assert.Equal(saved.Item.Id, item.Id);
         Assert.Equal(("Tokyo", "Kyoto", "Asia/Tokyo"), (item.City, item.TransferDestinationCity, item.TimeZoneId));
         Assert.Equal(Transfer, item.Date);
@@ -174,7 +174,7 @@ public sealed partial class BuilderSetupEndpointTests
         var ordinaryLunch = Assert.Single(unrestricted.Days[0].Stops, stop => stop.PeriodKey == "midday");
         Assert.StartsWith("Tokyo", ordinaryLunch.Card.Title);
         var restored = await client.GetFromJsonAsync<TripScheduleDto>("/api/me/schedule", JourneyJson);
-        Assert.Equal(2, restored!.Items.Count);
+        Assert.Equal(2, restored!.Items.Count(x => x.Type != ReservationType.Lodging));
         Assert.Contains(restored.Items, item => item.Id == visit.Id);
         Assert.Contains(restored.Items, item => item.Id == train.Item.Id && item.TransferDestinationCity is null);
         Assert.Empty(factory.GooglePlaces.AutocompleteCalls);
@@ -213,7 +213,9 @@ public sealed partial class BuilderSetupEndpointTests
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         var newDay = Assert.Single((await GenerateTransferDayAsync(client, trip, revision)).Days);
         Assert.StartsWith("Tokyo", Assert.Single(newDay.Stops, stop => stop.PeriodKey == "morning").Card.Title);
-        Assert.Empty((await client.GetFromJsonAsync<TripScheduleDto>("/api/me/schedule", JourneyJson))!.Items);
+        var stays = (await client.GetFromJsonAsync<TripScheduleDto>("/api/me/schedule", JourneyJson))!.Items;
+        Assert.Equal(2, stays.Count);
+        Assert.All(stays, x => Assert.Equal(ReservationType.Lodging, x.Type));
         Assert.Equal(before, await client.GetFromJsonAsync<ReservationReminderDto[]>(reminders, JourneyJson));
     }
 

@@ -18,6 +18,7 @@ public sealed partial class DayMapPanel : ContentView
         VerticalOptions = LayoutOptions.End, BackgroundColor = Colors.Transparent
     };
     private readonly Button _nearby;
+    private readonly ContentView _overlap = new() { IsVisible = false, Margin = new Thickness(12, 4) };
     private readonly Label _message = EditorialUi.Text("", 15);
     private readonly Button _retry;
     private readonly Border _notice;
@@ -25,6 +26,7 @@ public sealed partial class DayMapPanel : ContentView
     private ScheduleViewModel? _model;
     private IReadOnlyList<DayStop> _stops = [];
     private IReadOnlyList<DayMapMarker> _markers = [];
+    private IReadOnlyList<DayMapMarker> _fallback = [];
     private bool _syncing;
     private bool _alignCard;
     private bool _frameQueued;
@@ -35,6 +37,9 @@ public sealed partial class DayMapPanel : ContentView
     private Guid? _focus;
 #if !WINDOWS
     private readonly BatchedMap _map = new() { IsShowingUser = false, MapType = MapType.Street };
+    private int _frameVersion;
+    private readonly MarkerZoom _markerZoom = new();
+    private (DayNearbySelection Context, bool Sheet, MapSpan Region)? _returnFrame;
 #if ANDROID
     private readonly Platforms.Android.MapZoomControls _zoom;
     private bool _placementQueued;
@@ -55,6 +60,8 @@ public sealed partial class DayMapPanel : ContentView
 #elif IOS || MACCATALYST
         Platforms.Apple.DayMapPinIcons.Configure(_map);
 #endif
+        _map.HandlerChanged += (_, _) => QueueFrame();
+        _map.Loaded += (_, _) => QueueFrame();
         _map.SizeChanged += (_, _) => LayoutCards();
         root.Add(_map);
 #if ANDROID
@@ -97,6 +104,7 @@ public sealed partial class DayMapPanel : ContentView
                 && ReferenceEquals(stop, _cards.CurrentItem) && IsCurrentStop(stop)) Select(stop);
         };
         root.Add(_cards);
+        root.Add(_overlap);
         Content = root;
         Loaded += (_, _) =>
         {
@@ -104,6 +112,7 @@ public sealed partial class DayMapPanel : ContentView
             Connectivity.Current.ConnectivityChanged += OnConnectionChanged;
             _sessions.StateChanged += OnSessionChanged;
             Connect();
+            if (_active) ObserveWindow();
             _ready.TrySetResult(true);
         };
         Unloaded += (_, _) =>
@@ -174,10 +183,21 @@ public sealed partial class DayMapPanel : ContentView
     {
         if (!IsLoaded) return;
         _scope = _sessions.SyncScope;
+#if !WINDOWS
+        _markerZoom.Reset();
+        if (_returnFrame is { } saved && _model?.NearbySelection() != saved.Context) _returnFrame = null;
+#endif
+        CloseOverlap();
         _stops = IsCurrent && _model!.DayStops.FirstOrDefault() is { } first && _model.IsVisibleStop(first.Item)
             ? _model.DayStops : [];
         _markers = DayMapMarker.For(_stops);
-        var current = ActiveGapOrigin() ?? DayMapMarker.Selected(_stops, _model?.ActiveStopId);
+        _fallback = IsCurrent && _markers.Count == 0 ? _model!.MapFallback() : [];
+        if (_shown is not null && !IsNearbyCurrent(_shown))
+        {
+            _shown = null;
+            UpdateSuggestions([]);
+        }
+        var current = DayMapMarker.Selected(_stops, _model?.ActiveStopId);
         _selected = current?.Item.Id;
         _focus = null;
         _alignCard = current is not null;
@@ -187,7 +207,6 @@ public sealed partial class DayMapPanel : ContentView
             // Replace the source so recycled cards also receive a changed language.
             _cards.ItemsSource = _stops.ToArray();
             _cards.IsVisible = current is not null && !_sheetOpen;
-            if (_gap is not null && current is not null) _model!.ActiveStopId = current.Item.Id;
             if (current is not null) _cards.CurrentItem = current;
         }
         finally { _syncing = false; }
@@ -199,10 +218,11 @@ public sealed partial class DayMapPanel : ContentView
         UpdateNotice();
     }
 
-    private void Select(DayStop stop, bool fromGap = false)
+    private void Select(DayStop stop)
     {
         if (stop.Item.Id == _selected || !IsCurrentStop(stop)) return;
-        if (!fromGap) _gap = null;
+        CloseOverlap();
+        _gap = null;
         _syncing = true;
         try
         {
@@ -213,7 +233,7 @@ public sealed partial class DayMapPanel : ContentView
         }
         finally { _syncing = false; }
         RenderMap(rebuild: false);
-        SyncRoute(notify: !fromGap);
+        SyncRoute();
         QueueFrame();
     }
 
@@ -221,7 +241,8 @@ public sealed partial class DayMapPanel : ContentView
     public void Reframe(DayGap? gap = null)
     {
         _gap = gap;
-        if (ActiveGapOrigin() is { } stop) Select(stop, fromGap: true);
+        if (IsLoaded && _model is not null && (!ReferenceEquals(_stops, _model.DayStops) || !IsCurrent))
+            Refresh();
         ActivateRoutes();
         _alignCard = _selected.HasValue;
         LayoutCards();
@@ -237,6 +258,10 @@ public sealed partial class DayMapPanel : ContentView
         _cards.HorizontalOptions = side ? LayoutOptions.End : LayoutOptions.Fill;
         _cards.WidthRequest = side ? width : -1;
         _cards.HeightRequest = side ? Height : height;
+        _overlap.HorizontalOptions = _cards.HorizontalOptions;
+        _overlap.VerticalOptions = _cards.VerticalOptions;
+        _overlap.WidthRequest = _cards.WidthRequest;
+        _overlap.HeightRequest = _cards.HeightRequest;
         // The filters occupy the top of the exposed map while suggestions are open.
         _surface.Margin = _sheetOpen ? new Thickness(0, Math.Min(64, Height * .14), 0, Height * .58)
             : _stops.Count > 0 ? new Thickness(0, 0, width, height) : 0;
@@ -288,16 +313,21 @@ public sealed partial class DayMapPanel : ContentView
         }
         _retry.IsVisible = _failed;
         var key = !IsCurrent ? "DayMapAccessUnavailable" : _failed ? "MapLoadError"
-            : _markers.Count == 0 && _stops.Count > 0 ? "DayMapNoPins"
+            : _markers.Count == 0 && _stops.Count > 0 && !_sheetOpen ? "DayMapNoPins"
+            : DisplayBounds.Count == 0 && !_sheetOpen ? "DayMapCityEmpty"
             : Connectivity.Current.NetworkAccess != NetworkAccess.Internet ? "DayMapOffline" : null;
-        _notice.IsVisible = key is not null && !_sheetOpen;
-        _notice.VerticalOptions = _failed || _markers.Count == 0 ? LayoutOptions.Center : LayoutOptions.End;
+        _surface.IsVisible = !_sheetOpen || _failed;
+        _notice.IsVisible = key is not null && _surface.IsVisible;
+        _notice.VerticalOptions = _failed || DisplayBounds.Count == 0 ? LayoutOptions.Center : LayoutOptions.End;
         _message.Text = key is null ? "" : Text(key);
     }
 
+    private IReadOnlyList<DayMapMarker> DisplayBounds =>
+        (_sheetOpen ? _suggestionBounds : null) ?? _routeBounds ?? (_markers.Count == 0 ? _fallback : _markers);
+
 #if !WINDOWS
     private void UpdateMapVisibility() =>
-        _map.IsVisible = !_failed && (_markers.Count != 0 || _sheetOpen && _suggestionBounds is { Count: > 0 });
+        _map.IsVisible = !_failed && IsCurrent && DisplayBounds.Count > 0;
 #endif
 
     private void RenderMap(bool rebuild)
@@ -348,20 +378,32 @@ public sealed partial class DayMapPanel : ContentView
     }
 #endif
 
-    private void FitDay()
+    private void FitDay(int attempt = 0)
     {
 #if !WINDOWS
-        if (_failed || !IsCurrent || _map.Handler is null) return;
+        var version = ++_frameVersion;
+        if (!_active || _failed || !IsCurrent || !_map.IsVisible) return;
+        // MapKit can attach after the parent has already been measured. HandlerChanged,
+        // Loaded and SizeChanged normally win this race. Bound the wait if none fires.
+        var ready = _map.Handler is not null && _map.IsLoaded && _map.Width > 0 && _map.Height > 0;
 #if ANDROID
-        if (!_zoom.IsCameraReady) return;
+        ready &= _zoom.IsCameraReady;
 #endif
         // Reserve space on the camera only. Moving the surface would also move the button.
         var margin = _surface.Margin;
         var nearbyBottom = !_sheetOpen && _nearby.IsVisible
             ? _nearby.Margin.Top + Math.Max(48, _nearby.Height) : 0;
-        if (DayMapFrame.For(_suggestionBounds ?? _routeBounds ?? _markers, _map.Width - margin.Right,
+        if (!ready || DayMapFrame.For(DisplayBounds, _map.Width - margin.Right,
             _map.Height - margin.VerticalThickness, _routeBounds is null && !_sheetOpen ? _focus : null,
-            nearbyBottom) is not { } frame) return;
+            nearbyBottom) is not { } frame)
+        {
+            if (attempt >= 4) { MapFailed(new TimeoutException("Day map layout")); return; }
+            Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(400 << attempt), () =>
+            {
+                if (_frameVersion == version && _active && IsCurrent) FitDay(attempt + 1);
+            });
+            return;
+        }
         try
         {
             var insets = new Thickness(0, margin.Top + frame.NearbyInset, margin.Right, margin.Bottom);
@@ -370,7 +412,13 @@ public sealed partial class DayMapPanel : ContentView
 #elif IOS || MACCATALYST
             Platforms.Apple.DayMapPinIcons.SetInsets(_map, insets);
 #endif
-            _map.MoveToRegion(new MapSpan(new(frame.Latitude, frame.Longitude), frame.LatitudeSpan, frame.LongitudeSpan));
+            var region = new MapSpan(new(frame.Latitude, frame.Longitude), frame.LatitudeSpan, frame.LongitudeSpan);
+            if (_returnFrame is { } saved && saved.Sheet == _sheetOpen && (!_sheetOpen || _suggestionBounds != null))
+            {
+                if (_model?.NearbySelection() == saved.Context) region = saved.Region;
+                _returnFrame = null;
+            }
+            _map.MoveToRegion(region);
 #if ANDROID
             QueueNearbyPlacement();
 #endif
@@ -388,38 +436,72 @@ public sealed partial class DayMapPanel : ContentView
         UpdateNotice();
     }
 
-    private async void OnMarkerClicked(object? sender, PinClickedEventArgs args)
+    private ExploreCamera CurrentCamera() =>
+        _map.Width > 0 && _map.VisibleRegion is { LongitudeDegrees: > 0 } region
+            ? new(region.Center.Latitude, region.Center.Longitude, region.LongitudeDegrees / _map.Width)
+            : default;
+
+    private bool ZoomToSeparate(ExploreCamera camera, decimal latitude, decimal longitude, bool separate)
+    {
+        if (_markerZoom.Next(camera, latitude, longitude, separate) is not { } target) return false;
+        try
+        {
+            _map.MoveToRegion(new MapSpan(new Location(target.Latitude, target.Longitude),
+                target.LatitudeScale * _map.Height, target.Scale * _map.Width));
+            return true;
+        }
+        catch (Exception ex) { ClientDiagnostics.Record("day_map_zoom_failed", exception: ex); return false; }
+    }
+
+    private void OnMarkerClicked(object? sender, PinClickedEventArgs args)
     {
         args.HideInfoWindow = true;
-        if (_choosing || sender is not DayMapPin pin || !IsVisible || !IsCurrent || !_map.Pins.Contains(pin)) return;
-        var visits = pin.Marker.Visits;
-        var stop = visits[0];
-        if (visits.Count > 1)
-        {
-            var choices = visits.Select(visit => $"{visit.Number} · {Time(visit)} · {visit.Item.Title}").ToArray();
-            string? choice;
-            _choosing = true;
-            try
-            {
-                choice = await Shell.Current.DisplayActionSheetAsync(Text("DayMapChooseVisit"), Text("CommonCancel"), null, choices);
-            }
-            catch (OperationCanceledException) { return; }
-            catch (Exception ex) { ClientDiagnostics.Record("day_map_picker_failed", exception: ex); return; }
-            finally { _choosing = false; }
-            var index = Array.IndexOf(choices, choice);
-            if (index < 0 || !IsVisible || !_map.Pins.Contains(pin)) return;
-            stop = visits[index];
-        }
+        if (_choosing || _sheetOpen || sender is not DayMapPin pin || !_active
+            || !IsVisible || !IsCurrent || !_map.Pins.Contains(pin)) return;
+        CloseOverlap();
+        var camera = CurrentCamera();
+        var marker = pin.Marker;
+        var group = _markers.Where(m => camera.Overlaps(marker.Latitude, marker.Longitude, m.Latitude, m.Longitude)).ToArray();
+        if (ZoomToSeparate(camera, marker.Latitude, marker.Longitude, group.Length > 1)) return;
+        var stop = marker.Visits.FirstOrDefault(v => v.Item.Id == _selected) ?? marker.Visits[0];
         if (!IsCurrentStop(stop)) return;
+        if (group.Length > 1 || marker.Visits.Count > 1)
+        {
+            var visits = group.SelectMany(m => m.Visits).OrderBy(v => v.Number).ToArray();
+            _cards.IsVisible = false;
+            _overlap.Content = MapPlaceCards.Create(visits, Array.IndexOf(visits, stop), visit => visit.Item.Title,
+                visit => $"{visit.Number:00}  ·  {Time(visit)}  ·  {TripDayOverview.TypeLabel(visit.Item)}",
+                visit => { CloseOverlap(); Open(visit); return Task.CompletedTask; }, CloseOverlap);
+            _overlap.IsVisible = true;
+            return;
+        }
         Select(stop);
         if (stop.IsReservation) Open(stop);
     }
 #endif
 
+    private void CloseOverlap()
+    {
+        if (!_overlap.IsVisible) return;
+        _overlap.Content = null;
+        _overlap.IsVisible = false;
+        _cards.IsVisible = !_sheetOpen && _stops.Count != 0;
+    }
+
+    private void SaveReturnFrame()
+    {
+#if !WINDOWS
+        _returnFrame = _map.IsVisible && _model?.NearbySelection() is { } context
+            && _map.VisibleRegion is { LatitudeDegrees: > 0, LongitudeDegrees: > 0 } region
+            ? (context, _sheetOpen, region) : null;
+#endif
+    }
+
     private void Open(DayStop stop, bool directions = false)
     {
         if (!IsCurrentStop(stop)) return;
         Select(stop);
+        SaveReturnFrame();
         if (directions)
         {
             if (stop.HasDestination && _model!.DirectionsCommand.CanExecute(stop.Item))

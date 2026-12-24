@@ -16,9 +16,7 @@ public sealed class ExpenseBreakdownPage : TripScopedPage
         watch = new CatalogAccessWatch(this, OnTripAccessChanged);
         SetDynamicResource(BackgroundColorProperty, "RevBase");
         SafeAreaEdges = SafeAreaEdges.All;
-        var heading = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
-        heading.Add(EditorialUi.Heading(T("En qué gastaste", "Spending breakdown")));
-        heading.Add(IconButton(ExpenseIcon.Close, T("Cerrar", "Close"), () => Navigation.PopModalAsync()), 1);
+        var heading = EditorialUi.CloseHeader(T("En qué gastaste", "Spending breakdown"), () => Navigation.PopModalAsync());
         var header = new VerticalStackLayout { Spacing = 16, Padding = new Thickness(0, 8, 0, 20) };
         header.Add(Text(T("Resumen de los gastos guardados en este dispositivo.", "Summary of expenses saved on this device.")));
         if (pendingSync) header.Add(Text(T("Incluye gastos pendientes de sincronizar.", "Includes expenses pending sync."), 13));

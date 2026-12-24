@@ -33,13 +33,13 @@ public sealed class GooglePlacesService(
 
     public async Task<IReadOnlyList<PlaceSuggestionDto>> AutocompleteAsync(PlaceAutocompleteRequest request, CancellationToken cancellationToken)
     {
-        var key = $"{request.Mode}:{Language(request.Locale)}:{NormalizeSearchText(request.Query)}:{NormalizeSearchText(request.City ?? string.Empty)}:{request.SessionToken}";
+        var key = $"{request.Mode}:{request.AllJapan}:{Language(request.Locale)}:{NormalizeSearchText(request.Query)}:{NormalizeSearchText(request.City ?? string.Empty)}:{request.SessionToken}";
         return await AwaitSharedAsync(_pendingAutocomplete, key, ct => AutocompleteCoreAsync(request, ct), cancellationToken);
     }
 
     private async Task<IReadOnlyList<PlaceSuggestionDto>> AutocompleteCoreAsync(PlaceAutocompleteRequest request, CancellationToken cancellationToken)
     {
-        IReadOnlyList<PlaceSuggestionDto> Unavailable() => request.Mode == PlaceAutocompleteMode.Hotel
+        IReadOnlyList<PlaceSuggestionDto> Unavailable() => request.Mode == PlaceAutocompleteMode.Hotel || request.AllJapan
             ? throw new HotelProviderUnavailableException() : [];
         if (!options.Value.Enabled || string.IsNullOrWhiteSpace(options.Value.ApiKey) || IsBackedOff()) return Unavailable();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -49,7 +49,7 @@ public sealed class GooglePlacesService(
         message.Headers.Add("X-Goog-FieldMask", "suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat");
         var requestPayload = new Dictionary<string, object?>
         {
-            ["input"] = BuildAutocompleteInput(request.Query, request.City),
+            ["input"] = BuildAutocompleteInput(request.Query, request.AllJapan ? null : request.City),
             ["includedRegionCodes"] = new[] { "jp" },
             ["sessionToken"] = request.SessionToken,
             ["languageCode"] = Language(request.Locale)
@@ -78,7 +78,7 @@ public sealed class GooglePlacesService(
 
     public async Task<RecommendationDto?> DetailsAsync(Guid destinationId, PlaceDetailsRequest request, CancellationToken cancellationToken)
     {
-        var key = $"{destinationId:N}:{Language(request.Locale)}:{request.PlaceId}:{request.SessionToken}";
+        var key = $"{destinationId:N}:{request.ForActivity}:{Language(request.Locale)}:{request.PlaceId}:{request.SessionToken}";
         return await AwaitSharedAsync(_pendingDetails, key, ct => DetailsCoreAsync(destinationId, request, ct), cancellationToken);
     }
 
@@ -97,11 +97,16 @@ public sealed class GooglePlacesService(
             using var response = await httpClientFactory.CreateClient().SendAsync(message, timeout.Token);
             if (!response.IsSuccessStatusCode) { RegisterBackoff(response); logger.LogWarning("Places details returned {StatusCode}.", (int)response.StatusCode); return null; }
             var place = await response.Content.ReadFromJsonAsync<GooglePlace>(cancellationToken: timeout.Token);
-            return place?.Location is null || !IsPlaceDetailsInJapan(place) ? null : new RecommendationDto(Guid.Empty, destinationId,
+            return place?.Location is null || !(request.ForActivity ? IsInJapan(place) : IsPlaceDetailsInJapan(place)) ? null : new RecommendationDto(Guid.Empty, destinationId,
                 place.DisplayName?.Text ?? "Hotel", place.PrimaryType ?? "lodging", place.FormattedAddress ?? string.Empty,
                 string.Empty, [], "medium", (decimal)place.Location.Latitude, (decimal)place.Location.Longitude,
                 60, null, null, ContentAccessLevel.Free, [], null)
-            { Provider = "Google", ProviderPlaceId = place.Id, Attribution = "Google Maps", IsPriceKnown = false };
+            {
+                Provider = "Google", ProviderPlaceId = place.Id, Attribution = "Google Maps", IsPriceKnown = false,
+                Locality = new[] { "locality", "sublocality_level_1", "administrative_area_level_2", "administrative_area_level_1" }
+                    .Select(type => place.AddressComponents?.FirstOrDefault(c => c.Types?.Contains(type) == true)?.ShortText)
+                    .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))
+            };
         }
         catch (HttpRequestException) { logger.LogWarning("Places details unavailable."); return null; }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { logger.LogWarning("Places details timed out."); return null; }

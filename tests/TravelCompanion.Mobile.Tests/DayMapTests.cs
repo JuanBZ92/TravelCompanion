@@ -13,6 +13,34 @@ public sealed class DayMapTests
             IsPast: false, IsNext: false);
 
     [Fact]
+    public void Empty_map_centers_on_today_hotel_over_city_and_skips_missing_or_zero_coordinates()
+    {
+        var hotel = new TodayHotelBaseDto("Stay", "", null, 35.05m, 135.3m);
+        var bounds = DayMapFrame.Fallback(hotel, "Kyoto", []);
+        Assert.Empty(Assert.Single(bounds).Visits);
+        var frame = DayMapFrame.For(bounds, 340, 240, null)!.Value;
+        Assert.Equal(35.05, frame.Latitude, 5);
+        Assert.Equal(135.3, frame.Longitude, 5);
+        var center = DayMapFrame.Fallback(hotel with { Latitude = 0, Longitude = 0 }, "Kioto", []);
+        Assert.Equal(35.0037, DayMapFrame.For(center, 340, 240, null)!.Value.Latitude, 5);
+        Assert.Empty(DayMapFrame.Fallback(hotel with { Longitude = null }, "Unknown", []));
+        Assert.Null(DayMapFrame.For(bounds, 0, 0, null));
+    }
+
+    [Fact]
+    public void Fallback_uses_only_valid_catalog_coordinates_for_the_new_city_without_creating_stops()
+    {
+        var place = new RecommendationDto(Guid.NewGuid(), Guid.NewGuid(), "Cafe", "Tea", "Nara, Japan",
+            "", [], "", 34.68m, 135.8m, 60, null, null, ContentAccessLevel.Free, [], null);
+        var bounds = DayMapFrame.Fallback(null, "Nara", [place, place with { Latitude = 200 },
+            place with { CitySlug = "osaka", Latitude = 34.69m }]);
+        var only = Assert.Single(bounds);
+        Assert.Equal(34.68m, only.Latitude);
+        Assert.Empty(only.Visits);
+        Assert.Empty(DayMapFrame.Fallback(null, "Sendai", [place]));
+    }
+
+    [Fact]
     public void Agenda_and_map_use_the_same_visit_numbers_across_gaps_and_repeated_places()
     {
         var first = Stop(1).Item;

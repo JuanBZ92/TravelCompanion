@@ -24,10 +24,13 @@ internal sealed class RecentItineraryAddition
         Revision = revision;
     }
 
+    private static bool IsAddedVisit(ScheduleItemDto item) => item.IsTravelerOwned && (item.IsRecommendation
+        || item.CanEditPersonalEvent && (item.RecommendationId.HasValue || !string.IsNullOrWhiteSpace(item.ProviderPlaceId)));
+
     public static void Remember(AuthSessionService sessions, ScheduleItemDto? item, int revision)
     {
         if (sessions.CurrentTripId is not { } trip || !sessions.CanEditItinerary || sessions.MustChangePassword
-            || item is not { IsTravelerOwned: true, IsRecommendation: true } || item.Id == Guid.Empty) return;
+            || item is null || item.Id == Guid.Empty || !IsAddedVisit(item)) return;
         Interlocked.Exchange(ref _latest, new(sessions, trip, item.Id, revision));
     }
 
@@ -39,7 +42,7 @@ internal sealed class RecentItineraryAddition
     {
         var last = Volatile.Read(ref _latest);
         return last != null && schedule != null && last.Current(sessions) && schedule.TripId == last.TripId
-            && schedule.Revision == last.Revision && schedule.Items.Any(i => i.Id == last.ItemId && i.IsTravelerOwned && i.IsRecommendation)
+            && schedule.Revision == last.Revision && schedule.Items.Any(i => i.Id == last.ItemId && IsAddedVisit(i))
             ? last : null;
     }
 
@@ -77,7 +80,7 @@ internal sealed class RecentItineraryAddition
             var visit = latest.Items.FirstOrDefault(i => i.Id == ItemId);
             if (visit == null)
                 return latest.Revision > Revision ? Finish(new(Outcome.Removed, latest.Revision, latest)) : new(Outcome.Unconfirmed);
-            if (latest.Revision != Revision || !visit.IsTravelerOwned || !visit.IsRecommendation)
+            if (latest.Revision != Revision || !IsAddedVisit(visit))
                 return Finish(new(Outcome.Changed, latest.Revision, latest));
             return null;
         }

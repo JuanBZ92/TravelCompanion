@@ -16,8 +16,9 @@ public sealed partial class ScheduleItemDetailViewModel(
     private ScheduleItemDto? _scheduleItem;
     private readonly long _contextVersion = sessionService.ContextVersion;
     private bool IsCurrent => sessionService.HasSession && sessionService.ContextVersion == _contextVersion;
-    public bool CanAddMemory => IsCurrent && sessionService.CurrentTripId.HasValue && ScheduleItem is not null;
-    public ExpenseActivityDto? ExpenseActivity => CanAddMemory ? ReservationPresentation.Expense(ScheduleItem!) : null;
+    public bool CanAddMemory => CanAddExpense && TripExtras.For(sessionService).Journal;
+    public bool CanAddExpense => IsCurrent && sessionService.CurrentTripId.HasValue && ScheduleItem is not null;
+    public ExpenseActivityDto? ExpenseActivity => CanAddExpense ? ReservationPresentation.Expense(ScheduleItem!) : null;
     private string? personalNote;
     public async Task RefreshJournalAsync()
     {
@@ -28,7 +29,7 @@ public sealed partial class ScheduleItemDetailViewModel(
             var store = MauiProgram.Services.GetRequiredService<JournalStore>();
             var scope = store.Scope();
             var entries = await store.LoadAsync(scope, [item], false, default);
-            if (!store.IsCurrent(scope) || ScheduleItem?.Id != item.Id) return;
+            if (!CanAddMemory || !store.IsCurrent(scope) || ScheduleItem?.Id != item.Id) return;
             personalNote = entries.FirstOrDefault(x => !x.IsFree && x.Note.ActivityId == item.Id)?.Text ?? "";
             OnPropertyChanged(nameof(NotesText)); OnPropertyChanged(nameof(HasNotes));
         }
@@ -44,7 +45,7 @@ public sealed partial class ScheduleItemDetailViewModel(
             var store = MauiProgram.Services.GetRequiredService<JournalStore>();
             var scope = store.Scope();
             var memory = await store.OpenActivityAsync(scope, item, ct);
-            if (ct.IsCancellationRequested || !store.IsCurrent(scope) || !ReferenceEquals(ScheduleItem, item)) return;
+            if (ct.IsCancellationRequested || !CanAddMemory || !store.IsCurrent(scope) || !ReferenceEquals(ScheduleItem, item)) return;
             await Shell.Current.Navigation.PushModalAsync(new Pages.JournalMemoryPage(scope, memory, item));
         }
         catch (OperationCanceledException) { }
@@ -110,6 +111,8 @@ public sealed partial class ScheduleItemDetailViewModel(
     {
         if (!IsCurrent) return;
         OnPropertyChanged(nameof(BookingHeading));
+        OnPropertyChanged(nameof(IsStay));
+        OnPropertyChanged(nameof(ShowDayAndTime));
         OnPropertyChanged(nameof(DateLabel));
         OnPropertyChanged(nameof(TimeLabel));
         OnPropertyChanged(nameof(ReservationReferenceLabel));
@@ -169,6 +172,7 @@ public sealed partial class ScheduleItemDetailViewModel(
                 _bookingNotes.Clear();
                 SetEditorialRecommendation(null);
                 SetDocument(null, null);
+                OnPropertyChanged(nameof(CanAddExpense));
                 OnPropertyChanged(nameof(CanAddMemory));
                 RefreshLabels();
                 OnPropertyChanged(nameof(ConfirmationCode));
@@ -191,6 +195,8 @@ public sealed partial class ScheduleItemDetailViewModel(
         ? LocalizationResourceManager.Instance["BookingConfirmed"] : ReservationTypeLabel;
     public bool HasCode => ScheduleItem is { } item && ReservationPresentation.HasCode(item);
     public string ConfirmationCode => HasCode ? ScheduleItem!.ConfirmationCode : "";
+    public bool IsStay => ScheduleItem is { Type: ReservationType.Lodging, EndsOn: not null };
+    public bool ShowDayAndTime => !IsStay;
     public string DateLabel => ScheduleItem is { } item
         ? item.Date.ToString("ddd d MMM", LocalizationResourceManager.Instance.CurrentCulture) : "";
     public string TimeLabel => ScheduleItem is not { } item ? ""
@@ -247,7 +253,9 @@ public sealed partial class ScheduleItemDetailViewModel(
         : ScheduleItem.Address;
     public string MapDescription => ScheduleItem is { } item
         ? string.Format(LocalizationResourceManager.Instance["ItemMapDescription"], item.Title) : string.Empty;
-    public bool CanOpenMaps => HasAddress || HasCoordinates;
+    public bool CanOpenMaps => ScheduleItem is { Type: ReservationType.Lodging } hotel
+        ? RouteDirectionsUri.HasDestination(RouteDirectionsUri.Stay(hotel))
+        : HasAddress || HasCoordinates;
     internal bool HasCoordinates => ScheduleItem is { Latitude: >= -90 and <= 90, Longitude: >= -180 and <= 180 }
         && (ScheduleItem.Latitude != 0 || ScheduleItem.Longitude != 0);
 
@@ -371,6 +379,14 @@ public sealed partial class ScheduleItemDetailViewModel(
 
     public void CheckEditorialAccess()
     {
+        OnPropertyChanged(nameof(CanAddExpense));
+        OnPropertyChanged(nameof(CanAddMemory));
+        if (!CanAddMemory && personalNote is not null)
+        {
+            personalNote = null;
+            OnPropertyChanged(nameof(NotesText));
+            OnPropertyChanged(nameof(HasNotes));
+        }
         if (_documentLink is not null && !HasLinkedDocument) SetDocument(null, null);
         if (editorialRecommendation is not { } place || CanShowEditorial(place)) return;
         SetEditorialRecommendation(null);
@@ -414,7 +430,24 @@ public sealed partial class ScheduleItemDetailViewModel(
     [RelayCommand]
     private async Task OpenMapsAsync()
     {
-        if (!IsCurrent || ScheduleItem is not { } item) return;
+        if (!IsCurrent || !CanOpenMaps || ScheduleItem is not { } item) return;
+        if (item.Type == ReservationType.Lodging)
+        {
+            var denials = sessionService.AccessDenials;
+            bool Current() => IsCurrent && sessionService.HasKnownValidAccess && denials == sessionService.AccessDenials
+                && ReferenceEquals(ScheduleItem, item);
+            if (!Current()) return;
+            try
+            {
+                var uri = await TripDayOverview.HotelDirectionsAsync(RouteDirectionsUri.Stay(item), bootstrapStore, sessionService);
+                if (!Current() || await GoogleMapsLauncher.OpenDirectionsAsync(uri)) return;
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception error) { ClientDiagnostics.Record("hotel_directions_failed", exception: error); }
+            if (Current()) await Shell.Current.DisplayAlertAsync("YUKU",
+                LocalizationResourceManager.Instance["RevAgendaNoMap"], LocalizationResourceManager.Instance["UxOk"]);
+            return;
+        }
         if (HasAddress) await GoogleMapsLauncher.OpenAsync($"{item.LocationName}, {item.Address}", item.ProviderPlaceId);
         else if (HasCoordinates) await GoogleMapsLauncher.OpenAsync(item.Latitude!.Value, item.Longitude!.Value);
     }

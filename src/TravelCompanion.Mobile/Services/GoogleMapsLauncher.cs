@@ -7,17 +7,8 @@ public static class GoogleMapsLauncher
 {
     internal static Task<bool> OpenDirectionsAsync(Uri directions) => Launcher.Default.TryOpenAsync(directions);
 
-    public static Task<bool> OpenDirectionsAsync(RecommendationDto recommendation)
-    {
-        var target = recommendation.Latitude is >= -90 and <= 90 && recommendation.Longitude is >= -180 and <= 180
-            && (recommendation.Latitude != 0 || recommendation.Longitude != 0)
-            ? string.Create(CultureInfo.InvariantCulture, $"{recommendation.Latitude},{recommendation.Longitude}")
-            : $"{recommendation.Title}, {recommendation.Neighborhood}";
-        var url = $"https://www.google.com/maps/dir/?api=1&destination={Uri.EscapeDataString(target)}";
-        if (!string.IsNullOrWhiteSpace(recommendation.ProviderPlaceId))
-            url += $"&destination_place_id={Uri.EscapeDataString(recommendation.ProviderPlaceId.Trim())}";
-        return Launcher.Default.TryOpenAsync(new Uri(url));
-    }
+    public static Task<bool> OpenDirectionsAsync(RecommendationDto recommendation) =>
+        OpenDirectionsAsync(RouteDirectionsUri.ForRecommendation(recommendation));
 
     public static Task<bool> OpenAsync(RecommendationDto recommendation)
     {
@@ -43,14 +34,6 @@ public static class GoogleMapsLauncher
         return OpenAsync(coordinates);
     }
 
-    public static Task<bool> OpenAsync(string query, string? providerPlaceId = null)
-    {
-        var url = $"https://www.google.com/maps/search/?api=1&query={Uri.EscapeDataString(query)}";
-        if (!string.IsNullOrWhiteSpace(providerPlaceId))
-        {
-            url += $"&query_place_id={Uri.EscapeDataString(providerPlaceId.Trim())}";
-        }
-
-        return Launcher.Default.TryOpenAsync(new Uri(url));
-    }
+    public static Task<bool> OpenAsync(string query, string? providerPlaceId = null) =>
+        Launcher.Default.TryOpenAsync(RouteDirectionsUri.ForSearch(query, providerPlaceId));
 }
