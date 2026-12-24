@@ -80,7 +80,7 @@
             <BoxView Grid.Row="1" Color="{DynamicResource RevLine}" HeightRequest="1"/>
             <Grid x:Name="MapHost" Grid.Row="2" IsVisible="False"/>
             <RefreshView x:Name="AgendaRefresh" Grid.Row="2" IsRefreshing="{Binding IsRefreshing}" Command="{Binding RefreshScheduleCommand}">
-                <CollectionView x:Name="AgendaList" ItemsSource="{Binding Agenda}" SelectionMode="None">
+                <CollectionView x:Name="AgendaList" ItemsSource="{Binding Timeline}" SelectionMode="None">
                     <CollectionView.Header>
                         <VerticalStackLayout Padding="24,8,24,0" Spacing="8">
                             <Grid ColumnDefinitions="*,Auto,48" ColumnSpacing="4">
@@ -152,6 +152,9 @@
                                 </Border>
                                 <Button Grid.Column="1" Text="" Margin="0,6" Style="{StaticResource RevTextButton}" IsVisible="{Binding IsGap}"
                                         BorderColor="{DynamicResource RevLine}" BorderWidth="1" CornerRadius="20" Clicked="OnGapClicked" SemanticProperties.Description="{Binding Title}"/>
+                                <Button Grid.Column="1" Style="{StaticResource Segment}" IsVisible="{Binding IsAdd}" Text="{Binding AddLabel}"
+                                        ImageSource="{AppThemeBinding Light=rev_plus.png, Dark=rev_plus_night.png}" ContentLayout="Left,6"
+                                        HorizontalOptions="Start" LineBreakMode="WordWrap" MinimumHeightRequest="48" Clicked="OnAddToPeriodClicked"/>
                                 <Grid Grid.Column="1" ColumnDefinitions="*,24" Padding="16,18" IsVisible="{Binding IsGap}" InputTransparent="True">
                                     <VerticalStackLayout Spacing="4">
                                         <Label Text="{Binding Title}" Style="{StaticResource RevRow}"/>

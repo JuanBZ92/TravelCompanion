@@ -1182,6 +1182,10 @@ A tu manera.</value></data>
   <data name="RevAgendaDirections" xml:space="preserve"><value>Cómo llegar</value></data>
   <data name="RevAgendaStay" xml:space="preserve"><value>Volver al hotel</value></data>
   <data name="RevAgendaGap" xml:space="preserve"><value>{0} libre</value></data>
+  <data name="RevAgendaAddMorning" xml:space="preserve"><value>Agregar a la mañana</value></data>
+  <data name="RevAgendaAddMidday" xml:space="preserve"><value>Agregar al mediodía</value></data>
+  <data name="RevAgendaAddAfternoon" xml:space="preserve"><value>Agregar a la tarde</value></data>
+  <data name="RevAgendaAddNight" xml:space="preserve"><value>Agregar a la noche</value></data>
   <data name="RevAgendaNoMap" xml:space="preserve"><value>No pudimos abrir el mapa.</value></data>
   <data name="RevAgendaIdeas" xml:space="preserve"><value>Ideas para el día</value></data>
   <data name="RevAgendaOpenMap" xml:space="preserve"><value>Ver esta parada en el mapa</value></data>

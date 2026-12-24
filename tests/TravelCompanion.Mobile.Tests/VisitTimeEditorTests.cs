@@ -139,6 +139,83 @@ public sealed class VisitTimeEditorTests
     }
 
     [Fact]
+    public async Task Quick_add_can_be_undone_when_the_refreshed_agenda_closes_its_sheet()
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        var editor = await OpenAsync(f, new());
+        Guid? undoTarget = null;
+        f.Bootstrap.OnScheduleItemUpdated = (item, revision) =>
+        {
+            undoTarget = RecentItineraryAddition.Find(f.Session, Schedule(f, revision, item))?.ItemId;
+            editor.StopSheet();
+        };
+        await editor.ChooseSlotCommand.ExecuteAsync(editor.Slots[0]);
+        Assert.Single(f.Writes);
+        Assert.Equal(f.Saved!.Id, undoTarget);
+        Assert.Empty(Shell.Current.Navigations);
+    }
+
+    [Fact]
+    public async Task Personal_plan_from_empty_results_prefills_the_chosen_interval_and_returns_to_its_day()
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        var clock = new Clock();
+        var date = Day.AddDays(1);
+        var visit = Busy(8, new(9, 30)) with { Date = date, EndsOn = date, StartsAt = new(8, 45) };
+        f.Setup = f.Setup with { Schedule = Schedule(f, 1, visit) };
+        var gap = DayAgenda.Gaps(f.Setup.Schedule, date, clock.Now).First();
+        var editor = f.NewEditor(clock);
+        await editor.InitializeManualAsync(date, gap.Period, gap: gap);
+        Assert.True(editor.UseExactTime);
+        Assert.Equal("45", editor.DurationMinutes);
+        editor.TitleText = "Personal plan";
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.False(editor.HasError, editor.ErrorMessage);
+        var request = Assert.Single(f.Writes).Request;
+        Assert.Equal(new TimeOnly(8, 0), request.StartsAt);
+        Assert.Equal(new TimeOnly(8, 45), request.EndsAt);
+        Assert.Equal(date, Assert.Single(Shell.Current.Navigations).Parameters["InitialDate"]);
+    }
+
+    [Fact]
+    public async Task Occupied_morning_keeps_one_add_action_and_accepts_a_visit_on_either_side()
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        var clock = new Clock();
+        var cafe = Busy(8, new(9, 30)) with { StartsAt = new(8, 45), DurationMinutes = 45 };
+        var date = Day.AddDays(1);
+        f.Setup = f.Setup with { Schedule = Schedule(f, 1, cafe with { Date = date, EndsOn = date }) };
+        var rows = DayAgenda.Build(f.Setup.Schedule, date, clock.Now);
+        var timeline = DayAgenda.Timeline(rows, true, clock.Now.DateTime);
+        Assert.Equal(cafe.Id, timeline[0].Item!.Id);
+        Assert.Equal("morning", Assert.Single(timeline, r => r.IsAdd).AddPeriod);
+        Assert.Equal(["midday", "afternoon", "night"], timeline.Where(r => r.IsGap).Select(r => r.Gap!.Period));
+        var intervals = DayAgenda.Intervals(rows, "morning");
+        Assert.Equal(["08:00 – 08:45", "09:30 – 12:00"], intervals.Select(g => g.Range));
+        Assert.All(intervals, gap => Assert.Equal(TripDayOverview.PeriodLabel("morning"), gap.Label));
+
+        foreach (var gap in intervals)
+        {
+            var editor = f.NewEditor(clock);
+            await editor.InitializePlaceAsync(Place with { Id = Guid.NewGuid(), SuggestedDurationMinutes = 45 }, date, gap: gap);
+            Assert.NotEmpty(editor.Slots);
+            Assert.All(editor.Slots, slot => Assert.True(slot.Start >= gap.Start && slot.End <= gap.End));
+            await editor.ChooseSlotCommand.ExecuteAsync(editor.Slots[0]);
+            Assert.False(editor.HasError, editor.ErrorMessage);
+            var request = f.Writes.Last().Request;
+            Assert.Equal(date, request.Date);
+            Assert.Equal("morning", request.PeriodKey);
+            Assert.Equal(TimeOnly.FromDateTime(gap.Start), request.StartsAt);
+            f.Setup = f.Setup with { Schedule = Schedule(f, f.Setup.Revision, [.. f.Setup.Schedule!.Items, f.Saved!]) };
+        }
+        var updated = DayAgenda.Build(f.Setup.Schedule!, date, clock.Now);
+        var after = DayAgenda.Timeline(updated, true, clock.Now.DateTime);
+        Assert.Equal(3, after.Count(r => r.IsStop));
+        Assert.Single(after, r => r.IsAdd);
+        Assert.Equal("10:15 – 12:00", Assert.Single(DayAgenda.Intervals(updated, "morning")).Range);
+    }
+
+    [Fact]
     public async Task Nearby_options_intersect_the_chosen_interval_and_release_it_when_switching_days()
     {
         using var f = await ItineraryEditorFixture.CreateAsync();

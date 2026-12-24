@@ -51,6 +51,71 @@ public class DayAgendaTests
     }
 
     [Fact]
+    public void Past_dates_keep_the_visits_without_offering_time_that_has_elapsed()
+    {
+        var yesterday = At(7).AddDays(1);
+        var rows = DayAgenda.Build(Trip(Plan(8, 9), Plan(19, 20)), Date, yesterday);
+        var timeline = DayAgenda.Timeline(rows, true, yesterday.DateTime);
+        Assert.Equal(["08:00", "19:00"], timeline.Select(r => r.Time));
+        Assert.All(timeline, r => Assert.True(r.IsStop && r.IsPast));
+        Assert.Empty(DayAgenda.Build(Trip(), Date, yesterday));
+    }
+
+    [Fact]
+    public void Today_keeps_a_free_card_with_45_minutes_left_but_excludes_shorter_windows()
+    {
+        var now = At(11).AddMinutes(15);
+        Assert.Equal("11:15 – 12:00", DayAgenda.Gaps(Trip(), Date, now).First().Range);
+        Assert.Equal("midday", DayAgenda.Gaps(Trip(), Date, now.AddMinutes(1)).First().Period);
+    }
+
+    [Theory]
+    [InlineData(6, "morning")]
+    [InlineData(9, "morning")]
+    [InlineData(13, "midday")]
+    [InlineData(17, "afternoon")]
+    [InlineData(21, "night")]
+    [InlineData(23, "night")]
+    public void Each_occupied_period_replaces_only_its_own_free_card(int hour, string period)
+    {
+        var visit = Plan(hour, hour) with { EndsAt = new(hour, 45) };
+        var rows = DayAgenda.Build(Trip(visit), Date, At(5));
+        var visible = DayAgenda.Timeline(rows, true, At(5).DateTime);
+        Assert.Equal(3, visible.Count(r => r.IsGap));
+        Assert.DoesNotContain(visible, r => r.Gap?.Period == period);
+        Assert.Equal(period, Assert.Single(visible, r => r.IsAdd).AddPeriod);
+        Assert.True(visible.SkipWhile(row => row.Item != visit).Skip(1).First().IsAdd);
+        Assert.All(DayAgenda.Intervals(rows, period), gap => Assert.True(gap.HasPlans));
+    }
+
+    [Fact]
+    public void Empty_periods_return_after_undo_and_occupied_ones_never_claim_to_be_free()
+    {
+        var now = At(7);
+        var full = DayAgenda.Build(Trip(Plan(8, 12), Plan(14, 16)), Date, now);
+        var editable = DayAgenda.Timeline(full, true, now.DateTime);
+        Assert.Equal(["morning", "midday", "afternoon"], editable.Where(r => r.IsAdd).Select(r => r.AddPeriod));
+        Assert.Equal("night", Assert.Single(editable, r => r.IsGap).Gap!.Period);
+        Assert.Empty(DayAgenda.Intervals(full, "morning"));
+        Assert.DoesNotContain(DayAgenda.Timeline(full, false, now.DateTime), row => row.IsAdd);
+        Assert.DoesNotContain(DayAgenda.Timeline(full, true, At(12).DateTime), row => row.AddPeriod == "morning");
+        var empty = DayAgenda.Timeline(DayAgenda.Build(Trip(), Date, now), true, now.DateTime);
+        Assert.Equal(["morning", "midday", "afternoon", "night"], empty.Select(row => row.Gap!.Period));
+    }
+
+    [Fact]
+    public void Flexible_evening_has_an_add_action_after_the_activity_and_no_fake_slot()
+    {
+        var flexible = Plan(18, 19) with { PeriodKey = "night", TimePrecision = ItineraryTimePrecision.PeriodOnly };
+        var lastAfternoon = Plan(19, 20);
+        var rows = DayAgenda.Build(Trip(flexible, lastAfternoon), Date, At(7));
+        var visible = DayAgenda.Timeline(rows, true, At(7).DateTime);
+        Assert.Equal([lastAfternoon.Id, flexible.Id], visible.Where(r => r.IsStop).Select(r => r.Item!.Id));
+        Assert.Equal("night", visible[^1].AddPeriod);
+        Assert.Empty(DayAgenda.Intervals(rows, "night"));
+    }
+
+    [Fact]
     public void Gaps_trim_crossing_and_nested_reservations_then_skip_short_intervals()
     {
         var trip = Trip(Plan(11, 13), Plan(12, 14), Plan(14, 16) with { StartsAt = new(14, 30) }, Plan(18, 19));

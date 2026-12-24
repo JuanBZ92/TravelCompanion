@@ -619,7 +619,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     private Task AddPersonalItemAsync(ScheduleTodaySectionViewModel? section) =>
         section is null ? Task.CompletedTask : OpenNewItemAsync(section.Date, section.PeriodKey);
 
-    private async Task OpenNewItemAsync(DateOnly date, string period)
+    private async Task OpenNewItemAsync(DateOnly date, string period, DayGap? gap = null)
     {
         if (!IsOverviewCurrent || date != _selectedDate) return;
         if (!CanEditSelectedDay) { await RedeemPassAsync(); return; }
@@ -628,11 +628,13 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
             await BuilderSetupNavigation.OpenAsync();
             return;
         }
-        await Shell.Current.GoToAsync(nameof(ItineraryItemEditorPage), new Dictionary<string, object>
+        var args = new ShellNavigationQueryParameters
         {
             ["Date"] = date,
             ["PeriodKey"] = period
-        });
+        };
+        if (gap != null) args["VisitGap"] = gap;
+        await Shell.Current.GoToAsync(nameof(ItineraryItemEditorPage), args);
     }
 
     [RelayCommand]

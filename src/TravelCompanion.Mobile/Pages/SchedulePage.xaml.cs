@@ -90,8 +90,40 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
 
     private async void OnGapClicked(object? sender, EventArgs e)
     {
-        if (sender is not Button { BindingContext: AgendaRow { Gap: { } gap } }
-            || _viewModel.SelectedDayFilter is not { IsLocked: false } day
+        if (sender is Button { BindingContext: AgendaRow { Gap: { } gap } })
+            await OpenGapAsync(gap);
+    }
+
+    private async void OnAddToPeriodClicked(object? sender, EventArgs e)
+    {
+        if (_openingTodayDetail || sender is not Button { BindingContext: AgendaRow { AddPeriod: { } period } row }
+            || !_viewModel.CanEditSelectedDay || !_viewModel.Timeline.Contains(row)
+            || _viewModel.NearbySelection() is not { } selection) return;
+        var version = _appearanceVersion;
+        _openingTodayDetail = true;
+        try
+        {
+            var gaps = DayAgenda.Intervals(_viewModel.Agenda, period);
+            if (gaps.Length == 0)
+            {
+                // Flexible plans and full periods have no reliable time to suggest.
+                await _viewModel.AddToPeriodAsync(row);
+                return;
+            }
+            if (gaps.Length == 1) { await OpenGapAsync(gaps[0]); return; }
+            var choice = await DisplayActionSheetAsync(row.AddLabel, LocalizationResourceManager.Instance["CommonCancel"],
+                null, gaps.Select(g => g.Range).ToArray());
+            if (version != _appearanceVersion || !_viewModel.CanEditSelectedDay || selection != _viewModel.NearbySelection()
+                || gaps.FirstOrDefault(g => g.Range == choice) is not { } selected) return;
+            if (_viewModel.ResolveNearbySelection(selection with { Gap = selected }, _viewModel.Agenda)?.Gap is { } current)
+                await OpenGapAsync(current);
+        }
+        finally { _openingTodayDetail = false; }
+    }
+
+    private async Task OpenGapAsync(DayGap gap)
+    {
+        if (_viewModel.SelectedDayFilter is not { IsLocked: false } day
             || day.Date != DateOnly.FromDateTime(gap.Start)
             || !_viewModel.Agenda.Any(row => row.Gap == gap)) return;
         ShowDayMap(gap);

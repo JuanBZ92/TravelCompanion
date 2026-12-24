@@ -56,7 +56,8 @@ public partial class ItineraryItemEditorPage : ContentPage, IQueryAttributable
         else if (query.TryGetValue("Date", out var dateValue) && dateValue is DateOnly date
             && query.TryGetValue("PeriodKey", out var periodValue) && periodValue is string periodKey)
         {
-            MainThread.BeginInvokeOnMainThread(async () => await _viewModel.InitializeManualAsync(date, periodKey));
+            var gap = query.TryGetValue("VisitGap", out var window) ? window as DayGap : null;
+            MainThread.BeginInvokeOnMainThread(async () => await _viewModel.InitializeManualAsync(date, periodKey, gap: gap));
         }
         else if (query.TryGetValue("ScheduleItem", out var itemValue) && itemValue is ScheduleItemDto item)
         {

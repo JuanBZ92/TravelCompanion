@@ -13,6 +13,30 @@ public sealed class ItineraryEditorTimeTests
     private static readonly DateOnly TravelDay = new(2027, 5, 13);
     private static readonly DateTimeOffset BeforeTrip = new(2027, 5, 10, 0, 0, 0, TimeSpan.Zero);
 
+    [Theory]
+    [InlineData(4, "night")]
+    [InlineData(8, "morning")]
+    [InlineData(12, "midday")]
+    [InlineData(15, "afternoon")]
+    [InlineData(19, "afternoon")]
+    [InlineData(20, "night")]
+    public async Task Manual_visit_uses_its_exact_hour_instead_of_the_first_open_period(int hour, string period)
+    {
+        using var fixture = await ItineraryEditorFixture.CreateAsync();
+        var editor = fixture.Editor;
+        await editor.InitializeManualAsync(TravelDay, "morning");
+        editor.TitleText = "Visit";
+        editor.UseExactTime = true;
+        editor.Time = new(hour, 0, 0);
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.False(editor.HasError, editor.ErrorMessage);
+        var request = Assert.Single(fixture.Writes).Request;
+        Assert.Equal(TravelDay, request.Date);
+        Assert.Equal(new TimeOnly(hour, 0), request.StartsAt);
+        Assert.Equal(period, request.PeriodKey);
+        Assert.False(editor.ShowPeriod);
+    }
+
     [Fact]
     public async Task Isolated_preview_does_not_request_permission_or_claim_delivery()
     {

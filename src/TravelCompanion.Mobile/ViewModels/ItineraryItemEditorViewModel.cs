@@ -108,7 +108,7 @@ public sealed partial class ItineraryItemEditorViewModel(
     private string _confirmationCode = string.Empty;
     private bool _attachReceipt;
     public bool CanToggleReservation => !_fromBookings && (_existingItem?.CanEditPersonalEvent ?? true);
-    public bool ShowPeriod => !IsTransfer && !(IsPersonalReservation && UseExactTime);
+    public bool ShowPeriod => !IsTransfer && !UseExactTime;
     public bool IsPersonalReservation
     {
         get => _isPersonalReservation;
@@ -268,7 +268,8 @@ public sealed partial class ItineraryItemEditorViewModel(
         set
         {
             var index = Array.IndexOf(_periods, value);
-            if (index >= 0) SetProperty(ref _selectedPeriodIndex, index);
+            if (index >= 0 && SetProperty(ref _selectedPeriodIndex, index) && !UseExactTime)
+                Time = DayAgenda.PeriodStart(PeriodKeys[index]);
         }
     }
 
@@ -358,24 +359,17 @@ public sealed partial class ItineraryItemEditorViewModel(
         {
             UseExactTime = true;
             Time = suggestedStartTime.Value.ToTimeSpan();
-            SelectPeriod(PeriodAt(suggestedStartTime.Value.Hour));
+            SelectPeriod(DayAgenda.PeriodAt(suggestedStartTime.Value.Hour));
         }
     }
-
-    private static string PeriodAt(int hour) => hour switch
-    {
-        < 12 => "morning",
-        < 15 => "midday",
-        < 19 => "afternoon",
-        _ => "night"
-    };
 
     public Task InitializeReservationAsync(DateOnly? date) =>
         InitializeManualAsync(date ?? DateOnly.FromDateTime(DateTime.Today), "afternoon", fromBookings: true);
 
-    public async Task InitializeManualAsync(DateOnly date, string periodKey, bool fromBookings = false)
+    public async Task InitializeManualAsync(DateOnly date, string periodKey, bool fromBookings = false, DayGap? gap = null)
     {
         CancelPlaceSearch();
+        _requestedGap = gap;
         _existingItem = null;
         InitializeBooking(fromBookings);
         IsTransfer = false;
@@ -395,6 +389,7 @@ public sealed partial class ItineraryItemEditorViewModel(
         ClearSelectedPlace();
         Date = date.ToDateTime(TimeOnly.MinValue);
         SelectPeriod(periodKey);
+        Time = DayAgenda.PeriodStart(PeriodKeys[_selectedPeriodIndex]);
         OnPropertyChanged(nameof(HeaderTitle));
         OnPropertyChanged(nameof(EditorTitle));
         OnPropertyChanged(nameof(IsNewItem)); OnPropertyChanged(nameof(IsExistingItem));
@@ -403,10 +398,22 @@ public sealed partial class ItineraryItemEditorViewModel(
         OnPropertyChanged(nameof(ShowTitleInput));
         OnPropertyChanged(nameof(Subtitle));
         OnPropertyChanged(nameof(CanSearchPlaces));
-        if (await LoadSetupAsync() is not null && fromBookings)
+        var setup = await LoadSetupAsync();
+        if (setup is not null && fromBookings)
         {
             var selected = date.ToDateTime(TimeOnly.MinValue);
             Date = selected >= MinimumDate && selected <= MaximumDate ? selected : MinimumDate;
+        }
+        else if (setup?.Schedule is { } schedule && !UseExactTime && date == DateOnly.FromDateTime(Date)
+            && DayAgenda.Gaps(schedule, date, Now).FirstOrDefault(g => g.Period == PeriodKeys[_selectedPeriodIndex]
+                && (gap is null || g.End == gap.End && g.Start >= gap.Start)) is { } available)
+        {
+            Time = available.Start.TimeOfDay;
+            if (gap is not null)
+            {
+                UseExactTime = true;
+                DurationMinutes = Math.Min(60, (int)(available.End - available.Start).TotalMinutes).ToString(CultureInfo.InvariantCulture);
+            }
         }
     }
 
@@ -655,8 +662,7 @@ public sealed partial class ItineraryItemEditorViewModel(
             ErrorMessage = LocalizationResourceManager.Instance["ItemUnknownTimeZone"];
             return;
         }
-        var periodKey = IsPlaceSheet || (IsPersonalReservation && UseExactTime && !IsTransfer) ? PlacePeriod(Time.Hours)
-            : IsTransfer ? PeriodAt(Time.Hours) : PeriodKeys[_selectedPeriodIndex];
+        var periodKey = UseExactTime ? DayAgenda.PeriodAt(Time.Hours) : PeriodKeys[_selectedPeriodIndex];
         Guid? recommendationId = _selectedCatalogId ?? (_recommendation is not null && _recommendation.Id != Guid.Empty
             ? _recommendation.Id
             : _placeWasChanged ? null : _existingItem?.RecommendationId);
@@ -779,7 +785,13 @@ public sealed partial class ItineraryItemEditorViewModel(
                 if (!Current() || latest is null || latest.TripId != mutation.ExpectedTripId || latest.Revision < result.Revision
                     || !await bootstrapStore.ReplaceScheduleAsync(latest, ct)) return false;
             }
-            else if (!await bootstrapStore.UpsertScheduleItemAsync(result.Item, result.Revision, ct)) return false;
+            else
+            {
+                // Publishing the new agenda may immediately close the map's quick-add sheet.
+                if (editing is null && _recommendation is not null)
+                    RecentItineraryAddition.Remember(sessionService, result.Item, result.Revision);
+                if (!await bootstrapStore.UpsertScheduleItemAsync(result.Item, result.Revision, ct)) return false;
+            }
             if (!Current()) return false;
             await builderTripStore.UpdateRevisionAsync(result.Revision, ct);
             return Current();
@@ -805,10 +817,8 @@ public sealed partial class ItineraryItemEditorViewModel(
                 return;
             }
         }
-        if (editing is null && _recommendation is not null && result.Item is { } item)
+        if (editing is null && (_recommendation is not null || _requestedGap is not null) && result.Item is { } item)
         {
-            if (result.CreationRevision is null || result.CreationRevision == result.Revision)
-                RecentItineraryAddition.Remember(sessionService, item, result.Revision);
             _closed = true;
             await Shell.Current.Navigation.PopToRootAsync(animated: false);
             if (sessionService.ContextVersion == version && sessionService.CurrentTripId == mutation.ExpectedTripId

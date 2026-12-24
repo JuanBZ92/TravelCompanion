@@ -46,9 +46,6 @@ public sealed partial class ItineraryItemEditorViewModel
     public string PlaceName => _recommendation?.Title ?? "";
     public string QuickSummary => $"{PlaceName} · {DurationMinutes} min";
 
-    private static string PlacePeriod(int hour) =>
-        hour switch { < 5 => "night", < 12 => "morning", < 15 => "midday", < 20 => "afternoon", _ => "night" };
-
     internal Task InitializePlaceAsync(RecommendationDto recommendation, DateOnly? date = null, TimeOnly? time = null,
         DayGap? gap = null)
     {
@@ -257,7 +254,7 @@ public sealed partial class ItineraryItemEditorViewModel
         if (ShowAdvancedForm is not null)
         {
             IsPlaceSheet = false;
-            SelectPeriod(PlacePeriod(Time.Hours));
+            SelectPeriod(DayAgenda.PeriodAt(Time.Hours));
             ShowAdvancedForm();
             return;
         }

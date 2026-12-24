@@ -116,7 +116,12 @@ namespace TravelCompanion.Mobile.Services
         public void Invalidate() => InvalidationCount++;
         public Task<bool> RebindTripAsync(TripScheduleDto schedule, CancellationToken ct = default) => Task.FromResult(true);
         public Task<bool> ReplaceScheduleAsync(TripScheduleDto schedule, CancellationToken ct) => Task.FromResult(true);
-        public Task<bool> UpsertScheduleItemAsync(ScheduleItemDto item, int revision, CancellationToken ct) => Task.FromResult(true);
+        public Action<ScheduleItemDto, int>? OnScheduleItemUpdated { get; set; }
+        public Task<bool> UpsertScheduleItemAsync(ScheduleItemDto item, int revision, CancellationToken ct)
+        {
+            OnScheduleItemUpdated?.Invoke(item, revision);
+            return Task.FromResult(true);
+        }
         public List<(long Version, int? Revision)> Confirmations { get; } = [];
         public List<(IReadOnlyList<ScheduleItemDto> Items, int? Revision)> Updates { get; } = [];
         public Task<bool> UpsertScheduleItemsAsync(IReadOnlyList<ScheduleItemDto> items, int? revision = null,

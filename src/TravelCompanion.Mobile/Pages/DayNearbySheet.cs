@@ -159,6 +159,9 @@ internal sealed class DayNearbySheet : Grid
                 : result.City is not null ? "DayMapCityEmpty" : "RevNearbyNoData";
             footer.Add(Text(TextResource(reason), 15));
         }
+        if (result is { Places.Count: 0, Offline: false, Gap: { } emptyGap } && _model.CanEditSelectedDay && !_session.IsFreeMapPreview)
+            footer.Add(Button(TextResource("UXAuditAddPersonalPlan"), () => Current(result)
+                ? _model.AddPersonalPlanInGapAsync(emptyGap) : Task.CompletedTask));
         if (result.Places.Count == 0 || result.Offline)
             footer.Add(Button(TextResource("UxRetry"), () => LoadAsync(true)));
         if (_session.CanUseAssistant)
