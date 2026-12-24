@@ -10,6 +10,15 @@ public sealed record VisitSlot(DateTime Start, DateTime End, string Period)
     public string Label => $"{TripDayOverview.PeriodLabel(Period)}  ·  {Start:HH:mm} – {End:HH:mm}";
 }
 
+// Only the confirmed presentation travels to the day page. No editor or save command is retained.
+internal sealed record VisitHeading(string Location, string Name, string Category, string Duration, ExploreFilter Kind);
+
+internal sealed record VisitReceipt(long Version, Guid TripId, VisitHeading Heading, string Summary)
+{
+    public bool IsCurrent(AuthSessionService sessions) => sessions.ContextVersion == Version
+        && sessions.CurrentTripId == TripId && sessions.CanEditItinerary && !sessions.MustChangePassword;
+}
+
 public sealed partial class ItineraryItemEditorViewModel
 {
     private static string Text(string key) => LocalizationResourceManager.Instance[key];
@@ -39,10 +48,17 @@ public sealed partial class ItineraryItemEditorViewModel
     public bool CanChooseTime => _sheetSchedule is not null && _attempt is null && !_freeDaysElapsed;
     public bool ShowTimeFields => CanChooseTime && Step == VisitStep.Time && _customTime;
     public bool CanKeepPlace => _freeDaysElapsed && _recommendation is { } place && place.Id != Guid.Empty && _attempt is null;
-    public bool ShowRetry => _sheetSchedule is null || _attempt is not null;
+    public bool ShowRetry => !IsBusy && !_closed && (_sheetSchedule is null || _attempt is not null);
+    public string VisitBusyText => Text(HasLoaded && Step == VisitStep.Review ? "VisitSaving" : "VisitLoading");
     public string PickedDay => Date.ToString("dddd d MMM", LocalizationResourceManager.Instance.CurrentCulture);
     public string PlaceName => _recommendation?.Title ?? "";
-    public string QuickSummary => $"{PlaceName} · {DurationMinutes} min";
+
+    protected override void OnLoadStateChanged()
+    {
+        if (!IsPlaceSheet) return;
+        OnPropertyChanged(nameof(ShowRetry));
+        OnPropertyChanged(nameof(VisitBusyText));
+    }
 
     internal Task InitializePlaceAsync(RecommendationDto recommendation, DateOnly? date = null, TimeOnly? time = null,
         DayGap? gap = null)
@@ -54,6 +70,7 @@ public sealed partial class ItineraryItemEditorViewModel
         _denials = sessionService.AccessDenials;
         _scope = sessionService.SyncScope;
         _recommendation = recommendation;
+        OnPropertyChanged(nameof(Heading));
         return LoadAsync(async ct =>
         {
             if (!PlaceSessionCurrent) { ErrorMessage = Text("ItemEditingUnavailable"); return; }
@@ -61,7 +78,6 @@ public sealed partial class ItineraryItemEditorViewModel
             if (ct.IsCancellationRequested || !PlaceSessionCurrent) return;
             UseExactTime = false;
             OnPropertyChanged(nameof(PlaceName));
-            OnPropertyChanged(nameof(QuickSummary));
             OnPropertyChanged(nameof(CanKeepPlace));
             BindSchedule(date, time);
         });
@@ -165,8 +181,9 @@ public sealed partial class ItineraryItemEditorViewModel
     {
         if (!ReadyToChoose || Step != VisitStep.Time) return;
         _customTime = true;
-        if (DayAgenda.PeriodAt(Time.Hours) != _selectedMoment)
-            Time = _slots.FirstOrDefault()?.Start.TimeOfDay ?? DayAgenda.PeriodStart(PeriodKeys[_selectedPeriodIndex]);
+        if (!UseExactTime || !IsCompatibleTime())
+            Time = DisplayChoices.FirstOrDefault(c => c.Suggested)?.Slot?.Start.TimeOfDay
+                ?? _slots.FirstOrDefault()?.Start.TimeOfDay ?? DayAgenda.PeriodStart(PeriodKeys[_selectedPeriodIndex]);
         OnPropertyChanged(nameof(ShowTimeFields));
         OnPropertyChanged(nameof(CanPickCustom));
     }
@@ -201,16 +218,15 @@ public sealed partial class ItineraryItemEditorViewModel
         {
             var from = request.Date.ToDateTime(start);
             var to = request.Date.ToDateTime(end);
-            if (DayAgenda.Gaps(schedule, request.Date, Now, minutes).Any(gap => gap.Start <= from && gap.End >= to)
-                || AllowsCustomTime(schedule, from, to)) return true;
+            if (FitsChosenPeriod(from, to) && (DayAgenda.Gaps(schedule, request.Date, Now, minutes)
+                .Any(gap => gap.Start <= from && gap.End >= to) || AllowsCustomTime(schedule, from, to))) return true;
         }
         ShowStep(VisitStep.Time);
         ErrorMessage = Text("VisitSlotTaken");
         return false;
     }
 
-    // Explicit times can straddle two suggested periods. They still must fit
-    // in the actual day, including appointments that started on a prior day.
+    // Custom times also need to respect appointments that started on a prior day.
     private bool AllowsCustomTime(TripScheduleDto schedule, DateTime from, DateTime to)
     {
         if (!TimeZoneInfo.TryFindSystemTimeZoneById(schedule.TimeZoneId, out var zone)

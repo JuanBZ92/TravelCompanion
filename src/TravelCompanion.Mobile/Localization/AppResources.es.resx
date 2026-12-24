@@ -1326,7 +1326,7 @@ A tu manera.</value></data>
   <data name="VisitPending" xml:space="preserve"><value>No pudimos confirmar el resultado. Reintentá para comprobar si se guardó la visita.</value></data>
   <data name="VisitDay" xml:space="preserve"><value>Día</value></data>
   <data name="VisitTime" xml:space="preserve"><value>Hora local</value></data>
-  <data name="VisitClose" xml:space="preserve"><value>Cerrar selección de horario</value></data>
+  <data name="VisitClose" xml:space="preserve"><value>Cancelar y volver a la ficha</value></data>
   <data name="VisitAddAt" xml:space="preserve"><value>Agregar en este horario</value></data>
   <data name="DayMapNearbyStop" xml:space="preserve"><value>Cerca de esta parada</value></data>
   <data name="RevNearbyAsk" xml:space="preserve"><value>Preguntar al asistente</value></data>
@@ -1378,19 +1378,47 @@ A tu manera.</value></data>
   <data name="RevAccountSignOutError" xml:space="preserve"><value>No pudimos cerrar la sesión. Inténtalo de nuevo.</value></data>
   <data name="SetupHotelCheckIn" xml:space="preserve"><value>Hora de entrada</value></data>
   <data name="RevExpenses" xml:space="preserve"><value>Gastos</value></data>
+  <data name="VisitSuggestedDays" xml:space="preserve"><value>Días sugeridos</value></data>
+  <data name="VisitShowDays" xml:space="preserve"><value>Ver los {0} días del viaje</value></data>
+  <data name="VisitShowAvailableDays" xml:space="preserve"><value>Ver los {0} días disponibles</value></data>
+  <data name="VisitPlanOn" xml:space="preserve"><value>Podés agregar visitas en {0} el {1}.</value></data>
+  <data name="VisitPlanRange" xml:space="preserve"><value>Podés agregar visitas en {0} del {1} al {2}.</value></data>
+  <data name="VisitOnlySuggested" xml:space="preserve"><value>Mostrar solo los sugeridos</value></data>
+  <data name="VisitStayRange" xml:space="preserve"><value>Vas a estar en {0} del {1} al {2}.</value></data>
+  <data name="VisitStayOn" xml:space="preserve"><value>Vas a estar en {0} el {1}.</value></data>
+  <data name="VisitChooseDay" xml:space="preserve"><value>Elegí el día que mejor te quede.</value></data>
+  <data name="VisitPeriodHint" xml:space="preserve"><value>Momento sugerido para esta visita · {0}</value></data>
+  <data name="VisitTeaHint" xml:space="preserve"><value>Te sugerimos la tarde para una pausa de té.</value></data>
+  <data name="VisitTimeHint" xml:space="preserve"><value>Estas opciones dejan tiempo para los {0} minutos de la visita.</value></data>
+  <data name="VisitExactHint" xml:space="preserve"><value>Para la reserva hace falta una hora exacta.</value></data>
+  <data name="VisitBookingHint" xml:space="preserve"><value>{0} · Se agrega solo a tu itinerario.</value></data>
+  <data name="VisitYourTrip" xml:space="preserve"><value>Tu itinerario</value></data>
+  <data name="VisitReviewHint" xml:space="preserve"><value>Podés tocar cualquier elección para cambiarla.</value></data>
+  <data name="VisitPeriodLabel" xml:space="preserve"><value>Momento</value></data>
+  <data name="VisitHourLabel" xml:space="preserve"><value>Hora</value></data>
+  <data name="VisitBookingLabel" xml:space="preserve"><value>Reserva</value></data>
+  <data name="VisitFitHint" xml:space="preserve"><value>Elegí una hora que deje {0} minutos en esta franja.</value></data>
+  <data name="VisitStepProgress" xml:space="preserve"><value>Paso {0} de 5</value></data>
+  <data name="VisitSaving" xml:space="preserve"><value>Guardando la visita…</value></data>
+  <data name="VisitLoading" xml:space="preserve"><value>Buscando horarios…</value></data>
+  <data name="VisitOtherTime" xml:space="preserve"><value>Otra hora</value></data>
+  <data name="VisitChooseHour" xml:space="preserve"><value>Elegir esta hora</value></data>
+  <data name="VisitAdded" xml:space="preserve"><value>Visita agregada</value></data>
+  <data name="VisitViewDay" xml:space="preserve"><value>Ver mi itinerario</value></data>
+  <data name="VisitChangeChoice" xml:space="preserve"><value>Cambiar {0}, {1}</value></data>
+  <data name="VisitPicked" xml:space="preserve"><value>Seleccionado</value></data>
   <data name="VisitWhichDay" xml:space="preserve"><value>¿Qué día te viene bien?</value></data>
   <data name="VisitWhichPeriod" xml:space="preserve"><value>¿En qué momento?</value></data>
-  <data name="VisitWhichTime" xml:space="preserve"><value>¿A qué hora?</value></data>
+  <data name="VisitWhichTime" xml:space="preserve"><value>¿A qué hora te gustaría ir?</value></data>
   <data name="VisitWhichBooking" xml:space="preserve"><value>¿Ya tenés reserva?</value></data>
-  <data name="VisitReview" xml:space="preserve"><value>Revisá tu visita</value></data>
-  <data name="VisitEveryDay" xml:space="preserve"><value>Ver todos los días</value></data>
+  <data name="VisitReview" xml:space="preserve"><value>¿Todo listo?</value></data>
   <data name="VisitSuggested" xml:space="preserve"><value>Sugerido</value></data>
   <data name="VisitNoFixedTime" xml:space="preserve"><value>Sin hora fija</value></data>
   <data name="VisitCustomTime" xml:space="preserve"><value>Elegir otra hora</value></data>
   <data name="VisitWithBooking" xml:space="preserve"><value>Con reserva</value></data>
   <data name="VisitWithoutBooking" xml:space="preserve"><value>Sin reserva</value></data>
   <data name="VisitConfirm" xml:space="preserve"><value>Confirmar</value></data>
-  <data name="VisitExactRequired" xml:space="preserve"><value>Elegí la hora de tu reserva.</value></data>
+  <data name="VisitExactRequired" xml:space="preserve"><value>¿A qué hora reservaste?</value></data>
   <data name="VisitNoSuggestions" xml:space="preserve"><value>No hay horarios sugeridos para este momento.</value></data>
   <data name="VisitOnlyUpcoming" xml:space="preserve"><value>Elegí un día del viaje que todavía no haya pasado.</value></data>
   <data name="VisitGoogleAction" xml:space="preserve"><value>Buscar en Google Maps</value></data>

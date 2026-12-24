@@ -175,6 +175,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     }
     protected override bool OnBackButtonPressed()
     {
+        if (_visitReceipt != null) { CloseVisitReceipt(); return true; }
         if (_nearbyVisit != null) { if (!_nearbyVisit.TryBack()) CloseNearbyVisit(); return true; }
         if (!FolderPanelView.IsVisible && !MapHost.IsVisible) return base.OnBackButtonPressed();
         OnItinerarySectionClicked(this, EventArgs.Empty); return true;
@@ -199,6 +200,14 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
             CloseNearbyVisit();
             if (!AgendaRefresh.IsVisible || !ItineraryContent.IsVisible)
                 OnItinerarySectionClicked(this, EventArgs.Empty);
+            CloseVisitReceipt();
+            if (query.TryGetValue(nameof(VisitReceipt), out var saved) && saved is VisitReceipt receipt
+                && receipt.IsCurrent(MauiProgram.Services.GetRequiredService<AuthSessionService>()))
+            {
+                _visitReceipt = new VisitTimeSheet(receipt, CloseVisitReceipt) { ZIndex = 6 };
+                Grid.SetRowSpan(_visitReceipt, 2);
+                ScheduleRoot.Add(_visitReceipt);
+            }
             if (returningFromNearby && _dayStripActive && !_isHandlingAppearance)
             {
                 _isHandlingAppearance = true;
@@ -283,6 +292,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
         _appearanceVersion++;
         _dayStripActive = false;
         _returnToNearby = _nearby?.Selection;
+        CloseVisitReceipt();
         LeaveDayMap();
         _viewModel.DirectionsCommand.Cancel();
         _viewModel.OpenStayMapCommand.Cancel();
@@ -296,7 +306,27 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
     }
 
     private void OnShortcutAccessChanged(object? sender, EventArgs e) =>
-        Dispatcher.Dispatch(_viewModel.RefreshAccessShortcuts);
+        Dispatcher.Dispatch(() =>
+        {
+            CheckVisitReceipt();
+            _viewModel.RefreshAccessShortcuts();
+        });
+
+    private VisitTimeSheet? _visitReceipt;
+
+    private void CheckVisitReceipt()
+    {
+        if (_visitReceipt?.Receipt is { } receipt &&
+            !receipt.IsCurrent(MauiProgram.Services.GetRequiredService<AuthSessionService>()))
+            CloseVisitReceipt();
+    }
+
+    private void CloseVisitReceipt()
+    {
+        if (_visitReceipt is not { } sheet) return;
+        _visitReceipt = null;
+        ScheduleRoot.Children.Remove(sheet);
+    }
 
     private void StartAccessTimer()
     {
@@ -310,6 +340,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
 
     private void OnAccessTimerTick(object? sender, EventArgs e)
     {
+        CheckVisitReceipt();
         if (_nearbyVisit?.BindingContext is ItineraryItemEditorViewModel editor && !editor.PlaceSessionCurrent && !editor.IsBusy)
             CloseNearbyVisit();
         if (!MobileDiagnosticsSettings.IsEnabled) { _viewModel.RefreshAccessState(); return; }

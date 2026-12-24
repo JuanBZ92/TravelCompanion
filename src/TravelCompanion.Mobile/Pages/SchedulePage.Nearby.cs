@@ -31,6 +31,14 @@ public partial class SchedulePage
 
     private void DismissNearby()
     {
+        // Publishing the new agenda invalidates the search results before the editor
+        // can finish saving and navigate to the confirmed day.
+        if (_nearbyVisit?.BindingContext is ItineraryItemEditorViewModel
+            { IsBusy: true, Step: VisitStep.Review, PlaceSessionCurrent: true })
+        {
+            CloseNearby();
+            return;
+        }
         // A date change invalidates the old sheet. Let the new day choose its own map.
         if (_nearby is { } sheet && sheet.Selection.Date == _viewModel.SelectedDayFilter?.Date
             && (sheet.Selection.Gap is not null || _viewModel.DayStops.Count == 0))

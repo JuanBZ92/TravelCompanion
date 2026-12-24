@@ -5,64 +5,125 @@
              xmlns:vm="clr-namespace:TravelCompanion.Mobile.ViewModels"
              x:Class="TravelCompanion.Mobile.Pages.VisitTimeSheet"
              x:DataType="vm:ItineraryItemEditorViewModel">
+    <ContentView.Resources>
+        <Style x:Key="VisitLink" TargetType="Button" BasedOn="{StaticResource RevTextButton}">
+            <Setter Property="TextTransform" Value="None" />
+            <Setter Property="CharacterSpacing" Value="0" />
+            <Setter Property="FontSize" Value="15" />
+        </Style>
+        <Style x:Key="VisitAction" TargetType="Button" BasedOn="{StaticResource RevPrimary}">
+            <Setter Property="TextTransform" Value="None" />
+            <Setter Property="CharacterSpacing" Value="0" />
+            <Setter Property="FontSize" Value="16" />
+        </Style>
+        <Style x:Key="VisitCaption" TargetType="Label" BasedOn="{StaticResource RevLabel}">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="CharacterSpacing" Value="1.4" />
+            <Setter Property="TextColor" Value="{DynamicResource RevAccent}" />
+        </Style>
+    </ContentView.Resources>
     <Grid>
         <BoxView BackgroundColor="Transparent" Color="#66000000">
             <BoxView.GestureRecognizers>
-                <TapGestureRecognizer Command="{Binding CancelCommand}" />
+                <TapGestureRecognizer Tapped="OnClose" />
             </BoxView.GestureRecognizers>
         </BoxView>
-        <Border x:Name="Sheet" VerticalOptions="End" StrokeThickness="0" StrokeShape="RoundRectangle 26,26,0,0"
-                BackgroundColor="{DynamicResource RevBase}">
+        <Border x:Name="Sheet" VerticalOptions="End" MaximumWidthRequest="540"
+                StrokeThickness="0" StrokeShape="RoundRectangle 26,26,0,0" BackgroundColor="{DynamicResource RevBase}">
             <ScrollView x:Name="Body" VerticalScrollBarVisibility="Never">
-                <VerticalStackLayout VerticalOptions="Start" Padding="24,10,24,20" Spacing="12">
-                    <BoxView Color="{DynamicResource RevLine}" WidthRequest="36" HeightRequest="4" CornerRadius="2" HorizontalOptions="Center" />
-                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
-                        <ImageButton IsVisible="{Binding CanGoBack}" Source="{AppThemeBinding Light=rev_back.png, Dark=rev_back_night.png}"
-                                     WidthRequest="48" HeightRequest="48" Padding="12" BackgroundColor="Transparent"
-                                     SemanticProperties.Description="{Binding [UxBack], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                     Command="{Binding PreviousVisitStepCommand}" />
-                        <Label Grid.Column="1" Text="{Binding QuickSummary}" Style="{StaticResource RevData}" VerticalOptions="Center" />
-                        <ImageButton Grid.Column="2" Source="{AppThemeBinding Light=rev_close.png, Dark=rev_close_night.png}"
-                                     WidthRequest="48" HeightRequest="48" CornerRadius="24" Padding="14" BackgroundColor="{DynamicResource RevCard}"
-                                     SemanticProperties.Description="{Binding [VisitClose], Source={x:Static services:LocalizationResourceManager.Instance}}" Command="{Binding CancelCommand}" />
-                    </Grid>
-                    <ActivityIndicator IsVisible="{Binding IsBusy}" IsRunning="{Binding IsBusy}" Color="{DynamicResource RevAccent}" />
-                    <VerticalStackLayout IsVisible="{Binding CanChooseTime}" IsEnabled="{Binding IsNotBusy}" Spacing="10">
-                        <Label x:Name="Prompt" Text="{Binding Question}" Style="{StaticResource RevPlace}" />
-                        <Label Text="{Binding SelectedContext}" IsVisible="{Binding ShowContext}" Style="{StaticResource RevLabel}" TextColor="{DynamicResource RevAccent}" />
-                        <Label IsVisible="{Binding ShowNoSuggestions}" Text="{Binding [VisitNoSuggestions], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevData}" />
-                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Choices}" Spacing="8">
-                            <BindableLayout.ItemTemplate>
-                                <DataTemplate x:DataType="vm:VisitChoice">
-                                    <Button Text="{Binding Caption}" Style="{StaticResource RevTextButton}"
-                                            TextTransform="None" CharacterSpacing="0" FontFamily="Outfit" FontSize="16"
-                                            Padding="12,12" CornerRadius="20" MinimumHeightRequest="52"
-                                            BindingContextChanged="OnChoiceChanged" ContentLayout="Left,10"
-                                            Command="{Binding ChooseVisitCommand, Source={RelativeSource AncestorType={x:Type vm:ItineraryItemEditorViewModel}}, x:DataType=vm:ItineraryItemEditorViewModel}"
-                                            CommandParameter="{Binding .}" />
-                                </DataTemplate>
-                            </BindableLayout.ItemTemplate>
+                <VerticalStackLayout VerticalOptions="Start" Spacing="0">
+                    <Grid x:Name="PlaceHeader" ColumnDefinitions="64,*" ColumnSpacing="14" Padding="20,20,20,17">
+                        <Border HeightRequest="64" VerticalOptions="Center" StrokeThickness="0" StrokeShape="RoundRectangle 32"
+                                BackgroundColor="{DynamicResource RevSoft}">
+                            <Grid>
+                                <Path x:Name="Cup" WidthRequest="64" HeightRequest="64" Aspect="None"
+                                      Stroke="{DynamicResource RevAccentBrush}" StrokeThickness="1.6"
+                                      StrokeLineCap="Round" StrokeLineJoin="Round"
+                                      Data="M14 30h31c0 10-7 16-15.5 16S14 40 14 30Z M45 32c9-4 9 9-3 8 M14 49h34 M24 25c6-5-5-6 1-12 M31.5 25c6-6-5-7 1-14 M39 25c6-5-5-6 1-12" />
+                                <Path x:Name="Dining" WidthRequest="24" HeightRequest="24" IsVisible="False"
+                                      Scale="1.4" Stroke="{DynamicResource RevAccentBrush}" StrokeThickness="1.3"
+                                      StrokeLineCap="Round" StrokeLineJoin="Round"
+                                      Data="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2 M7 2v20 M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2zm0 0v7" />
+                                <Path x:Name="Pin" WidthRequest="24" HeightRequest="24" IsVisible="False"
+                                      Scale="1.4" Stroke="{DynamicResource RevAccentBrush}" StrokeThickness="1.3"
+                                      StrokeLineCap="Round" StrokeLineJoin="Round"
+                                      Data="M20 10c0 5-5.5 10.2-7.4 11.8a1 1 0 0 1-1.2 0C9.5 20.2 4 15 4 10a8 8 0 0 1 16 0M15 10a3 3 0 1 1-6 0a3 3 0 1 1 6 0" />
+                            </Grid>
+                        </Border>
+                        <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                            <Label x:Name="Locality" Style="{StaticResource VisitCaption}" />
+                            <Label x:Name="PlaceName" Style="{StaticResource RevPlace}" FontSize="28" LineHeight="1.1" />
+                            <Label x:Name="Metadata" Style="{StaticResource RevData}" FontSize="14" />
                         </VerticalStackLayout>
-                        <Button Text="{Binding [VisitEveryDay], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevTextButton}"
-                                Command="{Binding ShowAllDaysCommand}" IsVisible="{Binding CanShowAllDays}" />
-                        <Button Text="{Binding [VisitCustomTime], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevTextButton}"
-                                Command="{Binding PickAnotherTimeCommand}" IsVisible="{Binding CanPickCustom}" />
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding ShowTimeFields}">
-                            <TimePicker Time="{Binding Time}" Format="HH:mm" MinimumHeightRequest="48"
-                                        TextColor="{DynamicResource RevInk}" SemanticProperties.Description="{Binding [VisitTime], Source={x:Static services:LocalizationResourceManager.Instance}}" />
-                            <Button Grid.Column="1" Text="{Binding [CommonContinue], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                    Command="{Binding ApplyCustomTimeCommand}" Style="{StaticResource RevPrimary}" />
+                    </Grid>
+                    <Border StrokeThickness="1" Stroke="{DynamicResource RevLineBrush}" Margin="-1,0,-1,-1"
+                            BackgroundColor="{DynamicResource RevCard}" StrokeShape="RoundRectangle 24,24,0,0">
+                        <Grid x:Name="Panel" Padding="20,10,20,18" MinimumHeightRequest="323">
+                            <VerticalStackLayout x:Name="Wizard" Spacing="8">
+                                <Grid ColumnDefinitions="48,*,48" Margin="-8,0">
+                                    <ImageButton Source="{AppThemeBinding Light=rev_back.png, Dark=rev_back_night.png}"
+                                                 WidthRequest="48" HeightRequest="48" Padding="13" BackgroundColor="Transparent"
+                                                 SemanticProperties.Description="{Binding [UxBack], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                                 Clicked="OnBack" />
+                                    <HorizontalStackLayout x:Name="Progress" Grid.Column="1" Spacing="6"
+                                                           HorizontalOptions="Center" VerticalOptions="Center" />
+                                    <ImageButton Grid.Column="2" Source="{AppThemeBinding Light=rev_close.png, Dark=rev_close_night.png}"
+                                                 WidthRequest="48" HeightRequest="48" Padding="14" BackgroundColor="Transparent"
+                                                 SemanticProperties.Description="{Binding [VisitClose], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                                 Clicked="OnClose" />
+                                </Grid>
+                                <VerticalStackLayout IsVisible="{Binding IsBusy}" Spacing="14" Padding="0,36">
+                                    <ActivityIndicator IsRunning="{Binding IsBusy}" Color="{DynamicResource RevAccent}" />
+                                    <Label Text="{Binding VisitBusyText}" Style="{StaticResource RevData}" HorizontalTextAlignment="Center" FontSize="15" />
+                                </VerticalStackLayout>
+                                <VerticalStackLayout IsVisible="{Binding IsNotBusy}" Spacing="8">
+                                    <VerticalStackLayout IsVisible="{Binding CanChooseTime}" Spacing="8">
+                                        <Label Text="{Binding Eyebrow}" Style="{StaticResource VisitCaption}" />
+                                        <Label x:Name="Prompt" Text="{Binding Question}" Style="{StaticResource RevPlace}" FontSize="28" LineHeight="1.1" />
+                                        <Label x:Name="Hint" Text="{Binding GuideCopy}" Style="{StaticResource RevData}" FontSize="14" Margin="0,0,0,7" />
+                                        <Label IsVisible="{Binding ShowNoSuggestions}" Text="{Binding [VisitNoSuggestions], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevData}" />
+                                        <Grid x:Name="Options" RowSpacing="8" ColumnSpacing="8" />
+                                        <Button Text="{Binding ToggleDaysText}" Style="{StaticResource VisitLink}"
+                                                Command="{Binding ShowAllDaysCommand}" IsVisible="{Binding CanShowAllDays}" />
+                                        <Grid x:Name="Additional" RowSpacing="8" ColumnSpacing="8" />
+                                        <Button x:Name="Flexible" Style="{StaticResource VisitLink}" BorderWidth="1" CornerRadius="18"
+                                                Command="{Binding ChooseVisitCommand}" CommandParameter="{Binding FlexibleChoice}"
+                                                Text="{Binding [VisitNoFixedTime], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                        <Button Text="{Binding [VisitCustomTime], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                                Style="{StaticResource VisitLink}" Command="{Binding PickAnotherTimeCommand}" IsVisible="{Binding CanPickCustom}" />
+                                        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShowTimeFields}" ColumnSpacing="12">
+                                            <Label Text="{Binding [VisitOtherTime], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                                   Style="{StaticResource RevData}" FontSize="16" TextColor="{DynamicResource RevInk}" VerticalOptions="Center" />
+                                            <Border Grid.Column="1" Stroke="{DynamicResource RevLineBrush}" StrokeShape="RoundRectangle 12" Padding="8,0">
+                                                <TimePicker Time="{Binding Time}" Format="HH:mm" MinimumHeightRequest="48" MinimumWidthRequest="90"
+                                                            TextColor="{DynamicResource RevInk}" SemanticProperties.Description="{Binding [VisitTime], Source={x:Static services:LocalizationResourceManager.Instance}}" />
+                                            </Border>
+                                        </Grid>
+                                    </VerticalStackLayout>
+                                    <Label x:Name="Error" IsVisible="{Binding HasError}" Text="{Binding ErrorMessage}"
+                                           Style="{StaticResource RevData}" TextColor="{DynamicResource RevError}" FontSize="14" />
+                                    <Button Text="{Binding [VisitChooseHour], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                            Command="{Binding ApplyCustomTimeCommand}" IsVisible="{Binding ShowTimeFields}" Style="{StaticResource VisitAction}" />
+                                    <Button Text="{Binding [VisitConfirm], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                            Command="{Binding SaveCommand}" IsVisible="{Binding IsReview}" Style="{StaticResource VisitAction}" />
+                                    <Button Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}" IsVisible="{Binding ShowRetry}"
+                                            Command="{Binding RetryPlaceCommand}" Style="{StaticResource VisitLink}" />
+                                    <Button Text="{Binding [VisitKeep], Source={x:Static services:LocalizationResourceManager.Instance}}" IsVisible="{Binding CanKeepPlace}"
+                                            Command="{Binding KeepPlaceCommand}" BackgroundColor="{DynamicResource RevSoft}" Style="{StaticResource VisitLink}" />
+                                </VerticalStackLayout>
+                            </VerticalStackLayout>
+                            <VerticalStackLayout x:Name="Success" IsVisible="False" VerticalOptions="Center" Spacing="15" Padding="0,24">
+                                <Path Data="M47 27a20 20 0 1 1-20-20a20 20 0 0 1 20 20M18 27l6 6 13-13" HorizontalOptions="Center"
+                                      WidthRequest="54" HeightRequest="54" Stroke="{DynamicResource RevAccentBrush}"
+                                      StrokeThickness="3" StrokeLineJoin="Round" StrokeLineCap="Round" />
+                                <Label Text="{Binding [VisitAdded], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                       Style="{StaticResource RevPlace}" HorizontalTextAlignment="Center" FontSize="28" />
+                                <Label x:Name="Summary" Style="{StaticResource RevData}" TextColor="{DynamicResource RevInk}" FontSize="16" HorizontalTextAlignment="Center" />
+                                <Button Text="{Binding [VisitViewDay], Source={x:Static services:LocalizationResourceManager.Instance}}"
+                                        Style="{StaticResource VisitLink}" Clicked="OnClose" />
+                            </VerticalStackLayout>
                         </Grid>
-                        <Button Text="{Binding [VisitConfirm], Source={x:Static services:LocalizationResourceManager.Instance}}"
-                                Command="{Binding SaveCommand}" IsVisible="{Binding IsReview}" Style="{StaticResource RevPrimary}" />
-                    </VerticalStackLayout>
-                    <Label x:Name="Error" IsVisible="{Binding HasError}" Text="{Binding ErrorMessage}"
-                           Style="{StaticResource RevData}" TextColor="{DynamicResource RevError}" />
-                    <Button Text="{Binding [UxRetry], Source={x:Static services:LocalizationResourceManager.Instance}}" IsVisible="{Binding ShowRetry}" IsEnabled="{Binding IsNotBusy}"
-                            Command="{Binding RetryPlaceCommand}" Style="{StaticResource RevTextButton}" />
-                    <Button Text="{Binding [VisitKeep], Source={x:Static services:LocalizationResourceManager.Instance}}" IsVisible="{Binding CanKeepPlace}" IsEnabled="{Binding IsNotBusy}"
-                            Command="{Binding KeepPlaceCommand}" BackgroundColor="{DynamicResource RevSoft}"
-                            Style="{StaticResource RevTextButton}" />
+                    </Border>
                 </VerticalStackLayout>
             </ScrollView>
         </Border>

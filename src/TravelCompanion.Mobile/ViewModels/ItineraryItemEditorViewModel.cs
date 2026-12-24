@@ -870,7 +870,19 @@ public sealed partial class ItineraryItemEditorViewModel(
             await Shell.Current.Navigation.PopToRootAsync(animated: false);
             if (sessionService.ContextVersion == version && sessionService.CurrentTripId == mutation.ExpectedTripId
                 && sessionService.CanEditItinerary && !sessionService.MustChangePassword)
-                await Shell.Current.GoToAsync("//main/schedule", new ShellNavigationQueryParameters { ["InitialDate"] = item.Date });
+            {
+                var target = new ShellNavigationQueryParameters { ["InitialDate"] = item.Date };
+                // A replay can return a visit edited since creation. Only confirm the choices actually saved.
+                if (IsPlaceSheet && sessionService.CurrentTripId is { } tripId
+                    && (result.CreationRevision is null || result.CreationRevision == result.Revision)
+                    && item.RecommendationId == mutation.RecommendationId && item.Title == mutation.Title
+                    && item.Date == mutation.Date && item.EffectivePeriodKey == mutation.PeriodKey
+                    && item.DurationMinutes == mutation.DurationMinutes && item.HasExactTime == mutation.UseExactTime
+                    && (!mutation.UseExactTime || (item.StartsAt == mutation.StartsAt && item.EndsAt == mutation.EndsAt))
+                    && (item.PlanningKind == ScheduleItemKind.TravelerReservation) == (mutation.IsPersonalReservation == true))
+                    target[nameof(VisitReceipt)] = new VisitReceipt(version, tripId, Heading, SuccessSummary);
+                await Shell.Current.GoToAsync("//main/schedule", target);
+            }
             return;
         }
         if (ReturnToDayReview && Shell.Current.Navigation.NavigationStack.Reverse().Skip(1).FirstOrDefault() is DayConflictPage)

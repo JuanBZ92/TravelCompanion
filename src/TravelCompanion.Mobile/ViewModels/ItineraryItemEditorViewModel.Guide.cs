@@ -1,3 +1,4 @@
+using System.Globalization;
 using CommunityToolkit.Mvvm.Input;
 using TravelCompanion.Mobile.Services;
 using TravelCompanion.Shared;
@@ -7,17 +8,21 @@ namespace TravelCompanion.Mobile.ViewModels;
 public enum VisitStep { Day, Period, Time, Booking, Review }
 
 public sealed record VisitChoice(string Label, DateOnly? Day = null, string? Period = null,
-    VisitSlot? Slot = null, bool? Booking = null, VisitStep? Edit = null, string? Icon = null, bool Suggested = false)
+    VisitSlot? Slot = null, bool? Booking = null, VisitStep? Edit = null, string? Detail = null,
+    bool Suggested = false, bool Picked = false)
 {
-    public string Caption => Suggested ? $"{Label} · {LocalizationResourceManager.Instance["VisitSuggested"]}" : Label;
-    public string? NightIcon => Icon?.Replace(".png", "_night.png");
+    public string Weekday => Day is { } date
+        ? Culture.TextInfo.ToTitleCase(date.ToString("ddd", Culture).TrimEnd('.')) : "";
+    public string DayNumber => Day?.Day.ToString(Culture) ?? "";
+    private static CultureInfo Culture => LocalizationResourceManager.Instance.CurrentCulture;
 }
 
 public sealed partial class ItineraryItemEditorViewModel
 {
-    private bool _allDays;
     private bool _editingReview;
     private bool _needsBookingTime;
+    private bool _choseTime;
+    private TimeSpan? _acceptedTime;
     private string? _selectedMoment;
     private string? _initialPeriod;
     private bool _selectedBooking;
@@ -30,22 +35,71 @@ public sealed partial class ItineraryItemEditorViewModel
     public bool CanPickCustom => Step == VisitStep.Time && !_customTime;
     public bool NeedsBookingTime => Step == VisitStep.Time && _selectedBooking && IsPersonalReservation;
     public bool ShowNoSuggestions => Step == VisitStep.Time && NoSlots;
-    public bool CanShowAllDays { get; private set; }
+    public bool AllDays { get; private set; }
+    public bool CanShowAllDays => Step == VisitStep.Day && Choices.Count > DisplayChoices.Count;
+    private bool LimitedDates => _sheetSchedule is { } schedule &&
+        (DateOnly.FromDateTime(MinimumDate) > schedule.StartsOn || DateOnly.FromDateTime(MaximumDate) < schedule.EndsOn);
+    public string ToggleDaysText => AllDays ? Text("VisitOnlySuggested") :
+        string.Format(Culture, Text(LimitedDates ? "VisitShowAvailableDays" : "VisitShowDays"), Choices.Count);
     public IReadOnlyList<VisitChoice> Choices { get; private set; } = [];
+    public IReadOnlyList<VisitChoice> DisplayChoices { get; private set; } = [];
+    public IReadOnlyList<VisitChoice> ExtraDays { get; private set; } = [];
+    public VisitChoice? FlexibleChoice { get; private set; }
+    private static CultureInfo Culture => LocalizationResourceManager.Instance.CurrentCulture;
+    private static bool Spanish => Culture.TwoLetterISOLanguageName == "es";
+    private ExploreFilter Kind => _recommendation is null ? ExploreFilter.All : ExploreCatalog.Category(_recommendation);
+    internal VisitHeading Heading => new(PlaceLocation, PlaceName, PlaceCategory,
+        _recommendation is { } place ? $"{Math.Max(15, place.SuggestedDurationMinutes)} min" : "", Kind);
+    private string PlaceCategory => Kind switch
+    {
+        ExploreFilter.Tea => Text("ExploreTea"),
+        ExploreFilter.Food => Text("ExploreFood"),
+        ExploreFilter.Walk => Text("ExploreWalk"),
+        _ => _recommendation?.Category ?? ""
+    };
+    private string PlaceLocation
+    {
+        get
+        {
+            if (_recommendation is not { } place) return "";
+            if (place.Id == Guid.Empty) return place.Locality ?? "";
+            var parts = place.Neighborhood.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var city = PlaceCity;
+            var area = parts.FirstOrDefault(part => part is not ("Japan" or "Japón" or "日本")
+                && ExploreCatalog.Slug(part) != ExploreCatalog.Slug(city));
+            return new BuilderDestination(city, area).Label;
+        }
+    }
+
+    private string PlaceCity
+    {
+        get
+        {
+            if (_recommendation is not { } place) return "";
+            var city = place.Id == Guid.Empty ? ExploreCatalog.Slug(place.Locality) : ExploreCatalog.CityOf(place);
+            return Culture.TextInfo.ToTitleCase(city.Replace('-', ' '));
+        }
+    }
+
+    public string Eyebrow { get; private set; } = "";
+    public string GuideCopy { get; private set; } = "";
+    private string ChosenDay
+    {
+        get
+        {
+            var weekday = Culture.TextInfo.ToTitleCase(Date.ToString("ddd", Culture).TrimEnd('.'));
+            return weekday + Date.ToString(Spanish ? " d 'de' MMMM" : ", MMMM d", Culture);
+        }
+    }
+    private string BookingLabel => Text(IsPersonalReservation ? "VisitWithBooking" : "VisitWithoutBooking");
+    public string SuccessSummary => $"{ChosenDay} · {SelectedPeriod}\n{ChosenTime} · {BookingLabel}";
     public string Question => Text(Step switch
     {
         VisitStep.Day => "VisitWhichDay", VisitStep.Period => "VisitWhichPeriod",
         VisitStep.Time => NeedsBookingTime ? "VisitExactRequired" : "VisitWhichTime",
         VisitStep.Booking => "VisitWhichBooking", _ => "VisitReview"
     });
-    public string SelectedContext => Step switch
-    {
-        VisitStep.Day or VisitStep.Review => string.Empty,
-        VisitStep.Period => PickedDay,
-        VisitStep.Time => $"{PickedDay} · {SelectedPeriod}",
-        _ => $"{PickedDay} · {SelectedPeriod} · {ChosenTime}"
-    };
-    public bool ShowContext => SelectedContext.Length > 0;
+    public string SelectedContext => $"{ChosenDay} · {SelectedPeriod}";
     private string ChosenTime => UseExactTime ? Time.ToString(@"hh\:mm") : Text("VisitNoFixedTime");
 
     private void StartGuide(DateOnly? requestedDate)
@@ -66,30 +120,57 @@ public sealed partial class ItineraryItemEditorViewModel
         }
     }
 
-    private IReadOnlyList<VisitChoice> DayChoices()
+    private void BuildDayChoices(bool returning)
     {
-        var city = _recommendation is null ? "" : ExploreCatalog.CityOf(_recommendation);
+        var city = PlaceCity;
+        var slug = ExploreCatalog.Slug(city);
         var days = new List<VisitChoice>();
-        var culture = LocalizationResourceManager.Instance.CurrentCulture;
+        var matching = new List<VisitChoice>();
         for (var date = MinimumDate; date <= MaximumDate; date = date.AddDays(1))
         {
             var day = DateOnly.FromDateTime(date);
             var cities = TripCityScope.ForDate(_segments, day);
-            var match = city.Length > 0 && cities.Any(c => ExploreCatalog.Slug(c) == city);
-            var label = date.ToString("ddd d MMM", culture);
-            if (cities.Count > 0) label += " · " + string.Join(" / ", cities);
-            days.Add(new(label, Day: day, Suggested: match));
+            var detail = string.Join(" / ", cities.Select(c => new BuilderDestination(c).Label));
+            var choice = new VisitChoice(date.ToString("ddd d MMM", Culture), Day: day, Detail: detail, Picked: day == _chosenDate);
+            days.Add(choice);
+            if (slug.Length > 0 && cities.Any(c => ExploreCatalog.Slug(c) == slug)) matching.Add(choice);
             if (date == MaximumDate) break;
         }
-        var matching = days.Where(d => d.Suggested).ToArray();
-        CanShowAllDays = !_allDays && matching.Length > 0 && matching.Length != days.Count;
-        return CanShowAllDays ? matching : days;
+        var primary = (matching.Count == 0 ? days : matching).Take(3).ToArray();
+        if (primary.Length > 0)
+        {
+            var index = primary.Length / 2;
+            var preferred = primary[index] with { Suggested = true };
+            days[days.IndexOf(primary[index])] = preferred;
+            primary[index] = preferred;
+        }
+        Choices = days;
+        DisplayChoices = primary;
+        if (returning && _chosenDate.HasValue && !primary.Any(d => d.Picked)) AllDays = true;
+        ExtraDays = AllDays ? days.Except(primary).ToArray() : [];
+        var months = primary.Select(c => c.Day!.Value.ToString("MMMM", Culture)).Distinct();
+        Eyebrow = string.Join(" · ", months.Append(Text("VisitSuggestedDays")));
+        GuideCopy = DescribeStay(matching, new BuilderDestination(city).Label);
     }
 
-    private IReadOnlyList<VisitChoice> PeriodChoices()
+    private string DescribeStay(List<VisitChoice> days, string city)
     {
-        string[] icons = ["rev_calendar.png", "rev_utensils.png", "rev_sparkles.png", "rev_bed.png"];
-        string[] order = (_recommendation is null ? ExploreFilter.All : ExploreCatalog.Category(_recommendation)) switch
+        if (days.Count == 0) return Text("VisitChooseDay");
+        var first = days[0].Day!.Value;
+        var last = days[^1].Day!.Value;
+        // A city can occur in two separate stays. Do not claim the traveler stays there in between.
+        if (last.DayNumber - first.DayNumber + 1 != days.Count) return Text("VisitChooseDay");
+        var full = Spanish ? "d 'de' MMMM" : "MMMM d";
+        if (first == last) return string.Format(Culture, Text(LimitedDates ? "VisitPlanOn" : "VisitStayOn"),
+            city, first.ToString(full, Culture));
+        var start = first.Month == last.Month && Spanish ? first.Day.ToString(Culture) : first.ToString(full, Culture);
+        return string.Format(Culture, Text(LimitedDates ? "VisitPlanRange" : "VisitStayRange"),
+            city, start, last.ToString(full, Culture));
+    }
+
+    private void BuildPeriodChoices()
+    {
+        string[] order = Kind switch
         {
             ExploreFilter.Food => ["midday", "night", "afternoon", "morning"],
             ExploreFilter.Tea => ["afternoon", "morning", "midday", "night"],
@@ -97,30 +178,78 @@ public sealed partial class ItineraryItemEditorViewModel
         };
         var available = AvailableWindows().Select(g => g.Period).ToHashSet();
         var preferred = order.FirstOrDefault(available.Contains);
-        return PeriodKeys.Select((key, index) => new VisitChoice(_periods[index], Period: key,
-            Icon: icons[index], Suggested: key == preferred)).ToArray();
+        var day = DateOnly.FromDateTime(Date);
+        Choices = DisplayChoices = PeriodKeys.Select((key, index) => new VisitChoice(_periods[index], Period: key,
+            Detail: DayAgenda.OccupiedPeriod(day, key).Range, Suggested: key == preferred, Picked: key == _selectedMoment)).ToArray();
+        Eyebrow = ChosenDay;
+        GuideCopy = preferred switch
+        {
+            null => "",
+            "afternoon" when Kind == ExploreFilter.Tea => Text("VisitTeaHint"),
+            _ => string.Format(Culture, Text("VisitPeriodHint"), TripDayOverview.PeriodLabel(preferred))
+        };
+    }
+
+    private void BuildTimeChoices()
+    {
+        RefreshSlots();
+        var times = _slots.Select(slot => new VisitChoice(slot.Start.ToString("HH:mm", Culture), Slot: slot,
+            Picked: _choseTime && UseExactTime && slot.Start.TimeOfDay == Time)).ToArray();
+        if (times.Length > 0)
+        {
+            var middle = times.Length / 2;
+            times[middle] = times[middle] with { Suggested = true };
+        }
+        // Keep a selected slot visible after returning to an earlier step.
+        DisplayChoices = times.Length <= 3 ? times :
+            [times[0], times[1..^1].FirstOrDefault(t => t.Picked) ?? times[times.Length / 2], times[^1]];
+        FlexibleChoice = NeedsBookingTime ? null : new VisitChoice(Text("VisitNoFixedTime"), Picked: _choseTime && !UseExactTime);
+        Choices = FlexibleChoice is null ? times : [.. times, FlexibleChoice];
+        Eyebrow = SelectedContext;
+        GuideCopy = NeedsBookingTime ? Text("VisitExactHint") : NoSlots ? ""
+            : string.Format(Culture, Text("VisitTimeHint"), DurationMinutes);
     }
 
     private void ShowStep(VisitStep step)
     {
+        var previous = Step;
         Step = step;
         ErrorMessage = null;
         _customTime = false;
-        CanShowAllDays = false;
-        if (step == VisitStep.Time) RefreshSlots();
-        Choices = step switch
+        ExtraDays = [];
+        FlexibleChoice = null;
+        switch (step)
         {
-            VisitStep.Day => DayChoices(),
-            VisitStep.Period => PeriodChoices(),
-            VisitStep.Time => _slots.Select(slot => new VisitChoice(slot.Label, Slot: slot))
-                .Concat(NeedsBookingTime ? [] : new[] { new VisitChoice(Text("VisitNoFixedTime")) }).ToArray(),
-            VisitStep.Booking => [new(Text("VisitWithBooking"), Booking: true), new(Text("VisitWithoutBooking"), Booking: false)],
-            _ => [new(PickedDay, Edit: VisitStep.Day), new(SelectedPeriod, Edit: VisitStep.Period),
-                  new(ChosenTime, Edit: VisitStep.Time),
-                  new(Text(IsPersonalReservation ? "VisitWithBooking" : "VisitWithoutBooking"), Edit: VisitStep.Booking)]
-        };
+            case VisitStep.Day:
+                BuildDayChoices(previous != VisitStep.Day);
+                break;
+            case VisitStep.Period:
+                BuildPeriodChoices();
+                break;
+            case VisitStep.Time:
+                BuildTimeChoices();
+                break;
+            case VisitStep.Booking:
+                Eyebrow = SelectedContext;
+                GuideCopy = string.Format(Culture, Text("VisitBookingHint"), ChosenTime);
+                Choices = DisplayChoices =
+                    [new(Text("VisitWithoutBooking"), Booking: false, Picked: _selectedBooking && !IsPersonalReservation),
+                     new(Text("VisitWithBooking"), Booking: true, Picked: _selectedBooking && IsPersonalReservation)];
+                break;
+            case VisitStep.Review:
+                Eyebrow = Text("VisitYourTrip");
+                GuideCopy = Text("VisitReviewHint");
+                Choices = DisplayChoices =
+                    [new(ChosenDay, Edit: VisitStep.Day, Detail: Text("VisitDay")),
+                     new(SelectedPeriod, Edit: VisitStep.Period, Detail: Text("VisitPeriodLabel")),
+                     new(ChosenTime, Edit: VisitStep.Time, Detail: Text("VisitHourLabel")),
+                     new(BookingLabel, Edit: VisitStep.Booking, Detail: Text("VisitBookingLabel"))];
+                break;
+        }
         foreach (var name in new[] { nameof(Step), nameof(Choices), nameof(Question), nameof(SelectedContext),
-            nameof(ShowContext), nameof(CanShowAllDays), nameof(CanPickCustom), nameof(NeedsBookingTime),
+            nameof(Eyebrow), nameof(GuideCopy), nameof(ToggleDaysText), nameof(AllDays), nameof(ExtraDays),
+            nameof(DisplayChoices), nameof(FlexibleChoice), nameof(SuccessSummary),
+            nameof(CanShowAllDays), nameof(CanPickCustom), nameof(NeedsBookingTime),
             nameof(ShowTimeFields), nameof(ShowNoSuggestions), nameof(CanGoBack), nameof(IsReview) })
             OnPropertyChanged(name);
     }
@@ -129,7 +258,7 @@ public sealed partial class ItineraryItemEditorViewModel
     private void ShowAllDays()
     {
         if (Step != VisitStep.Day || !CanShowAllDays || !ReadyToChoose) return;
-        _allDays = true;
+        AllDays = !AllDays;
         ShowStep(VisitStep.Day);
     }
 
@@ -151,6 +280,7 @@ public sealed partial class ItineraryItemEditorViewModel
                 break;
             case VisitStep.Period when choice.Period is { } moment:
                 if (moment != _initialPeriod) _requestedGap = null;
+                if (_selectedMoment != moment && !_editingReview) _choseTime = false;
                 _selectedMoment = moment;
                 SelectPeriod(moment);
                 if (_editingReview) ReviewIfCompatible();
@@ -183,24 +313,37 @@ public sealed partial class ItineraryItemEditorViewModel
         ShowStep(compatible ? VisitStep.Review : VisitStep.Time);
     }
 
-    private bool IsCompatibleTime()
+    private bool IsCompatibleTime() => IsCompatibleTime(out _);
+
+    private bool IsCompatibleTime(out bool outsidePeriod)
     {
-        if (_sheetSchedule is null || !HasChosenDay || !IsValidStart() || DayAgenda.PeriodAt(Time.Hours) != _selectedMoment
+        outsidePeriod = false;
+        if (_sheetSchedule is null || !HasChosenDay || !IsValidStart()
             || !ItineraryDurationInput.TryParse(DurationMinutes, out var duration) || duration is not int minutes) return false;
         var start = Date.Date.Add(Time);
         var end = start.AddMinutes(minutes);
-        return end.Date == start.Date && AllowsCustomTime(_sheetSchedule, start, end);
+        outsidePeriod = !FitsChosenPeriod(start, end);
+        return !outsidePeriod && AllowsCustomTime(_sheetSchedule, start, end);
+    }
+
+    private bool FitsChosenPeriod(DateTime from, DateTime to)
+    {
+        if (_selectedMoment is null) return false;
+        var period = DayAgenda.OccupiedPeriod(DateOnly.FromDateTime(from), _selectedMoment);
+        return from >= period.Start && to <= period.End;
     }
 
     private void SelectTime(bool exact)
     {
         if (!exact && NeedsBookingTime) return;
-        if (exact && !IsCompatibleTime())
+        if (exact && !IsCompatibleTime(out var outsidePeriod))
         {
-            ErrorMessage = Text("VisitSlotTaken");
+            ErrorMessage = outsidePeriod ? string.Format(Culture, Text("VisitFitHint"), DurationMinutes) : Text("VisitSlotTaken");
             return;
         }
+        _choseTime = true;
         UseExactTime = exact;
+        _acceptedTime = exact ? Time : null;
         _needsBookingTime = false;
         ShowStep(_selectedBooking ? VisitStep.Review : VisitStep.Booking);
     }
@@ -215,6 +358,8 @@ public sealed partial class ItineraryItemEditorViewModel
     internal void PreviousVisitStep()
     {
         if (!ReadyToChoose || !CanGoBack) return;
+        // The native clock updates its binding before the separate "Choose this time" action.
+        if (_customTime && _acceptedTime is { } accepted) Time = accepted;
         if (_needsBookingTime && Step == VisitStep.Time)
         {
             _needsBookingTime = false;
@@ -229,7 +374,7 @@ public sealed partial class ItineraryItemEditorViewModel
             return;
         }
         _editingReview = false;
-        if (Step is VisitStep.Booking or VisitStep.Review) _selectedBooking = false;
+        if (Step == VisitStep.Booking) _selectedBooking = false;
         ShowStep(Step switch
         {
             VisitStep.Review => VisitStep.Booking, VisitStep.Booking => VisitStep.Time,

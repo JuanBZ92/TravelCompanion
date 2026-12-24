@@ -44,7 +44,7 @@ internal static class RevampPalette
             var value = Get(key, theme);
             if (app.Resources.TryGetValue(key, out var old) && value.Equals(old)) continue;
             app.Resources[key] = value;
-            if (key is "RevLine" or "RevAccent" or "RevAction" or "RevSoft")
+            if (key is "RevLine" or "RevAccent" or "RevAction" or "RevActionText" or "RevSoft")
                 app.Resources[key + "Brush"] = new SolidColorBrush(value);
         }
         app.Resources["RevError"] = Color.FromArgb(theme == AppTheme.Dark ? "#FFA699" : "#973E35");

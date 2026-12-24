@@ -67,6 +67,153 @@ public sealed class VisitTimeEditorTests
                 { FreePolicy = FreeAccessPolicy.PersistentFree }));
 
     [Theory]
+    [InlineData("es", "Kioto", "Té y café", "Vie", "Vas a estar en Kioto del 13 al 16 de mayo.")]
+    [InlineData("en-US", "Kyoto", "Tea & coffee", "Fri", "You’ll be in Kyoto from May 13 to May 16.")]
+    public async Task Cafe_guide_uses_the_actual_stay_and_expands_only_the_remaining_dates(
+        string language, string city, string category, string weekday, string hint)
+    {
+        var resources = LocalizationResourceManager.Instance;
+        var original = resources.CurrentCulture.Name;
+        try
+        {
+            resources.SetCulture(language);
+            using var f = await ItineraryEditorFixture.CreateAsync();
+            f.Setup = f.Setup with { Schedule = Schedule(f, 1) };
+            var editor = f.NewEditor(new Clock());
+            await editor.InitializePlaceAsync(Place with
+            {
+                Title = "Kissa Aoi", Category = "Tea", Neighborhood = "Kyoto, Higashiyama, Japan",
+                SuggestedDurationMinutes = 45
+            });
+            Assert.Equal(ExploreFilter.Tea, editor.Heading.Kind);
+            Assert.Equal("Kissa Aoi", editor.Heading.Name);
+            Assert.Equal($"{city} · Higashiyama", editor.Heading.Location);
+            Assert.Equal(category, editor.Heading.Category);
+            Assert.Equal("45 min", editor.Heading.Duration);
+            Assert.Equal(hint, editor.GuideCopy);
+            Assert.Equal(3, editor.DisplayChoices.Count);
+            var middle = Assert.Single(editor.DisplayChoices, d => d.Suggested);
+            Assert.Equal((weekday, "14", city), (middle.Weekday, middle.DayNumber, middle.Detail));
+            Assert.Empty(editor.ExtraDays);
+            Assert.Contains("7", editor.ToggleDaysText);
+            editor.ShowAllDaysCommand.Execute(null);
+            Assert.True(editor.AllDays);
+            Assert.Equal(resources["VisitOnlySuggested"], editor.ToggleDaysText);
+            Assert.Equal(4, editor.ExtraDays.Count);
+            Assert.Equal(7, editor.DisplayChoices.Concat(editor.ExtraDays).Select(d => d.Day).Distinct().Count());
+            editor.ShowAllDaysCommand.Execute(null);
+            Assert.Empty(editor.ExtraDays);
+            editor.ChooseVisitCommand.Execute(middle);
+            Assert.Equal(VisitStep.Day, editor.Step); // An old card cannot advance the new grid.
+            Pick(editor, d => d.Day == middle.Day);
+            Assert.Equal(resources["VisitTeaHint"], editor.GuideCopy);
+            Assert.Equal(["08:00 – 12:00", "12:00 – 15:00", "15:00 – 20:00", "20:00 – 23:00"],
+                editor.DisplayChoices.Select(d => d.Detail));
+            Pick(editor, d => d.Suggested);
+            Assert.Equal(3, editor.DisplayChoices.Count);
+            Assert.All(editor.DisplayChoices, t =>
+            {
+                Assert.Equal(t.Slot!.Start.ToString("HH:mm"), t.Label);
+                Assert.Equal(TimeSpan.FromMinutes(45), t.Slot.End - t.Slot.Start);
+                Assert.Equal("afternoon", t.Slot.Period);
+                Assert.False(t.Picked);
+            });
+            Assert.True(editor.DisplayChoices[1].Suggested);
+            Assert.NotNull(editor.FlexibleChoice);
+            editor.ChooseVisitCommand.Execute(editor.FlexibleChoice);
+            Assert.Equal([false, true], editor.DisplayChoices.Select(c => c.Booking!.Value));
+            Pick(editor, d => d.Booking == true);
+            Assert.Null(editor.FlexibleChoice);
+            Assert.True(editor.NeedsBookingTime);
+            var time = Assert.Single(editor.DisplayChoices, d => d.Suggested);
+            editor.ChooseVisitCommand.Execute(time);
+            Assert.Equal(VisitStep.Review, editor.Step);
+            Assert.Equal([VisitStep.Day, VisitStep.Period, VisitStep.Time, VisitStep.Booking],
+                editor.DisplayChoices.Select(d => d.Edit!.Value));
+            Assert.Contains(time.Label, editor.SuccessSummary);
+            Assert.Contains(resources["VisitWithBooking"], editor.SuccessSummary);
+            Pick(editor, d => d.Edit == VisitStep.Time);
+            Assert.Equal(time.Label, Assert.Single(editor.DisplayChoices, t => t.Picked).Label);
+            editor.PreviousVisitStep();
+            Assert.Empty(f.Writes);
+            await editor.SaveCommand.ExecuteAsync(null);
+            var receipt = Assert.IsType<VisitReceipt>(Assert.Single(Shell.Current.Navigations).Parameters["VisitReceipt"]);
+            Assert.True(receipt.IsCurrent(f.Session));
+            Assert.Equal(editor.SuccessSummary, receipt.Summary);
+            Assert.Equal(editor.Heading, receipt.Heading);
+            f.Session.Clear();
+            Assert.False(receipt.IsCurrent(f.Session));
+        }
+        finally { resources.SetCulture(original); }
+    }
+
+    [Theory]
+    [InlineData("es", "Podés agregar visitas en Tokio del 10 al 12 de mayo.")]
+    [InlineData("en-US", "You can add visits in Tokyo from May 10 to May 12.")]
+    public async Task Free_describes_the_editable_dates_without_shortening_the_stay(string language, string hint)
+    {
+        var resources = LocalizationResourceManager.Instance;
+        var original = resources.CurrentCulture.Name;
+        try
+        {
+            resources.SetCulture(language);
+            using var f = await ItineraryEditorFixture.CreateAsync();
+            await UseFreeAsync(f);
+            var editor = await OpenAsync(f, new());
+            Assert.Equal(hint, editor.GuideCopy);
+            Assert.Equal(3, editor.DisplayChoices.Count);
+            Assert.False(editor.CanShowAllDays);
+        }
+        finally { resources.SetCulture(original); }
+    }
+
+    [Fact]
+    public async Task Free_exposes_only_eligible_dates_even_when_the_place_city_is_later_in_the_trip()
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        await UseFreeAsync(f);
+        f.Setup = f.Setup with { Schedule = Schedule(f, 1) };
+        var editor = f.NewEditor(new Clock());
+        await editor.InitializePlaceAsync(Place with { Neighborhood = "Kyoto, Japan" });
+        Assert.False(editor.CanShowAllDays);
+        editor.ShowAllDaysCommand.Execute(null);
+        Assert.Empty(editor.ExtraDays);
+        Assert.Equal(3, editor.DisplayChoices.Count);
+        Assert.All(editor.DisplayChoices, d => Assert.InRange(d.Day!.Value, Day, Day.AddDays(2)));
+        Assert.Equal(LocalizationResourceManager.Instance["VisitChooseDay"], editor.GuideCopy);
+        Pick(editor, d => d.Day == Day.AddDays(2));
+        editor.PreviousVisitStep();
+        Assert.Equal(Day.AddDays(2), Assert.Single(editor.DisplayChoices, d => d.Picked).Day);
+    }
+
+    [Fact]
+    public async Task Returning_from_a_later_day_reveals_its_card_and_cancelling_a_custom_clock_keeps_the_booking()
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        f.Setup = f.Setup with { Schedule = Schedule(f, 1) };
+        var editor = f.NewEditor(new Clock());
+        var day = Day.AddDays(5);
+        await editor.InitializePlaceAsync(Place, day, gap: DayAgenda.OccupiedPeriod(day, "night"));
+        Assert.Equal(VisitStep.Time, editor.Step);
+        var slot = editor.Slots.First();
+        SelectVisit(editor, slot, booking: true);
+        Pick(editor, c => c.Edit == VisitStep.Day);
+        Assert.True(editor.AllDays);
+        Assert.Equal(day, Assert.Single(editor.ExtraDays, c => c.Picked).Day);
+        editor.PreviousVisitStep();
+        Pick(editor, c => c.Edit == VisitStep.Time);
+        editor.PickAnotherTimeCommand.Execute(null);
+        editor.Time = new(20, 15, 0);
+        editor.PreviousVisitStep();
+        Assert.Equal(VisitStep.Review, editor.Step);
+        Assert.Equal(slot.Start.TimeOfDay, editor.Time);
+        editor.PreviousVisitStep();
+        Assert.Equal(VisitStep.Booking, editor.Step);
+        Assert.True(Assert.Single(editor.DisplayChoices, c => c.Picked).Booking);
+        Assert.Empty(f.Writes);
+    }
+
+    [Theory]
     [InlineData(true, false)]
     [InlineData(true, true)]
     [InlineData(false, false)]
@@ -378,7 +525,7 @@ public sealed class VisitTimeEditorTests
     }
 
     [Fact]
-    public async Task No_space_today_can_switch_day_and_choose_a_valid_time_across_periods()
+    public async Task Manual_time_requires_the_full_visit_to_fit_the_selected_period_after_switching_days()
     {
         using var f = await ItineraryEditorFixture.CreateAsync();
         var editor = await OpenAsync(f, new(), Busy(7, new(23, 30)));
@@ -388,11 +535,16 @@ public sealed class VisitTimeEditorTests
         editor.PickAnotherTimeCommand.Execute(null);
         editor.Time = new(11, 45, 0);
         editor.ApplyCustomTimeCommand.Execute(null);
+        Assert.Equal(VisitStep.Time, editor.Step);
+        Assert.Equal(string.Format(LocalizationResourceManager.Instance["VisitFitHint"], 90), editor.ErrorMessage);
+        Assert.Empty(f.Writes);
+        editor.Time = new(10, 30, 0);
+        editor.ApplyCustomTimeCommand.Execute(null);
         Pick(editor, c => c.Booking == false);
         await editor.SaveCommand.ExecuteAsync(null);
         var saved = Assert.Single(f.Writes).Request;
         Assert.Equal(Day.AddDays(1), saved.Date);
-        Assert.Equal(new TimeOnly(13, 15), saved.EndsAt);
+        Assert.Equal(new TimeOnly(12, 0), saved.EndsAt);
         Assert.Equal(saved.Date, Assert.Single(Shell.Current.Navigations).Parameters["InitialDate"]);
     }
 
@@ -418,7 +570,9 @@ public sealed class VisitTimeEditorTests
         if (reason == "out-of-trip") editor.Date = Day.AddDays(9).ToDateTime(TimeOnly.MinValue);
         if (reason == "elapsed") clock.Now = clock.Now.AddHours(8);
         editor.ApplyCustomTimeCommand.Execute(null);
-        Assert.Equal(LocalizationResourceManager.Instance["VisitSlotTaken"], editor.ErrorMessage);
+        var expected = reason == "overnight" ? string.Format(LocalizationResourceManager.Instance["VisitFitHint"], 90)
+            : LocalizationResourceManager.Instance["VisitSlotTaken"];
+        Assert.Equal(expected, editor.ErrorMessage);
         Assert.Equal(VisitStep.Time, editor.Step);
         await editor.SaveCommand.ExecuteAsync(null);
         Assert.Empty(f.Writes);
@@ -522,7 +676,24 @@ public sealed class VisitTimeEditorTests
         var undo = RecentItineraryAddition.Find(f.Session, schedule);
         if (newerRevision) Assert.Null(undo);
         else Assert.Equal(only.Id, undo?.ItemId);
-        Assert.Single(Shell.Current.Navigations);
+        var navigation = Assert.Single(Shell.Current.Navigations);
+        Assert.Equal(Day, navigation.Parameters["InitialDate"]);
+        Assert.Equal(!newerRevision, navigation.Parameters.ContainsKey("VisitReceipt"));
+    }
+
+    [Fact]
+    public async Task Unconfirmed_booking_returns_to_the_saved_day_without_a_misleading_receipt()
+    {
+        using var f = await ItineraryEditorFixture.CreateAsync();
+        var editor = await OpenAsync(f, new());
+        f.Api.SaveItinerary = (_, request) => Task.FromResult<ItineraryItemMutationResponse?>(
+            new(true, "", 2, Committed(request)) { CreationRevision = 2 });
+        SelectVisit(editor, editor.Slots[0], booking: true);
+        await editor.SaveCommand.ExecuteAsync(null);
+
+        var navigation = Assert.Single(Shell.Current.Navigations);
+        Assert.Equal(Day, navigation.Parameters["InitialDate"]);
+        Assert.False(navigation.Parameters.ContainsKey("VisitReceipt"));
     }
 
     [Theory]
@@ -546,6 +717,8 @@ public sealed class VisitTimeEditorTests
         };
         var operation = ConfirmAsync(editor, editor.Slots[0]);
         Assert.Equal(1, calls);
+        Assert.False(editor.ShowRetry);
+        Assert.Equal(LocalizationResourceManager.Instance["VisitSaving"], editor.VisitBusyText);
         if (reason == "cancel") editor.StopSheet();
         if (reason == "logout") f.Session.Clear();
         if (reason == "other-login") await f.Session.SaveAsync(new(Guid.NewGuid(), "other@example.invalid", "Other",
