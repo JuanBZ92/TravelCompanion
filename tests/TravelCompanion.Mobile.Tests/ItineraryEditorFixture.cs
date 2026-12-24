@@ -37,10 +37,11 @@ internal sealed class ItineraryEditorFixture : IDisposable
         return fixture;
     }
 
-    public ItineraryItemEditorViewModel NewEditor(TimeProvider? clock = null) => new(Api, Session, Bootstrap, new(),
+    public ItineraryItemEditorViewModel NewEditor(TimeProvider? clock = null, TripDocumentAttachmentService? attachments = null,
+        ReservationDocumentLinkStore? links = null) => new(Api, Session, Bootstrap, new(),
         new(Session, Bootstrap, new(), Api, NullLogger<MapViewModel>.Instance),
         new(Api, Session, _disk, new(), NullLogger<BuilderTripStore>.Instance), new(_disk, Session), new Notifications(),
-        new(Session, Api), clock);
+        new(Session, Api), clock, attachments, links);
 
     private Task<ItineraryItemMutationResponse?> SaveAsync(Guid? id, ItineraryItemMutationRequest request)
     {
@@ -53,7 +54,11 @@ internal sealed class ItineraryEditorFixture : IDisposable
             TimePrecision = request.UseExactTime ? ItineraryTimePrecision.Exact : ItineraryTimePrecision.PeriodOnly,
             DurationMinutes = request.DurationMinutes, TimeZoneId = request.TimeZoneId, ReminderEnabled = request.ReminderEnabled,
             City = request.City ?? "", LocationName = request.LocationName ?? "", Address = request.Address ?? "",
-            TransferDestinationCity = request.TransferDestinationCity
+            TransferDestinationCity = request.TransferDestinationCity, RecommendationId = request.RecommendationId,
+            PlanningKind = request.IsPersonalReservation == true ? ScheduleItemKind.TravelerReservation
+                : request.RecommendationId.HasValue ? ScheduleItemKind.Recommendation : ScheduleItemKind.ManualEvent,
+            Flexibility = request.IsPersonalReservation == true ? ItineraryFlexibility.ConfirmedReservation : ItineraryFlexibility.FixedByTraveler,
+            ConfirmationCode = request.ConfirmationCode ?? ""
         };
         return Task.FromResult<ItineraryItemMutationResponse?>(new(true, "", Setup.Revision, Saved));
     }

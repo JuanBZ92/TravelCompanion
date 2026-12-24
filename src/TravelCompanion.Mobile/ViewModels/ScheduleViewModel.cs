@@ -283,7 +283,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
         _ => _focusItem?.PlanningKind switch
         {
             ScheduleItemKind.Recommendation => "DayActivityPlan",
-            ScheduleItemKind.ConfirmedReservation => "DayActivityReservation",
+            ScheduleItemKind.ConfirmedReservation or ScheduleItemKind.TravelerReservation => "DayActivityReservation",
             _ => "DayActivityEvent"
         }
     };
@@ -730,7 +730,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     [RelayCommand]
     private Task EditPersonalItemAsync(TodayReservationViewModel? reservation)
     {
-        if (reservation is null || !reservation.Item.IsTravelerOwned) return Task.CompletedTask;
+        if (reservation is null || !reservation.Item.CanEditPersonalEvent) return Task.CompletedTask;
         return Shell.Current.GoToAsync(nameof(ItineraryItemEditorPage), new Dictionary<string, object> { ["ScheduleItem"] = reservation.Item });
     }
 
@@ -761,7 +761,7 @@ public sealed partial class ScheduleViewModel : ViewModelBase, ISessionStateRese
     [RelayCommand]
     private async Task DeletePersonalItemAsync(TodayReservationViewModel? reservation)
     {
-        if (reservation is null || !reservation.Item.IsTravelerOwned) return;
+        if (reservation is null || !reservation.Item.CanEditPersonalEvent) return;
         await DeleteTravelerItemAsync(reservation.Item);
     }
 

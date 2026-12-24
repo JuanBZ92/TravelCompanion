@@ -141,7 +141,16 @@ public sealed class ItineraryBuilderServiceTests
         var untimed = await itineraryService.UpdateAsync(httpContext, result.Item.Id,
             timed with { UseExactTime = false, StartsAt = null, ExpectedRevision = updated.Revision });
         Assert.Equal(ScheduleItemKind.Recommendation, untimed.Item!.PlanningKind);
-        var revision = untimed.Revision;
+        var booked = await itineraryService.UpdateAsync(httpContext, result.Item.Id,
+            timed with { ExpectedRevision = untimed.Revision, IsPersonalReservation = true });
+        Assert.True(booked.Item!.IsConfirmedReservation);
+        Assert.Equal(recommendation.Id, booked.Item.RecommendationId);
+        var restored = await itineraryService.UpdateAsync(httpContext, result.Item.Id,
+            timed with { ExpectedRevision = booked.Revision, IsPersonalReservation = false, UseExactTime = false, StartsAt = null });
+        Assert.Equal(ScheduleItemKind.Recommendation, restored.Item!.PlanningKind);
+        Assert.Equal(recommendation.Id, restored.Item.RecommendationId);
+        Assert.Equal(restored.Item.Id, (await dbContext.Reservations.SingleAsync()).Id);
+        var revision = restored.Revision;
         foreach (var exact in new[] { false, true })
         {
             var manual = await itineraryService.CreateAsync(httpContext, timed with
@@ -521,6 +530,60 @@ public sealed class ItineraryBuilderServiceTests
         Assert.Equal(setup.Revision + 1, edited.Revision);
         Assert.True(await dbContext.Reservations.AnyAsync(item => item.Id == reservation.Id));
         Assert.All(edited.Segments, item => Assert.Equal("Kyoto", item.City));
+    }
+
+    [Fact]
+    public async Task Personal_booking_retries_reloads_edits_and_unmarks_the_same_event()
+    {
+        await using var db = CreateDbContext();
+        var destination = CreateDestination();
+        var user = CreateUser();
+        db.AddRange(destination, user, new BuilderAccessGrant { Id = Guid.NewGuid(), AppUserId = user.Id,
+            AppUser = user, DestinationId = destination.Id, Destination = destination, PinHash = "test" });
+        await db.SaveChangesAsync();
+        var sessions = new UserSessionService(db);
+        var (_, token) = await sessions.CreateSessionAsync(user, accessMode: SessionAccessMode.Builder);
+        var context = CreateHttpContext(token);
+        var builder = new BuilderTripService(db, sessions);
+        var service = new TravelerItineraryService(db, new TravelerAccessService(sessions));
+        var date = new DateOnly(2027, 5, 10);
+        var setup = await builder.SaveAsync(context,
+            new(date, date.AddDays(1), "Asia/Tokyo", 0, [new("Tokyo", date, date.AddDays(1))]));
+        var request = new ItineraryItemMutationRequest(null, null, "Cena", date, "night", true, new(20, 0), null,
+            "Tokyo", "Cena", "", "Nota", null, null, setup.Revision, "personal-booking",
+            IsPersonalReservation: true, ConfirmationCode: " TEST-1 ") { ExpectedTripId = setup.TripId };
+        foreach (var invalid in new[] { " AI-plan ", "A\nB", new string('A', 81) })
+            await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(context, request with { ConfirmationCode = invalid }));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(context, request with { IsPersonalReservation = false }));
+        Assert.False(await db.Reservations.AnyAsync());
+
+        var saved = await service.CreateAsync(context, request);
+        var retry = await service.CreateAsync(context, request);
+        Assert.Equal(saved.Item!.Id, retry.Item!.Id);
+        Assert.False((await service.CreateAsync(context, request with { ConfirmationCode = "OTHER" })).Success);
+        db.ChangeTracker.Clear();
+        var item = Assert.Single((await builder.GetAsync(context))!.Schedule!.Items);
+        Assert.Equal(saved.Item.Id, item.Id);
+        Assert.Equal("TEST-1", item.ConfirmationCode);
+        Assert.True(item.IsConfirmedReservation && item.CanEditPersonalEvent && item.IsProtected);
+        Assert.False(item.CanAdapt);
+        var move = request with { ExpectedRevision = saved.Revision, StartsAt = new(21, 0),
+            IsPersonalReservation = null, ConfirmationCode = null };
+        var moved = await service.UpdateAsync(context, item.Id, move);
+        Assert.Equal("TEST-1", moved.Item!.ConfirmationCode);
+        Assert.Equal(new TimeOnly(21, 0), moved.Item.StartsAt);
+        var edit = await service.UpdateAsync(context, item.Id, move with { ExpectedRevision = moved.Revision,
+            IsPersonalReservation = true, ConfirmationCode = "TEST-2" });
+        Assert.Equal("TEST-2", edit.Item!.ConfirmationCode);
+        await Assert.ThrowsAsync<BuilderRevisionConflictException>(() => service.UpdateAsync(context, item.Id, move));
+        var unmarked = await service.UpdateAsync(context, item.Id,
+            move with { ExpectedRevision = edit.Revision, IsPersonalReservation = false });
+        Assert.False(unmarked.Item!.IsConfirmedReservation);
+        Assert.Equal(ScheduleItemKind.ManualEvent, unmarked.Item.PlanningKind);
+        Assert.Equal(ItineraryFlexibility.FixedByTraveler, unmarked.Item.Flexibility);
+        Assert.Empty(unmarked.Item.ConfirmationCode);
+        Assert.Equal(item.Id, (await db.Reservations.SingleAsync()).Id);
+        Assert.Equal("Nota", unmarked.Item.Notes);
     }
 
     [Fact]

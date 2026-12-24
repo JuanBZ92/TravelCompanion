@@ -24,7 +24,9 @@ public sealed record AgendaRow(DayStop? Stop, DayGap? Gap, DateTime Start)
     public bool ShowNumber => IsStop && !IsPast;
     public string Notes => Item is { } item ? ItineraryNotePreview.Resolve(item.Notes, item.CuratedNotes) : "";
     public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
-    public bool HasConfirmation => Item is { } item && ReservationPresentation.HasCode(item);
+    public string Confirmation => Item is { } item && ReservationPresentation.HasCode(item) ? item.ConfirmationCode
+        : Item?.PlanningKind == ScheduleItemKind.TravelerReservation ? LocalizationResourceManager.Instance["BookingConfirmed"] : "";
+    public bool HasConfirmation => Confirmation.Length > 0;
     public bool ShowDirections => IsNext && Stop?.HasDestination == true;
     public bool CanUndo { get; init; }
     public string Options => string.Format(LocalizationResourceManager.Instance["RevAgendaOptions"], Title);

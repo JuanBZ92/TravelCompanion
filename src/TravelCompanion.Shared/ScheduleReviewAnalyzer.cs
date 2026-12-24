@@ -78,7 +78,7 @@ public static class ScheduleReviewAnalyzer
     {
         var comparable = items.Where(item => item.Date == date && item.HasExactTime
                 && (item.Flexibility != ItineraryFlexibility.Flexible
-                    || item.PlanningKind == ScheduleItemKind.ConfirmedReservation
+                    || item.IsConfirmedReservation
                     || item.Type == ReservationType.Flight)
                 && item.Type != ReservationType.Lodging
                 && (!item.EndsOn.HasValue || item.EndsOn == date)
@@ -139,7 +139,7 @@ public static class ScheduleReviewAnalyzer
         item.Type != ReservationType.Lodging
         && item.HasExactTime
         && (item.Type == ReservationType.Flight
-            || item.PlanningKind == ScheduleItemKind.ConfirmedReservation
+            || item.IsConfirmedReservation
             || item.Owner == ItineraryItemOwner.Yuku
             || item.Flexibility is ItineraryFlexibility.FixedByTraveler
                 or ItineraryFlexibility.ConfirmedReservation);
@@ -148,7 +148,7 @@ public static class ScheduleReviewAnalyzer
         item.Type != ReservationType.Lodging
         && item.HasExactTime
         && (item.Type == ReservationType.Flight
-            || item.PlanningKind == ScheduleItemKind.ConfirmedReservation
+            || item.IsConfirmedReservation
             || item.Flexibility == ItineraryFlexibility.ConfirmedReservation);
 
     private static void AddOverlapIssues(DateOnly date,

@@ -18,7 +18,9 @@ public sealed partial class ItineraryItemEditorViewModel(
     DayPlannerStore drafts,
     ILocalReservationNotifications notifications,
     FavoritesService? favorites = null,
-    TimeProvider? clock = null) : ViewModelBase
+    TimeProvider? clock = null,
+    TripDocumentAttachmentService? attachments = null,
+    ReservationDocumentLinkStore? documentLinks = null) : ViewModelBase
 {
     private RecommendationDto? _recommendation;
     private DateTime _date = DateTime.Today;
@@ -101,6 +103,38 @@ public sealed partial class ItineraryItemEditorViewModel(
     private ScheduleItemDto? _existingItem;
     public bool IsNewItem => _existingItem is null;
     public bool IsExistingItem => _existingItem is not null;
+    private bool _fromBookings;
+    private bool _isPersonalReservation;
+    private string _confirmationCode = string.Empty;
+    private bool _attachReceipt;
+    public bool CanToggleReservation => !_fromBookings && (_existingItem?.CanEditPersonalEvent ?? true);
+    public bool ShowPeriod => !IsTransfer && !(IsPersonalReservation && UseExactTime);
+    public bool IsPersonalReservation
+    {
+        get => _isPersonalReservation;
+        set
+        {
+            if (!SetProperty(ref _isPersonalReservation, value)) return;
+            OnPropertyChanged(nameof(ShowPeriod));
+            OnPropertyChanged(nameof(Subtitle));
+            OnPropertyChanged(nameof(ShowTitleInput));
+            OnPropertyChanged(nameof(PlacePlaceholder));
+            OnPropertyChanged(nameof(HeaderTitle));
+            if (RequiresFreePlace) CancelPlaceSearch();
+        }
+    }
+    public string ConfirmationCode { get => _confirmationCode; set => SetProperty(ref _confirmationCode, value); }
+    public bool AttachReceipt { get => _attachReceipt; set => SetProperty(ref _attachReceipt, value); }
+    private bool RequiresFreePlace => IsNewItem && IsPersonalReservation && sessionService.IsFreeMapPreview;
+
+    private void InitializeBooking(bool fromBookings = false)
+    {
+        _fromBookings = fromBookings;
+        IsPersonalReservation = fromBookings || _existingItem?.PlanningKind == ScheduleItemKind.TravelerReservation;
+        ConfirmationCode = IsPersonalReservation ? _existingItem?.ConfirmationCode ?? string.Empty : string.Empty;
+        AttachReceipt = false;
+        OnPropertyChanged(nameof(CanToggleReservation));
+    }
     [RelayCommand]
     private async Task OpenJournalAsync(CancellationToken ct)
     {
@@ -135,6 +169,7 @@ public sealed partial class ItineraryItemEditorViewModel(
             CancelPlaceSearch();
             if (value) UseExactTime = true;
             OnPropertyChanged(nameof(IsOrdinaryPlan));
+            OnPropertyChanged(nameof(ShowPeriod));
             NotifyTransferDay();
             RefreshReminderPreview();
         }
@@ -174,13 +209,17 @@ public sealed partial class ItineraryItemEditorViewModel(
 
     public IReadOnlyList<string> Periods => _periods;
     public ObservableCollection<PlaceSuggestionDto> PlaceSuggestions { get; } = [];
-    public bool ShowTitleInput => _recommendation is null && !_selectedCatalogId.HasValue && string.IsNullOrWhiteSpace(_selectedGooglePlaceId);
-    public string EditorTitle => LocalizationResourceManager.Instance[IsNewItem ? "UxAddToTrip" : "UXAuditEditEvent"];
+    public bool ShowTitleInput => !RequiresFreePlace && _recommendation is null && !_selectedCatalogId.HasValue && string.IsNullOrWhiteSpace(_selectedGooglePlaceId);
+    public string EditorTitle => Text(_fromBookings ? "BookingCreate" : IsNewItem ? "UxAddToTrip" : "UXAuditEditEvent");
     public bool ReturnToDayReview { get; set; }
-    public string SaveButtonText => LocalizationResourceManager.Instance[IsNewItem ? "ItemAdd" : "SetupSave"];
-    public string HeaderTitle => ShowTitleInput ? _existingItem?.Title ?? LocalizationResourceManager.Instance["ItemNewPlan"]
+    public string SaveButtonText => Text(_fromBookings ? "CommonSave" : IsNewItem ? "ItemAdd" : "SetupSave");
+    public string PlacePlaceholder => Text(RequiresFreePlace ? "BookingPlace" : "UxPlaceOptional");
+    public string HeaderTitle => _fromBookings && !_selectedCatalogId.HasValue && string.IsNullOrWhiteSpace(_selectedGooglePlaceId) ? Text("BookingNew")
+        : ShowTitleInput ? _existingItem?.Title ?? LocalizationResourceManager.Instance["ItemNewPlan"]
         : _recommendation?.Title ?? LocationName;
-    public string Subtitle => IsExistingItem ? LocalizationResourceManager.Instance["ItemEditHint"]
+    public string Subtitle => RequiresFreePlace ? Text("BookingFreePlace")
+        : _fromBookings ? Text("BookingInItinerary")
+        : IsExistingItem ? LocalizationResourceManager.Instance["ItemEditHint"]
         : _recommendation?.Neighborhood ?? LocalizationResourceManager.Instance["ItemNewHint"];
     public string TitleText { get => _titleText; set => SetProperty(ref _titleText, value); }
     public string LocationName
@@ -245,6 +284,7 @@ public sealed partial class ItineraryItemEditorViewModel(
         {
             if (!SetProperty(ref _useExactTime, IsTransfer || value)) return;
             OnPropertyChanged(nameof(ShowStartTime));
+            OnPropertyChanged(nameof(ShowPeriod));
             RefreshReminderPreview();
         }
     }
@@ -275,6 +315,7 @@ public sealed partial class ItineraryItemEditorViewModel(
     {
         CancelPlaceSearch();
         _existingItem = null;
+        InitializeBooking();
         IsTransfer = false;
         Notes = string.Empty;
         ReminderEnabled = false;
@@ -329,11 +370,16 @@ public sealed partial class ItineraryItemEditorViewModel(
         _ => "night"
     };
 
-    public async Task InitializeManualAsync(DateOnly date, string periodKey)
+    public Task InitializeReservationAsync(DateOnly? date) =>
+        InitializeManualAsync(date ?? DateOnly.FromDateTime(DateTime.Today), "afternoon", fromBookings: true);
+
+    public async Task InitializeManualAsync(DateOnly date, string periodKey, bool fromBookings = false)
     {
         CancelPlaceSearch();
         _existingItem = null;
+        InitializeBooking(fromBookings);
         IsTransfer = false;
+        UseExactTime = fromBookings;
         Notes = string.Empty;
         ReminderEnabled = false;
         SetTripTimeZone(null);
@@ -357,13 +403,18 @@ public sealed partial class ItineraryItemEditorViewModel(
         OnPropertyChanged(nameof(ShowTitleInput));
         OnPropertyChanged(nameof(Subtitle));
         OnPropertyChanged(nameof(CanSearchPlaces));
-        await LoadSetupAsync();
+        if (await LoadSetupAsync() is not null && fromBookings)
+        {
+            var selected = date.ToDateTime(TimeOnly.MinValue);
+            Date = selected >= MinimumDate && selected <= MaximumDate ? selected : MinimumDate;
+        }
     }
 
     public async Task InitializeExistingAsync(ScheduleItemDto item)
     {
         CancelPlaceSearch();
         _existingItem = item;
+        InitializeBooking();
         IsTransfer = !string.IsNullOrWhiteSpace(item.TransferDestinationCity);
         _selectedCatalogId = item.RecommendationId;
         _selectedPlaceCity = item.City;
@@ -445,7 +496,7 @@ public sealed partial class ItineraryItemEditorViewModel(
                 PlaceSearchMessage = LocalizationResourceManager.Instance["ItemPlaceUnavailable"];
                 return;
             }
-            if (query.Length is < 3 or > 200 || cities.Count > PlaceAutocompleteRequest.MaxCities
+            if (RequiresFreePlace || query.Length is < 3 or > 200 || cities.Count > PlaceAutocompleteRequest.MaxCities
                 || cities.Any(city => city.Length > 120) || !sessionService.CanSearchGooglePlaces)
             {
                 PlaceSearchMessage = LocalizationResourceManager.Instance["ItemPlaceNoResults"];
@@ -570,6 +621,21 @@ public sealed partial class ItineraryItemEditorViewModel(
     private Task SaveAsync() => LoadAsync(async ct =>
     {
         if (_closed || IsPlaceSheet && !PlaceSessionCurrent) return;
+        if (_existingItem is { CanEditPersonalEvent: false })
+        {
+            ErrorMessage = Text("ItemEditingUnavailable");
+            return;
+        }
+        if (RequiresFreePlace && !_selectedCatalogId.HasValue)
+        {
+            ErrorMessage = Text("BookingFreePlace");
+            return;
+        }
+        if (IsPersonalReservation && !TravelerReservationPolicy.IsValidCode(ConfirmationCode))
+        {
+            ErrorMessage = Text("BookingInvalidCode");
+            return;
+        }
         if (string.IsNullOrWhiteSpace(TitleText))
         {
             ErrorMessage = LocalizationResourceManager.Instance["ItemNameRequired"];
@@ -589,7 +655,7 @@ public sealed partial class ItineraryItemEditorViewModel(
             ErrorMessage = LocalizationResourceManager.Instance["ItemUnknownTimeZone"];
             return;
         }
-        var periodKey = IsPlaceSheet ? PlacePeriod(Time.Hours)
+        var periodKey = IsPlaceSheet || (IsPersonalReservation && UseExactTime && !IsTransfer) ? PlacePeriod(Time.Hours)
             : IsTransfer ? PeriodAt(Time.Hours) : PeriodKeys[_selectedPeriodIndex];
         Guid? recommendationId = _selectedCatalogId ?? (_recommendation is not null && _recommendation.Id != Guid.Empty
             ? _recommendation.Id
@@ -628,8 +694,11 @@ public sealed partial class ItineraryItemEditorViewModel(
             _revision, _existingItem is null ? string.Empty : Guid.NewGuid().ToString("N"),
             Flexibility: IsTransfer ? ItineraryFlexibility.FixedByTraveler : _flexibility, DurationMinutes: duration,
             ReminderEnabled: UseExactTime && ReminderEnabled, TimeZoneId: UseExactTime ? ReservationTimeZone : null,
-            PreservePersonalNotes: _existingItem is not null, TransferDestinationCity: IsTransfer ? _transferRoute[1] : null)
+            PreservePersonalNotes: _existingItem is not null, TransferDestinationCity: IsTransfer ? _transferRoute[1] : null,
+            IsPersonalReservation: IsPersonalReservation ? true : _existingItem?.PlanningKind == ScheduleItemKind.TravelerReservation ? false : null,
+            ConfirmationCode: IsPersonalReservation ? ConfirmationCode.Trim() : null)
             { ExpectedTripId = sessionService.CurrentTripId };
+        var attachReceipt = IsPersonalReservation && AttachReceipt;
         if (IsPlaceSheet && !ValidateSlot(mutation)) return;
         var editing = _existingItem?.Id;
         ItineraryItemMutationResponse? result;
@@ -722,6 +791,20 @@ public sealed partial class ItineraryItemEditorViewModel(
             if (!Current()) return;
         }
         mapViewModel.ResetSelection();
+        if (mutation.IsPersonalReservation == true)
+        {
+            _closed = true;
+            if (result.Item is not { PlanningKind: ScheduleItemKind.TravelerReservation } saved || saved.Id == Guid.Empty)
+                await Shell.Current.DisplayAlertAsync(Text("BookingTitle"), Text("BookingNotConfirmed"), Text("UxOk"));
+            else if (attachReceipt)
+                await AttachReceiptAsync(saved.Id, version, ct);
+            if (ct.IsCancellationRequested || version != sessionService.ContextVersion || sessionService.CurrentTripId != mutation.ExpectedTripId) return;
+            if (_fromBookings)
+            {
+                await Shell.Current.GoToAsync("..");
+                return;
+            }
+        }
         if (editing is null && _recommendation is not null && result.Item is { } item)
         {
             if (result.CreationRevision is null || result.CreationRevision == result.Revision)
@@ -760,6 +843,29 @@ public sealed partial class ItineraryItemEditorViewModel(
         }
     });
 
+    private async Task AttachReceiptAsync(Guid id, long version, CancellationToken ct)
+    {
+        bool Current() => !ct.IsCancellationRequested && sessionService.ContextVersion == version
+            && sessionService.CanEditItinerary && !sessionService.MustChangePassword;
+        try
+        {
+            if (attachments is null || documentLinks is null) throw new InvalidOperationException();
+            if (await documentLinks.GetAsync(id, ct) is not null && Current()
+                && !await Shell.Current.DisplayAlertAsync(Text("BookingDocument"), Text("BookingReplace"),
+                    Text("CommonSave"), Text("CommonCancel"))) return;
+            if (!Current()) return;
+            var file = await attachments.PickAndAttachAsync(LocalDocumentCategory.Reservations, null, Text("BookingDocument"), ct);
+            if (file is not null && Current())
+                await documentLinks.SetAsync(new(id, file.Id, null, file.Title), ct);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception)
+        {
+            // The booking has already been acknowledged. Never repeat the itinerary write for a file error.
+            if (Current()) await Shell.Current.DisplayAlertAsync(Text("BookingTitle"), Text("BookingReceiptFailed"), Text("UxOk"));
+        }
+    }
+
     [RelayCommand]
     private async Task CancelAsync()
     {
@@ -773,6 +879,11 @@ public sealed partial class ItineraryItemEditorViewModel(
         }
         CancelLoading();
         CancelPlaceSearch();
+        if (_fromBookings)
+        {
+            await Shell.Current.GoToAsync("..");
+            return;
+        }
         if (ReturnToDayReview && Shell.Current.Navigation.NavigationStack.Reverse().Skip(1).FirstOrDefault() is DayConflictPage)
         {
             await Shell.Current.GoToAsync("..");
@@ -811,7 +922,10 @@ public sealed partial class ItineraryItemEditorViewModel(
         if (setup?.ArrivalDate is { } arrivalDate)
         {
             MinimumDate = arrivalDate.ToDateTime(TimeOnly.MinValue);
-            MaximumDate = (setup.DepartureDate ?? arrivalDate).ToDateTime(TimeOnly.MinValue);
+            var last = setup.DepartureDate ?? arrivalDate;
+            if (sessionService.IsFreeMapPreview && !FreePlanningPolicy.CanPlanDate(arrivalDate, last))
+                last = arrivalDate.AddDays(FreePlanningPolicy.MaximumDays - 1);
+            MaximumDate = last.ToDateTime(TimeOnly.MinValue);
         }
         RefreshCurrentCity();
         if (CanSearchPlaces && string.IsNullOrWhiteSpace(_selectedGooglePlaceId)

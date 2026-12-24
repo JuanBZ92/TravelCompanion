@@ -8,9 +8,12 @@ namespace TravelCompanion.Mobile.ViewModels;
 public sealed partial class DocsViewModel
 {
     public LocalDocumentCategory? SelectedCategory { get; private set; }
-    public void SetCategory(LocalDocumentCategory? category)
+    private DateOnly? _initialDate;
+    public void SetCategory(LocalDocumentCategory? category, DateOnly? initialDate = null)
     {
+        _initialDate = initialDate;
         SelectedCategory = category;
+        OnPropertyChanged(nameof(AddActionText));
         Title = category.HasValue ? CategoryName(category.Value) : Text("BookingTitle");
         StatusMessage = null;
         LocalDocumentGroups.Clear();
@@ -22,6 +25,9 @@ public sealed partial class DocsViewModel
     public bool CanAttachDocument => documentStore.CanAttach;
     public string LocalDocumentsNotice => Text("LocalDocumentsNotice");
     public string AddDocumentText => Text("AddDocument");
+    private bool CanCreateBooking => SelectedCategory is null && CanReadBookings && sessionService.CanEditItinerary
+        && !sessionService.MustChangePassword && !sessionService.RequiresTripSetup && sessionService.CurrentTripId.HasValue;
+    public string AddActionText => CanCreateBooking ? Text("BookingAddAction") : AddDocumentText;
     public string DocumentLimitText => Text("DocumentLimit");
 
     private static string Text(string key) => LocalizationResourceManager.Instance[key];
@@ -88,6 +94,36 @@ public sealed partial class DocsViewModel
     private async Task RefreshDocumentAvailabilityAsync(CancellationToken ct)
     {
         foreach (var document in HotelDocuments.Concat(OtherDocuments).ToList()) await document.RefreshAsync(ct);
+    }
+
+    [RelayCommand]
+    private async Task AddToBookingsAsync()
+    {
+        if (!CanAttachDocument || IsBusy) return;
+        if (!CanCreateBooking)
+        {
+            await AttachDocumentCommand.ExecuteAsync(null);
+            return;
+        }
+        var version = sessionService.ContextVersion;
+        var user = sessionService.CurrentUserId;
+        var trip = sessionService.CurrentTripId;
+        var create = Text("BookingCreate");
+        var attach = AddDocumentText;
+        var choice = await Shell.Current.DisplayActionSheetAsync(Title, Text("CommonCancel"), null, create, attach);
+        if (!IsCurrentDocumentContext(version, user, trip) || SelectedCategory.HasValue) return;
+        if (choice == attach) await AttachDocumentCommand.ExecuteAsync(null);
+        else if (choice == create && CanCreateBooking)
+        {
+            if (IsOffline)
+            {
+                ErrorMessage = Text("RequiresConnection");
+                return;
+            }
+            var query = new ShellNavigationQueryParameters { ["NewReservation"] = true };
+            if (_initialDate is { } date) query["Date"] = date;
+            await Shell.Current.GoToAsync(nameof(Pages.ItineraryItemEditorPage), query);
+        }
     }
 
     [RelayCommand]

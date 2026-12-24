@@ -170,10 +170,13 @@ public sealed class DocsViewModelTests
     private static string Text(string key) => LocalizationResourceManager.Instance[key];
 
     [Theory]
-    [InlineData("account")]
-    [InlineData("trip")]
-    [InlineData("cancel")]
-    public async Task Leaving_the_document_context_during_category_selection_does_not_open_a_file_picker(string change)
+    [InlineData("account", false)]
+    [InlineData("trip", false)]
+    [InlineData("cancel", false)]
+    [InlineData("account", true)]
+    [InlineData("trip", true)]
+    [InlineData("cancel", true)]
+    public async Task Leaving_the_document_context_during_category_selection_does_not_open_a_file_picker(string change, bool fromPlus)
     {
         await using var fixture = await Fixture.CreateAsync(curated: false);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -185,7 +188,8 @@ public sealed class DocsViewModelTests
             entered.TrySetResult();
             return release.Task;
         };
-        var attach = fixture.ViewModel.AttachDocumentCommand.ExecuteAsync(null);
+        Assert.Equal(fixture.ViewModel.AddDocumentText, fixture.ViewModel.AddActionText);
+        var attach = (fromPlus ? fixture.ViewModel.AddToBookingsCommand : fixture.ViewModel.AttachDocumentCommand).ExecuteAsync(null);
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));

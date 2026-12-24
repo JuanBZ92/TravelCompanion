@@ -9,7 +9,7 @@ public static class ReservationReminderPolicy
     public static bool IsEligible(ReservationType type, ItineraryTimePrecision precision,
         ScheduleItemKind kind, ItineraryFlexibility flexibility, bool? reminderEnabled = null) => precision == ItineraryTimePrecision.Exact
         && (reminderEnabled ?? (type is ReservationType.Flight or ReservationType.Lodging
-            || kind == ScheduleItemKind.ConfirmedReservation
+            || kind is ScheduleItemKind.ConfirmedReservation or ScheduleItemKind.TravelerReservation
             || flexibility == ItineraryFlexibility.ConfirmedReservation));
 
     public static IReadOnlyList<ReservationReminderDto> Create(Guid id, ReservationType type,

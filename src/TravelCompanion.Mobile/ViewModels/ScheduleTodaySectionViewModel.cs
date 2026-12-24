@@ -349,7 +349,7 @@ public sealed class TodayReservationViewModel
     public bool HasConfirmation => !string.IsNullOrWhiteSpace(Confirmation);
     public string DistanceFromHotelLabel { get; }
     public bool HasDistanceFromHotel => !string.IsNullOrWhiteSpace(DistanceFromHotelLabel);
-    public bool CanEdit => Item.IsTravelerOwned;
+    public bool CanEdit => Item.CanEditPersonalEvent;
     public string Notes => ItineraryNotePreview.Resolve(Item.Notes, Item.CuratedNotes);
     public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
     public bool HasRoutes { get; }

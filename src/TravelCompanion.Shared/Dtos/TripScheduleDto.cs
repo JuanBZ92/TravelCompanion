@@ -62,13 +62,15 @@ public sealed record ScheduleItemDto(
         ReservationType.Lodging => "Hospedaje",
         _ => PlanningKind switch
         {
-            ScheduleItemKind.ConfirmedReservation => "Reserva",
+            ScheduleItemKind.ConfirmedReservation or ScheduleItemKind.TravelerReservation => "Reserva",
             ScheduleItemKind.Recommendation => "Recomendacion",
             _ => "Evento"
         }
     };
 
-    public bool IsConfirmedReservation => PlanningKind == ScheduleItemKind.ConfirmedReservation;
+    public bool IsConfirmedReservation => PlanningKind is ScheduleItemKind.ConfirmedReservation or ScheduleItemKind.TravelerReservation;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CanEditPersonalEvent => TravelerReservationPolicy.CanEdit(Owner, Type, PlanningKind, Flexibility, ConfirmationCode);
     public bool IsRecommendation => PlanningKind == ScheduleItemKind.Recommendation;
     public bool IsTravelerOwned => Owner == ItineraryItemOwner.Traveler;
     public bool HasExactTime => TimePrecision == ItineraryTimePrecision.Exact;

@@ -10,6 +10,223 @@ namespace TravelCompanion.Mobile.Tests;
 [Collection("Free map session")]
 public sealed class ReservationPresentationTests
 {
+    [Theory]
+    [InlineData("es", "Crear reserva", "Añadir documento")]
+    [InlineData("en-US", "Create booking", "Add document")]
+    public async Task Bookings_plus_opens_the_same_editor_and_returns_to_the_list(string culture, string create, string attach)
+    {
+        using var fixture = await ItineraryEditorFixture.CreateAsync();
+        var resources = LocalizationResourceManager.Instance;
+        var previous = resources.CurrentCulture.Name;
+        var network = Connectivity.Current.NetworkAccess;
+        try
+        {
+            resources.SetCulture(culture);
+            Connectivity.Current.NetworkAccess = NetworkAccess.Internet;
+            var cache = new OfflineCacheService();
+            var links = new ReservationDocumentLinkStore(cache, fixture.Session);
+            var documents = new TripDocumentStore(cache, fixture.Session, fixture.Api, links);
+            var list = CreateList(fixture, cache, documents);
+            var day = fixture.Setup.ArrivalDate!.Value.AddDays(1);
+            list.SetCategory(null, day);
+            Shell.Current.SelectAction = (_, buttons) =>
+            {
+                Assert.Equal([create, attach], buttons);
+                return Task.FromResult(create);
+            };
+            await list.AddToBookingsCommand.ExecuteAsync(null);
+            var open = Assert.Single(Shell.Current.Navigations);
+            Assert.Equal(nameof(ItineraryItemEditorPage), open.Route);
+            Assert.Equal(true, open.Parameters["NewReservation"]);
+            Assert.Equal(day, open.Parameters["Date"]);
+            var editor = fixture.Editor;
+            await editor.InitializeReservationAsync(day);
+            Assert.False(editor.CanToggleReservation);
+            Assert.True(editor.IsPersonalReservation && editor.UseExactTime);
+            Assert.Equal(day, DateOnly.FromDateTime(editor.Date));
+            editor.TitleText = "Dinner";
+            editor.Time = new(20, 15, 0);
+            editor.ConfirmationCode = " TEST-1 ";
+            await editor.SaveCommand.ExecuteAsync(null);
+            await editor.SaveCommand.ExecuteAsync(null);
+            Assert.False(editor.HasError, editor.ErrorMessage);
+            var write = Assert.Single(fixture.Writes);
+            Assert.True(write.Request.IsPersonalReservation);
+            Assert.Equal("TEST-1", write.Request.ConfirmationCode);
+            Assert.Equal("night", write.Request.PeriodKey);
+            Assert.Equal("..", Shell.Current.Navigations.Last().Route);
+            SetSchedule(fixture, fixture.Saved!);
+            Connectivity.Current.NetworkAccess = NetworkAccess.None;
+            await list.LoadCommand.ExecuteAsync(null);
+            var row = Assert.Single(list.DocumentGroups.SelectMany(group => group).OfType<BookingRow>());
+            Assert.Equal(fixture.Saved!.Id, row.Item.Id);
+            Assert.Equal("TEST-1", row.Item.ConfirmationCode);
+            await list.AddToBookingsCommand.ExecuteAsync(null);
+            Assert.Equal(resources["RequiresConnection"], list.ErrorMessage);
+            Assert.Equal(2, Shell.Current.Navigations.Count);
+        }
+        finally { resources.SetCulture(previous); Connectivity.Current.NetworkAccess = network; }
+    }
+
+    [Fact]
+    public async Task Reopening_after_losing_the_create_response_reuses_the_booking_key()
+    {
+        using var fixture = await ItineraryEditorFixture.CreateAsync();
+        var date = fixture.Setup.ArrivalDate!.Value;
+        var attempts = new List<string>();
+        var confirmed = MobileSyncFixture.Item("Dinner", 20) with { Date = date, Owner = ItineraryItemOwner.Traveler,
+            PlanningKind = ScheduleItemKind.TravelerReservation, ConfirmationCode = "R-1" };
+        fixture.Api.SaveItinerary = (_, request) =>
+        {
+            attempts.Add(request.IdempotencyKey);
+            if (attempts.Count == 1)
+            {
+                fixture.Setup = fixture.Setup with { Revision = 2 };
+                throw new HttpRequestException("Acknowledgement lost.");
+            }
+            return Task.FromResult<ItineraryItemMutationResponse?>(new(true, "", 2, confirmed) { CreationRevision = 2 });
+        };
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var editor = fixture.NewEditor();
+            await editor.InitializeReservationAsync(date);
+            editor.TitleText = confirmed.Title;
+            editor.ConfirmationCode = confirmed.ConfirmationCode;
+            editor.Time = new(20, 0, 0);
+            await editor.SaveCommand.ExecuteAsync(null);
+            Assert.Equal(attempt == 0, editor.HasError);
+        }
+        Assert.Equal(2, attempts.Count);
+        Assert.NotEmpty(attempts[0]);
+        Assert.Equal(attempts[0], attempts[1]);
+        Assert.Equal("..", Assert.Single(Shell.Current.Navigations).Route);
+    }
+
+    [Fact]
+    public async Task An_exact_time_is_independent_from_marking_and_unmarking_the_event()
+    {
+        using var fixture = await ItineraryEditorFixture.CreateAsync();
+        var editor = fixture.Editor;
+        await editor.InitializeManualAsync(fixture.Setup.ArrivalDate!.Value, "morning");
+        editor.TitleText = "Visit";
+        editor.UseExactTime = true;
+        editor.Time = new(10, 0, 0);
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.Null(Assert.Single(fixture.Writes).Request.IsPersonalReservation);
+        var original = fixture.Saved!;
+        Assert.False(ReservationPresentation.IsBooking(original));
+        var edit = fixture.NewEditor();
+        await edit.InitializeExistingAsync(original);
+        Assert.True(edit.CanToggleReservation);
+        edit.IsPersonalReservation = true;
+        edit.ConfirmationCode = "AI-PLAN";
+        await edit.SaveCommand.ExecuteAsync(null);
+        Assert.True(edit.HasError);
+        Assert.Single(fixture.Writes);
+        edit.ConfirmationCode = "";
+        await edit.SaveCommand.ExecuteAsync(null);
+        Assert.True(ReservationPresentation.IsBooking(fixture.Saved!));
+        var unmark = fixture.NewEditor();
+        await unmark.InitializeExistingAsync(fixture.Saved!);
+        Assert.True(unmark.IsPersonalReservation);
+        unmark.ConfirmationCode = "REMOVED";
+        unmark.IsPersonalReservation = false;
+        await unmark.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(3, fixture.Writes.Count);
+        Assert.All(fixture.Writes.Skip(1), write => Assert.Equal(original.Id, write.Id));
+        Assert.False(fixture.Writes.Last().Request.IsPersonalReservation);
+        Assert.Null(fixture.Writes.Last().Request.ConfirmationCode);
+        Assert.False(ReservationPresentation.IsBooking(fixture.Saved!));
+    }
+
+    [Theory]
+    [InlineData("success")]
+    [InlineData("cancel")]
+    [InlineData("failure")]
+    [InlineData("switch-trip")]
+    public async Task Receipt_is_local_optional_and_never_resubmits_or_crosses_trips(string mode)
+    {
+        using var fixture = await ItineraryEditorFixture.CreateAsync();
+        var cache = new OfflineCacheService();
+        var links = new ReservationDocumentLinkStore(cache, fixture.Session);
+        var documents = new TripDocumentStore(cache, fixture.Session, fixture.Api, links);
+        var picker = new ReceiptPicker(async () =>
+        {
+            if (mode == "switch-trip")
+                await fixture.Session.SaveAsync(new(Guid.NewGuid(), "other@example.test", "Test", false, "local",
+                    Guid.NewGuid(), AccessMode: SessionAccessMode.Builder));
+            if (mode == "failure") throw new IOException();
+            return mode == "cancel" ? null : new PickedTripDocument("receipt.pdf",
+                () => Task.FromResult<Stream>(new MemoryStream("%PDF-1.7 synthetic"u8.ToArray())));
+        });
+        var editor = fixture.NewEditor(attachments: new(documents, new(cache, fixture.Session), fixture.Session, picker), links: links);
+        await editor.InitializeReservationAsync(null);
+        editor.TitleText = "Dinner";
+        editor.AttachReceipt = true;
+        await editor.SaveCommand.ExecuteAsync(null);
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.Single(fixture.Writes);
+        Assert.Equal(1, picker.Count);
+        Assert.True(fixture.Saved!.IsConfirmedReservation);
+        var link = await links.GetAsync(fixture.Saved.Id);
+        if (mode == "success")
+            Assert.Equal(Assert.Single(await documents.ListAsync()).Id, link!.LocalDocumentId);
+        else
+        {
+            Assert.Null(link);
+            Assert.Empty(await documents.ListAsync());
+        }
+        if (mode == "switch-trip") Assert.Empty(Shell.Current.Navigations);
+    }
+
+    private sealed class ReceiptPicker(Func<Task<PickedTripDocument?>> pick) : ITripDocumentPicker
+    {
+        public int Count { get; private set; }
+        public Task<PickedTripDocument?> PickAsync(string title) { Count++; return pick(); }
+    }
+
+    [Fact]
+    public async Task Free_booking_requires_a_catalog_selection_and_uses_only_the_editable_dates()
+    {
+        using var fixture = await ItineraryEditorFixture.CreateAsync();
+        await fixture.Session.SaveAsync(new(fixture.Session.CurrentUserId!.Value, "free@example.test", "Test", false, "local",
+            fixture.Setup.TripId, AccessMode: SessionAccessMode.FreeMapPreview, ExperienceMode: ExperienceMode.FreePreview,
+            Capabilities: new(false, false, true, false, false)));
+        var editor = fixture.Editor;
+        await editor.InitializeReservationAsync(fixture.Setup.DepartureDate);
+        Assert.False(editor.ShowTitleInput);
+        Assert.Equal(fixture.Setup.ArrivalDate!.Value, DateOnly.FromDateTime(editor.Date));
+        Assert.Equal(fixture.Setup.ArrivalDate.Value.AddDays(2), DateOnly.FromDateTime(editor.MaximumDate));
+        editor.TitleText = "Manual";
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.True(editor.HasError);
+        Assert.Empty(fixture.Writes);
+        var suggestion = new PlaceSuggestionDto("local", "Test", "Tokyo", "YUKU", Guid.NewGuid());
+        editor.PlaceSuggestions.Add(suggestion);
+        await editor.SelectPlaceAsync(suggestion);
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.False(editor.HasError, editor.ErrorMessage);
+        Assert.Equal(suggestion.RecommendationId, Assert.Single(fixture.Writes).Request.RecommendationId);
+    }
+
+    [Fact]
+    public async Task Protected_booking_or_changed_trip_cannot_be_edited_by_the_traveler()
+    {
+        using var fixture = await ItineraryEditorFixture.CreateAsync();
+        var item = MobileSyncFixture.Item("Protected", 9) with { Date = fixture.Setup.ArrivalDate!.Value,
+            Owner = ItineraryItemOwner.Traveler, PlanningKind = ScheduleItemKind.ConfirmedReservation };
+        await fixture.Editor.InitializeExistingAsync(item);
+        Assert.False(fixture.Editor.CanToggleReservation);
+        await fixture.Editor.SaveCommand.ExecuteAsync(null);
+        var editor = fixture.NewEditor();
+        await editor.InitializeReservationAsync(null);
+        editor.TitleText = "My visit";
+        await fixture.Session.SaveAsync(new(Guid.NewGuid(), "other@example.test", "Test", false, "token",
+            Guid.NewGuid(), AccessMode: SessionAccessMode.Builder));
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.Empty(fixture.Writes);
+    }
+
     [Fact]
     public void The_Japan_day_groups_real_bookings_once_and_keeps_stays_through_checkout()
     {

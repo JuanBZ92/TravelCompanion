@@ -40,6 +40,17 @@ public class DayAgendaTests
     }
 
     [Fact]
+    public void Personal_booking_with_no_code_still_has_a_ticket_label()
+    {
+        var booking = Plan(14, 15) with { PlanningKind = ScheduleItemKind.TravelerReservation,
+            Owner = ItineraryItemOwner.Traveler, Flexibility = ItineraryFlexibility.ConfirmedReservation };
+        var rows = DayAgenda.Build(Trip(Plan(9, 10), booking), Date, At(7));
+        var ticket = Assert.Single(rows, row => row.HasConfirmation);
+        Assert.Equal(booking.Id, ticket.Item!.Id);
+        Assert.Equal(TravelCompanion.Mobile.Services.LocalizationResourceManager.Instance["BookingConfirmed"], ticket.Confirmation);
+    }
+
+    [Fact]
     public void Gaps_trim_crossing_and_nested_reservations_then_skip_short_intervals()
     {
         var trip = Trip(Plan(11, 13), Plan(12, 14), Plan(14, 16) with { StartsAt = new(14, 30) }, Plan(18, 19));

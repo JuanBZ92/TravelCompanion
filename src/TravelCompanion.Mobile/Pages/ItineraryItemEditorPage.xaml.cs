@@ -23,7 +23,12 @@ public partial class ItineraryItemEditorPage : ContentPage, IQueryAttributable
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     {
         _viewModel.ReturnToDayReview = query.TryGetValue("ReturnToDayReview", out var returnValue) && returnValue is true;
-        if (query.TryGetValue("Recommendation", out var value) && value is RecommendationDto recommendation)
+        if (query.TryGetValue("NewReservation", out var booking) && booking is true)
+        {
+            var selected = query.TryGetValue("Date", out var initial) && initial is DateOnly day ? day : (DateOnly?)null;
+            MainThread.BeginInvokeOnMainThread(async () => await _viewModel.InitializeReservationAsync(selected));
+        }
+        else if (query.TryGetValue("Recommendation", out var value) && value is RecommendationDto recommendation)
         {
             var initialDate = query.TryGetValue("Date", out var dateValue) && dateValue is DateOnly date
                 ? date

@@ -70,7 +70,12 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
         if (_openingReservations || !_dayStripActive) return;
         _viewModel.DismissDepartureCover();
         _openingReservations = true;
-        try { await Shell.Current.GoToAsync(nameof(DocsPage)); }
+        try
+        {
+            var query = new ShellNavigationQueryParameters();
+            if (_viewModel.SelectedDayFilter is { IsLocked: false } day) query["InitialDate"] = day.Date;
+            await Shell.Current.GoToAsync(nameof(DocsPage), query);
+        }
         finally { _openingReservations = false; }
     }
 
@@ -105,7 +110,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
             var options = new List<string> { l["RevAgendaOpenMap"] };
             if (stop.HasDestination) options.Add(l["RevAgendaDirections"]);
             if (stop.IsNext && _viewModel.HasFocusDocument) options.Add(l["UxOpenDocument"]);
-            if (_viewModel.CanEditSelectedDay && stop.Item.IsTravelerOwned)
+            if (_viewModel.CanEditSelectedDay && stop.Item.CanEditPersonalEvent)
             {
                 options.Add(l["UXAuditEditEvent"]);
                 options.Add(l["UXAuditRemovePlan"]);
@@ -120,7 +125,7 @@ public partial class SchedulePage : ContentPage, IQueryAttributable
             else if (choice == l["RevAgendaDirections"]) await _viewModel.DirectionsCommand.ExecuteAsync(stop.Item);
             else if (choice == l["UxOpenDocument"] && _viewModel.DayStops.Any(s => s.IsNext && s.Item.Id == stop.Item.Id))
                 await _viewModel.OpenFocusDocumentCommand.ExecuteAsync(null);
-            else if (_viewModel.CanEditSelectedDay && stop.Item.IsTravelerOwned)
+            else if (_viewModel.CanEditSelectedDay && stop.Item.CanEditPersonalEvent)
             {
                 var reservation = new TodayReservationViewModel(stop.Item);
                 if (choice == l["UXAuditEditEvent"]) await _viewModel.EditPersonalItemCommand.ExecuteAsync(reservation);

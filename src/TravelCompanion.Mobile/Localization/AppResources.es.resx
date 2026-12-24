@@ -1195,6 +1195,19 @@ A tu manera.</value></data>
   <data name="DayMapOffline" xml:space="preserve"><value>Sin conexión. El mapa puede estar incompleto.</value></data>
   <data name="DayMapNextStop" xml:space="preserve"><value>Próxima parada</value></data>
   <data name="BookingTitle" xml:space="preserve"><value>Reservas</value></data>
+  <data name="BookingAddAction" xml:space="preserve"><value>Agregar reserva o documento</value></data>
+  <data name="BookingCreate" xml:space="preserve"><value>Crear reserva</value></data>
+  <data name="BookingNew" xml:space="preserve"><value>Nueva reserva</value></data>
+  <data name="BookingMark" xml:space="preserve"><value>Tengo una reserva</value></data>
+  <data name="BookingCodeOptional" xml:space="preserve"><value>Código de confirmación (opcional)</value></data>
+  <data name="BookingAttachOnSave" xml:space="preserve"><value>Adjuntar comprobante al guardar</value></data>
+  <data name="BookingInItinerary" xml:space="preserve"><value>También aparecerá en tu itinerario.</value></data>
+  <data name="BookingFreePlace" xml:space="preserve"><value>Elegí un lugar de la selección gratuita.</value></data>
+  <data name="BookingPlace" xml:space="preserve"><value>Buscar un lugar gratuito</value></data>
+  <data name="BookingInvalidCode" xml:space="preserve"><value>Revisá el código de confirmación.</value></data>
+  <data name="BookingReplace" xml:space="preserve"><value>¿Querés reemplazar el comprobante vinculado? El archivo anterior seguirá en tus documentos.</value></data>
+  <data name="BookingReceiptFailed" xml:space="preserve"><value>Guardamos la reserva, pero no pudimos vincular el comprobante. Podés añadirlo desde Reservas.</value></data>
+  <data name="BookingNotConfirmed" xml:space="preserve"><value>Guardamos el evento sin confirmar la reserva. Revisá el evento en tu itinerario antes de volver a intentarlo.</value></data>
   <data name="BookingToday" xml:space="preserve"><value>Hoy</value></data>
   <data name="BookingNext" xml:space="preserve"><value>Próximas</value></data>
   <data name="BookingPast" xml:space="preserve"><value>Anteriores</value></data>

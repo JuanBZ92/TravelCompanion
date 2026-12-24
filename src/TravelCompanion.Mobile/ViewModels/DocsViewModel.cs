@@ -92,6 +92,7 @@ public sealed partial class DocsViewModel(
         if (!IsCurrentDocumentContext(contextVersion, userId, tripId)) return;
         await RefreshBookingsAsync(cancellationToken, fetchIfMissing: true);
         if (!IsCurrentDocumentContext(contextVersion, userId, tripId)) return;
+        OnPropertyChanged(nameof(AddActionText));
         OnPropertyChanged(nameof(CanAttachDocument));
         OnPropertyChanged(nameof(ShowLocalNotice));
         if (SelectedCategory.HasValue || !sessionService.HasCuratedDocs || !sessionService.HasKnownValidAccess) return;
@@ -226,6 +227,7 @@ public sealed partial class DocsViewModel(
 
     public void ResetForNewSession()
     {
+        _initialDate = null;
         ResetLoadState();
         _loadedVersion = null;
         SelectedCategory = null;

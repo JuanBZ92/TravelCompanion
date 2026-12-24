@@ -10,5 +10,5 @@ internal static class ItineraryPlanningPolicy
         && item.Owner == ItineraryItemOwner.Traveler
         && item.SourceName == "Travel Assistant"
         && item.Flexibility == ItineraryFlexibility.Flexible
-        && item.PlanningKind != ScheduleItemKind.ConfirmedReservation;
+        && item.PlanningKind is not (ScheduleItemKind.ConfirmedReservation or ScheduleItemKind.TravelerReservation);
 }

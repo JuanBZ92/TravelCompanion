@@ -712,6 +712,7 @@ public sealed class ReservationsModel(
         public string PlanningKindLabel => PlanningKind switch
         {
             ScheduleItemKind.ConfirmedReservation => "Reserva confirmada",
+            ScheduleItemKind.TravelerReservation => "Reserva del viajero",
             ScheduleItemKind.Recommendation => "Recomendacion",
             _ => "Evento manual"
         };
@@ -806,7 +807,8 @@ public sealed class ReservationsModel(
                 TripId = reservation.TripId,
                 RecommendationId = reservation.RecommendationId,
                 Type = reservation.Type,
-                PlanningKind = reservation.PlanningKind,
+                PlanningKind = reservation.PlanningKind == ScheduleItemKind.TravelerReservation
+                    ? ScheduleItemKind.ConfirmedReservation : reservation.PlanningKind,
                 Date = reservation.Date,
                 StartsAt = reservation.StartsAt,
                 EndsOn = reservation.EndsOn,
@@ -835,7 +837,10 @@ public sealed class ReservationsModel(
             reservation.TripId = TripId;
             reservation.RecommendationId = RecommendationId;
             reservation.Type = Type;
-            reservation.PlanningKind = PlanningKind;
+            // The form shows confirmed bookings together; only the traveler editor can mark one as personal.
+            if (reservation.PlanningKind != ScheduleItemKind.TravelerReservation
+                || PlanningKind != ScheduleItemKind.ConfirmedReservation || Type != ReservationType.Event)
+                reservation.PlanningKind = PlanningKind;
             reservation.Date = Date;
             reservation.StartsAt = StartsAt;
             reservation.EndsOn = EndsOn;

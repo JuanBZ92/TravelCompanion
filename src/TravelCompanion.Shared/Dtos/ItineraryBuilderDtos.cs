@@ -63,7 +63,11 @@ public sealed record ItineraryItemMutationRequest(
     bool? ReminderEnabled = null,
     [param: MaxLength(128)] string? TimeZoneId = null,
     bool PreservePersonalNotes = false,
-    [param: MaxLength(120)] string? TransferDestinationCity = null)
+    [param: MaxLength(120)] string? TransferDestinationCity = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    bool? IsPersonalReservation = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    [param: MaxLength(TravelerReservationPolicy.MaxCodeLength)] string? ConfirmationCode = null)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? ExpectedTripId { get; init; }

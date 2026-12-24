@@ -35,6 +35,7 @@ public sealed partial class DocsViewModel
         Title = SelectedCategory is { } category ? CategoryName(category) : Text("BookingTitle");
         OnPropertyChanged(nameof(OfflineNotice));
         OnPropertyChanged(nameof(AddDocumentText));
+        OnPropertyChanged(nameof(AddActionText));
         OnPropertyChanged(nameof(LocalDocumentsNotice));
         OnPropertyChanged(nameof(DocumentLimitText));
         OnPropertyChanged(nameof(CopyCodeText));

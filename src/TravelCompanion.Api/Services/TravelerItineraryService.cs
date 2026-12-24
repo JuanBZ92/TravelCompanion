@@ -58,6 +58,7 @@ public sealed class TravelerItineraryService(
         }
 
         request = TripTransfer.Normalize(httpContext, trip, request);
+        ValidatePersonalReservation(httpContext, request);
         Recommendation? recommendation = null;
         if (request.RecommendationId.HasValue)
         {
@@ -104,7 +105,6 @@ public sealed class TravelerItineraryService(
             TripDayBlockId = block.Id,
             TripDayBlock = block,
             Type = ReservationType.Event,
-            PlanningKind = ResolveKind(recommendation is not null || isGooglePlace, ItineraryFlexibility.FixedByTraveler),
             Owner = ItineraryItemOwner.Traveler,
             ItemSource = recommendation is not null ? ItineraryItemSource.YukuRecommendation
                 : isGooglePlace ? ItineraryItemSource.GooglePlace
@@ -133,6 +133,7 @@ public sealed class TravelerItineraryService(
             SortOrder = trip.Reservations.Where(existingItem => existingItem.TripDayBlockId == block.Id).Select(existingItem => existingItem.SortOrder).DefaultIfEmpty().Max() + 1
         };
         if (recommendation is not null) item.CapturePlace(recommendation);
+        ApplyPersonalReservation(item, request);
         dbContext.Reservations.Add(item);
         trip.PlanRevision++;
         trip.UpdatedAtUtc = DateTimeOffset.UtcNow;
@@ -185,6 +186,7 @@ public sealed class TravelerItineraryService(
         if (access.Session.AccessMode == SessionAccessMode.FreeMapPreview)
             await freeTrialAccessService!.RequirePlanningDateAsync(access.User.Id, trip.Id, item.Date, cancellationToken);
         request = TripTransfer.Normalize(httpContext, trip, request, id);
+        ValidatePersonalReservation(httpContext, request);
         var period = TripPlanPeriods.Find(periodKey)!;
         var timeZoneId = ResolveTimeZone(request, item.TimeZoneId ?? trip.TimeZoneId);
         var duration = request.DurationMinutes;
@@ -237,9 +239,7 @@ public sealed class TravelerItineraryService(
                 item.SourceUrl = null;
             }
         }
-        item.PlanningKind = ResolveKind(
-            item.RecommendationId.HasValue || item.ItemSource == ItineraryItemSource.GooglePlace,
-            item.Flexibility);
+        ApplyPersonalReservation(item, request);
         trip.PlanRevision++;
         trip.UpdatedAtUtc = DateTimeOffset.UtcNow;
         await JournalService.SyncLegacyAsync(dbContext, trip, item, cancellationToken);
@@ -386,13 +386,38 @@ public sealed class TravelerItineraryService(
         }
     }
 
+    private static void ValidatePersonalReservation(HttpContext context, ItineraryItemMutationRequest request)
+    {
+        if (!TravelerReservationPolicy.IsValidCode(request.ConfirmationCode)
+            || request.IsPersonalReservation != true && !string.IsNullOrWhiteSpace(request.ConfirmationCode))
+            throw new ArgumentException(ProductLanguage.Text(context,
+                "Check the reservation and its confirmation code.", "Revisá la reserva y su código de confirmación."));
+    }
+
+    private static void ApplyPersonalReservation(Reservation item, ItineraryItemMutationRequest request)
+    {
+        // Other itinerary actions may move a stop without editing its booking details.
+        var wasPersonal = item.PlanningKind == ScheduleItemKind.TravelerReservation;
+        if (request.IsPersonalReservation ?? wasPersonal)
+        {
+            item.PlanningKind = ScheduleItemKind.TravelerReservation;
+            item.Flexibility = ItineraryFlexibility.ConfirmedReservation;
+            if (request.IsPersonalReservation == true)
+                item.ConfirmationCode = request.ConfirmationCode?.Trim() ?? string.Empty;
+            return;
+        }
+        if (wasPersonal)
+        {
+            item.ConfirmationCode = string.Empty;
+            item.Flexibility = ItineraryFlexibility.FixedByTraveler;
+        }
+        item.PlanningKind = ResolveKind(item.RecommendationId.HasValue || item.ItemSource == ItineraryItemSource.GooglePlace,
+            item.Flexibility);
+    }
+
     private static void EnsureTravelerOwned(Reservation item)
     {
-        if (item.Owner != ItineraryItemOwner.Traveler || item.Type != ReservationType.Event
-            || item.PlanningKind == ScheduleItemKind.ConfirmedReservation
-            || item.Flexibility == ItineraryFlexibility.ConfirmedReservation
-            || !string.IsNullOrWhiteSpace(item.ConfirmationCode)
-                && !item.ConfirmationCode.Trim().Equals("AI-PLAN", StringComparison.OrdinalIgnoreCase))
+        if (!TravelerReservationPolicy.CanEdit(item.Owner, item.Type, item.PlanningKind, item.Flexibility, item.ConfirmationCode))
         {
             throw new UnauthorizedAccessException("Curated itinerary items cannot be edited from the app.");
         }

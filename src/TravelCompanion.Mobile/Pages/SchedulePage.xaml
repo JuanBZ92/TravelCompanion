@@ -138,7 +138,7 @@
                                                IsVisible="{Binding HasNotes}" TextColor="{DynamicResource RevMuted}"/>
                                         <Grid ColumnDefinitions="18,*" ColumnSpacing="8" IsVisible="{Binding HasConfirmation}">
                                             <Image Source="{AppThemeBinding Light=rev_ticket.png, Dark=rev_ticket_night.png}" WidthRequest="18" HeightRequest="18"/>
-                                            <Label Grid.Column="1" Text="{Binding Item.ConfirmationCode}" Style="{StaticResource RevData}"/>
+                                            <Label Grid.Column="1" Text="{Binding Confirmation}" Style="{StaticResource RevData}" LineBreakMode="CharacterWrap"/>
                                         </Grid>
                                         <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding CanUndo}">
                                             <Label Text="{Binding [RevVisitAdded], Source={x:Static services:LocalizationResourceManager.Instance}}" Style="{StaticResource RevData}" TextColor="{DynamicResource RevReady}" VerticalOptions="Center" />

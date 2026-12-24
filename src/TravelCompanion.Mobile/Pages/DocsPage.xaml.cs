@@ -51,7 +51,8 @@ public partial class DocsPage : ContentPage, IQueryAttributable
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     {
         _viewModel.SetCategory(query.TryGetValue("DocumentCategory", out var value)
-            && value is Services.LocalDocumentCategory category ? category : null);
+            && value is Services.LocalDocumentCategory category ? category : null,
+            query.TryGetValue("InitialDate", out var initial) && initial is DateOnly date ? date : null);
     }
 
     protected override async void OnAppearing()
